@@ -101,8 +101,12 @@ def verify(folder):
     for at,name in ((0x400146bc,'core_machine_parameter_list'),(0x40044972,'core_machine_syn_randomize'),
                     (0x400a61fa,'core_machine_kit_owner'),(0x40013516,'core_native_kit_set')):
         assert read(at,6)==jump(name),name
-    assert len(manifest['sites'])==106 and len(manifest['collections'])==16   # core_mod_info: 1.0; mixer events: 1.2
-    assert len({s['addr'] for s in manifest['sites']})==106
+    assert len(manifest['sites'])==107 and len(manifest['collections'])==17   # core 1.9: USB MAIN
+    usb_site=next(x for x in manifest['sites'] if x['addr']=='0x4008fb74')
+    assert usb_site=={'addr':'0x4008fb74','stock':'49f980004760','op':'jsr','target':'core_usb_main'}
+    assert manifest['collections']['ev_usb_main']==4
+    assert read(0x4008fb74,6)==struct.pack('>HI',0x4eb9,address('core_usb_main'))
+    assert len({s['addr'] for s in manifest['sites']})==107
     # Safe boot (1.7.1): every eMMC accessor table the core links (machine-boot.c
     # `storage`, files.c `io`) has read, write and sectors, each a code address.
     # Core 1.7's boot table had a null write: the first trial boot jumped to 0.
@@ -112,6 +116,6 @@ def verify(folder):
         assert words[0]==address('fw_mmc_read') and words[1]==address('fw_mmc_write'),(name,[hex(w) for w in words])
     assert '-O3' in r['cflags'] and r['resident_ram']['free']>=0
     actual=syx.Syx(next(folder.glob('*.syx')).read_bytes());assert actual.section(3)==image
-    print('PASS: shared input/draw/preview, note acceptance, mixer events, FX codec, randomize; eMMC accessor tables complete; 106 sites, 16 collections; SYX and -O3')
+    print('PASS: shared input/draw/preview, note acceptance, mixer/USB MAIN events, FX codec, randomize; eMMC accessor tables complete; 107 sites, 17 collections; SYX and -O3')
 
 if __name__=='__main__':verify(sys.argv[1])

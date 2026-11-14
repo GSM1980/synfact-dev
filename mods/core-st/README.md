@@ -1,6 +1,20 @@
-# Syntakt core 1.8.1
+# Syntakt core 1.9
 
-Current MAIN optimization release: **core 1.8.1**, with an assembly native-service
+Core 1.9 adds the reusable `ST_EV_USB_MAIN` event, `void f(int *interleaved)`:
+32 stereo PCM32 frames at `4008fb74`, after the native main/ADC + DIRECT mix
+and gain, before USB scatter. See `<syntakt/output.h>` and
+[Beat Repeat USB](../beat-repeat-st/README.md). Physical analog output routing
+is unchanged. The bank/core exact contract advances to `53594604` in C, Python
+and TypeScript; rebuild both together. Host API 14's layout is unchanged.
+
+The empty path uses the dead A4 before replaying its stock LEA. Callbacks obey
+the C ABI and preserve physical EMAC state. C-volatile D0/D1/A0/A1 are dead at
+this native point; the linked native-scatter test verifies every live register
+and output slot. The cold exact module-name comparison shares a compact
+assembly loop, preserving patcher ordering and fitting the 64 KiB core with
+16 bytes free. No runtime startup entry moves out of resident RAM.
+
+Previous MAIN optimization release: **core 1.8.1**, with an assembly native-service
 wrapper and grouped track-send capture. Native routes, profiling semantics and
 the complete optimized bank are retained; AUDIO is byte-identical to 1.8.0.
 Development labels in the records below are mapped to this single release in

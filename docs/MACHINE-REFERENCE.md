@@ -421,6 +421,19 @@ MAIN mix, the mixer FX events, and the native transaction collection (event 11,
 `native.h`). A subscription can also name a view (`ST_EV_VIEW`) or request the
 pre-native KEY phase (`ST_EV_PRE`).
 
+## MAIN USB output (OS 1.41, core 1.9)
+
+The native routine at `4008ee80`, called at `4008fb5c`, combines the
+main/ADC sum and DIRECT bus into `8000ded0`. The `4008eeca` call at
+`4008fb6e` applies the native gain. At `4008fb74`, the displaced instruction
+is `lea 80004760,a4` (`49f980004760`); `4008fb88..4008fba2` scatters the
+32 interleaved PCM32 stereo frames to the first two USB slots, 20 words per
+frame. Core 1.9's `ST_EV_USB_MAIN` runs before that scatter and receives the
+borrowed writable PCM pointer. This was checked against the pinned 1.41 OS
+and exercised with the linked stub/native scatter. The physical analog sum
+and DAC routing remain separate; this is not a physical-output replacement.
+Native held-key queries use TRACK ID 2 and TRIG 13..16 IDs 36..39.
+
 ## 9. Not recorded in this repository
 
 - The names of the menu categories 1 to 14, other than 5, 10 and 11.

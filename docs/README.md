@@ -23,6 +23,8 @@ and change with the code, so a commit's docs match its code.
 - **[MAIN beat repeat feasibility](BEAT-REPEAT-FEASIBILITY.md)**: continuous
   stereo history, frozen windows, complete-output hook requirements and CPU
   budgets before implementation.
+- **[Beat Repeat USB v1](../mods/beat-repeat-st/README.md)**: the implemented
+  USB MAIN effect, assembly capture and measured instruction counts.
 - **[Parallel agents on this workstation](PARALLEL-AGENTS.md)**: one worktree
   per agent.
 - **[Safe core/SMZ4 startup proposal](SAFE-BOOT-SMZ4-07-16.md)**: compatibility

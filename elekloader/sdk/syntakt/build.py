@@ -46,7 +46,7 @@ def main():
                  'files.c','storage.c','hzfs.c','high-storage.c','high-storage.s',
                  'sample-pool.c','sample-manager.c','sample-hooks.s','sample-ui.s',
                  'machine-ui.c','machine-ui.s','sample-wave.c','crc.c','modules.c','modules.s',
-                 'machine-host.c','native.c','native.s','view-draw.s','note-events.s'):
+                 'machine-host.c','native.c','native.s','view-draw.s','note-events.s','usb-main.s'):
         obj=elf.Elf.load(ROOT/'mods/core-st/out/core.work'/(name+'.o'))
         # The one-time bank binder may reside alongside MAIN's boot copier
         # instead of the 64 KiB resident window. Audit that C code as well;
@@ -72,7 +72,7 @@ def main():
             raise ValueError('runtime startup entry '+name+' is outside resident core RAM')
     event_operands={}
     for name in ('tick','draw','key','enc','settings','render_in','render_out',
-                 'fs_route','fs_write','fs_written','main_mix'):
+                 'fs_route','fs_write','fs_written','main_mix','usb_main'):
         address=linked.map['core:core_'+name+'_table']
         if not linked.layout['ddr'][0]<=address<linked.layout['ddr'][1]-5:
             raise ValueError('SMZ event operand outside core RAM')

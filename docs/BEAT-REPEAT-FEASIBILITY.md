@@ -1,5 +1,10 @@
 # MAIN beat repeat: feasibility study
 
+Implementation follow-up: the user selected **USB MAIN first** after the native
+analog/DAC route was inspected. See [Beat Repeat USB 0.1](../mods/beat-repeat-st/README.md)
+for the implemented scope, verified USB tap and engine measurements. The budgets
+and physical-output questions below describe the original study.
+
 Study against fetched `origin/main` at `fcbc288269caa0794a0ae4ade449095707a1a239`
 (2026-11-14). This is a design and cost model, not an installed effect or a
 hardware benchmark. No firmware, instrument access or new hook address is used.

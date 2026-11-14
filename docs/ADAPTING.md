@@ -1,5 +1,20 @@
 # How to adapt your mod to the Syntakt
 
+## Syntakt core 1.9: USB MAIN output
+
+`ST_EV_USB_MAIN` (15) calls `void f(int *interleaved)` in the MAIN audio IRQ.
+`syntakt/output.h` defines its 32 stereo signed PCM32 frames and borrowed,
+writable lifetime. The site `4008fb74` follows the native main/ADC + DIRECT
+sum/gain and precedes USB scatter. It does not intercept the physical analog
+sum. No allocation, waits or storage IO; preserve all EMAC state. The reusable
+resident source is `mods/core-st/usb-main.s`; Beat Repeat USB is a bank module.
+
+Rebuild bank and core together: their exact SMZ contract is `53594604`, matching
+Python and TypeScript. The parser accepts event 15 and still refuses 16 and
+unsupported flagged contexts. Host API 14's prefix and all native replay remain.
+The cold exact module-name comparison is shared assembly (host C equivalent
+retained), preserving initializer order and fitting the existing 64 KiB reserve.
+
 This guide is for people and for coding agents. Every step has a command
 and the output that means it worked; the last sections map every refusal to
 its fix and give a definition of done. The format itself is

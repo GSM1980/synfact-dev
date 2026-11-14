@@ -14,13 +14,13 @@ extern void core_event_publish(const u32 *);
 #define EVENT(name) extern const u32 ev_##name[];extern const unsigned char core_##name##_table[];
 EVENT(tick) EVENT(draw) EVENT(key) EVENT(enc) EVENT(settings)
 EVENT(render_in) EVENT(render_out) EVENT(fs_route) EVENT(fs_write) EVENT(fs_written) EVENT(main_mix)
-EVENT(track_send) EVENT(delay_in) EVENT(reverb_in)
+EVENT(track_send) EVENT(delay_in) EVENT(reverb_in) EVENT(usb_main)
 extern const u32 ev_native[];
 #define E(name) {ev_##name,core_##name##_table+2}
 static struct {const u32 *list;const unsigned char *operand;} events[]={
     E(tick),E(draw),E(key),E(enc),E(settings),E(render_in),E(render_out),
     E(fs_route),E(fs_write),E(fs_written),E(main_mix),{ev_native,0},
-    E(track_send),E(delay_in),E(reverb_in)};
+    E(track_send),E(delay_in),E(reverb_in),E(usb_main)};
 typedef char event_table_size[sizeof events/sizeof events[0]==ST_EV_COUNT?1:-1];
 /* One byte per native operation: zero replays stock immediately; bits 0..6
  * select the first seven list entries. Bit 7 uses the original full-list
@@ -117,11 +117,17 @@ u32 core_module_count,core_module_subscriptions;
  * preimages are checked by machine-boot.c before any initializer runs, and
  * they initialize after every module that may reject for an API/resource
  * reason. Subscription order below stays in the bank's original order. */
+/* Cold startup only: one compact exact comparison, shared by both names. */
+#ifdef __mcoldfire__
+extern int core_module_name_is(const char *,const char *);
+#define module_name_is core_module_name_is
+#else
 static int module_name_is(const char *name,const char *wanted)
 {
-    u32 i=0;while(name[i] && name[i]==wanted[i])i++;
-    return !name[i] && !wanted[i];
+    while(*name && *name==*wanted){name++;wanted++;}
+    return *name==*wanted;
 }
+#endif
 static int patching_module(const char *name)
 {return module_name_is(name,"LFO3") || module_name_is(name,"MODULATION SKIP");}
 /* Reuse the published collection, selecting only subscribers that requested

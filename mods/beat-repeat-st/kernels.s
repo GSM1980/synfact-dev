@@ -1,0 +1,99 @@
+| SPDX-License-Identifier: GPL-2.0-or-later
+| PCM32 copies: no conversion, EMAC or division. Dest/source do not overlap.
+| Fixed block: 8 paired MOVEMs, 32 frames. Full spans avoid a sample loop.
+.text
+.ifndef BR_CAPACITY
+.set BR_CAPACITY,131072
+.endif
+.balignw 4,0x4e71
+.globl br_engine_process
+.type br_engine_process,@function
+br_engine_process:
+ movea.l 4(%sp),%a0
+ move.l 12(%a0),%d0
+ cmp.l 16(%a0),%d0
+ bne.w br_capture_slow
+ move.l 52(%a0),%d0
+ or.l 72(%a0),%d0
+ bne.w br_capture_slow
+ tst.l (%a0)
+ beq.w br_capture_return
+ tst.l 4(%a0)
+ beq.w br_capture_return
+ lea -28(%sp),%sp
+ movem.l %d2-%d7/%a2,(%sp)
+ movea.l 36(%sp),%a1
+ move.l 24(%a0),%d0
+ lsl.l #3,%d0
+ movea.l (%a0),%a2
+ adda.l %d0,%a2
+ .irp offset,0,32,64,96,128,160,192,224
+  movem.l \offset(%a1),%d0-%d7
+  movem.l %d0-%d7,\offset(%a2)
+ .endr
+ move.l %d6,56(%a0)
+ move.l %d7,60(%a0)
+ move.l 24(%a0),%d0
+ addi.l #32,%d0
+ andi.l #BR_CAPACITY-1,%d0
+ move.l %d0,24(%a0)
+ move.l 28(%a0),%d0
+ cmpi.l #BR_CAPACITY,%d0
+ bcc.s 1f
+ addi.l #32,%d0
+ move.l %d0,28(%a0)
+1:
+ movem.l (%sp),%d2-%d7/%a2
+ lea 28(%sp),%sp
+br_capture_return:
+ rts
+br_capture_slow:
+ jmp br_engine_work
+.size br_engine_process,.-br_engine_process
+
+.balignw 4,0x4e71
+.globl br_copy_block
+.type br_copy_block,@function
+br_copy_block:
+ lea -24(%sp),%sp
+ movem.l %d2-%d7,(%sp)
+ movea.l 28(%sp),%a1
+ movea.l 32(%sp),%a0
+ .irp offset,0,32,64,96,128,160,192,224
+  movem.l \offset(%a0),%d0-%d7
+  movem.l %d0-%d7,\offset(%a1)
+ .endr
+ movem.l (%sp),%d2-%d7
+ lea 24(%sp),%sp
+ rts
+.size br_copy_block,.-br_copy_block
+
+| Partial span: 0..32 frames, never reads beyond its exact source range.
+.globl br_copy_frames
+.type br_copy_frames,@function
+br_copy_frames:
+ movea.l 4(%sp),%a1
+ movea.l 8(%sp),%a0
+ move.l 12(%sp),%d0
+ tst.l %d0
+ beq.s 2f
+1:
+ move.l (%a0)+,(%a1)+
+ move.l (%a0)+,(%a1)+
+ subq.l #1,%d0
+ bne.s 1b
+2:
+ rts
+.size br_copy_frames,.-br_copy_frames
+
+| Task-only publication: mask only the two command stores, never PCM/heap.
+.globl br_irq_lock,br_irq_unlock
+br_irq_lock:
+ moveq #0,%d0
+ move.w %sr,%d0
+ move.w #0x2700,%sr
+ rts
+br_irq_unlock:
+ move.l 4(%sp),%d0
+ move.w %d0,%sr
+ rts

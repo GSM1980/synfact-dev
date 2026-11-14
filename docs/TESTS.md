@@ -2,6 +2,18 @@
 
 # Tests
 
+Beat Repeat USB (core 1.9) adds `tools/bench_st_beat_repeat.py --cc <native clang>
+--out <new folder>` with SGDK_BIN/CFBENCH configured. It executes the real
+ColdFire assembly/C engine against an absolute-frame PCM oracle, checks physical
+EMAC/callee ABI and all partial copies, and reports production-capacity engine
+instruction counts with a missing-capture negative control. Counts are not
+hardware CPU percentages. `tests/test_st_usb_main_emu.py <core build folder>`
+checks 120 linked hook/native-scatter cases and the real bank's init, task-side
+heap failure/publication, keyboard, capture/repeat/release and modal cancellation.
+The complete regression runner also compiles the host PCM oracle when the bank
+contains `br_module`. Existing startup fixtures derive 15/16 events from the
+linked core, so older comparison builds retain their full event checks.
+
 Each suite takes its input files from environment variables or arguments. A
 test whose input files are not given is skipped, not passed: say which ran.
 Firmware files never go in this repository.

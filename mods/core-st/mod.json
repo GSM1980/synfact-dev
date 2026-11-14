@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "1.8.1",
+  "version": "1.9",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -50,7 +50,8 @@
     "fx-codec.s",
     "machine-randomize.c",
     "machine-randomize.s",
-    "native-routes.s"
+    "native-routes.s",
+    "usb-main.s"
   ],
   "defsym": {
     "DRAWALL": "0x401007ce",
@@ -703,6 +704,12 @@
       "stock": "4feffff448d71c00",
       "op": "jmp",
       "target": "core_fx_decode"
+    },
+    {
+      "addr": "0x4008fb74",
+      "stock": "49f980004760",
+      "op": "jsr",
+      "target": "core_usb_main"
     }
   ],
   "collections": {
@@ -721,7 +728,8 @@
     "core_mod_info": 40,
     "ev_track_send": 4,
     "ev_delay_in": 4,
-    "ev_reverb_in": 4
+    "ev_reverb_in": 4,
+    "ev_usb_main": 4
   },
   "subscribe": [
     {

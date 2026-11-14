@@ -292,9 +292,13 @@ reserved control positions are specified in [SMZ4.md](../mods/core-st/SMZ4.md).
 Ordinary mods retain the SDK format and core hook bus. The first mapping supports
 28 active controls; four positions remain reserved for a storage extension.
 Core 1.7 requires feature bit 4 in the SMZ4 envelope. Its MAIN zone word +16
-holds the exact core contract `53594603` instead of the old no-initializer
+holds the exact core contract `53594604` instead of the old no-initializer
 sentinel. The word is covered by the envelope checksum. A missing or different
 contract prevents execution; future incompatible core changes require a new ID.
+Core 1.9 advances this ID from `53594603` to `53594604` and appends module event
+15, USB MAIN (`void f(int *interleaved)`, 32 stereo PCM32 frames, MAIN IRQ).
+Events 0..14 and existing view contexts keep their meanings. Event 16 and
+unsupported flag combinations are refused. Physical analog output is separate.
 The two-slot staging and confirmation metadata are transport state outside
 the SMZ4 bytes; see [STORAGE.md](../mods/core-st/STORAGE.md).
 The core also checks generated stock-code preimages for the two bank modules

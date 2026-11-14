@@ -52,6 +52,9 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
     cases['smz-boot']=['tests/test_core_st_smz.c','mods/core-st/smz.c']
     cases['trial-boot']=['tests/test_core_st_trial_boot.c','mods/core-st/smz.c','mods/core-st/storage.c']
     cases['trig-pages']=['tests/test_st_trig_pages.c']
+    if 'br_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+        cases['beat-repeat']=['-DBR_HOST','-DBR_PORTABLE','-DBR_CAPACITY=256',
+            'tests/test_st_beat_repeat.c','mods/beat-repeat-st/engine.c','mods/beat-repeat-st/control.c']
     has_recorder='recorder_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']
     if 'poly_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:cases['poly']=['tests/test_st_poly.c']
     if has_recorder:cases['recorder']=['tests/test_st_recorder.c','mods/core-st/hzfs.c','mods/core-st/crc.c']

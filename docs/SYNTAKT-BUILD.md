@@ -2,6 +2,25 @@
 
 # Syntakt builds (core-st, SMZ banks)
 
+## Beat Repeat USB v1 (core 1.9)
+
+Build core 1.9 and a matching contract-`53594604` bank. For this optional
+USB MAIN effect, use the complete command below after the ordinary imports:
+
+```bash
+"$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \
+  --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st \
+  --module mods/poly-st --module mods/system-info-smz-st \
+  --module mods/sample-manager-st --module mods/chorus-st \
+  --module mods/beat-repeat-st --module mods/modulation-skip-st \
+  --out out/beat-repeat/synfact-machines.smz4
+```
+
+Run the common regressions, then the real engine/ABI benchmark and linked USB
+test described in [Beat Repeat USB](../mods/beat-repeat-st/README.md). This v1
+changes USB MAIN only; physical outputs retain native routing. Agents do not
+install the files. Earlier contract-03 banks do not match the new core.
+
 The exact toolchain, flags and commands used for the Syntakt OS 1.41 core
 (`mods/core-st`) and its SMZ4 machine/module banks. Every command below is run
 from the repository root in Git Bash, with the environment variables set as
