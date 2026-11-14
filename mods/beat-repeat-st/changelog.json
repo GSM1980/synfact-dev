@@ -1,0 +1,19 @@
+{
+  "id": "beat-repeat-st",
+  "title": "Beat Repeat USB",
+  "latest": "0.1",
+  "entries": [
+    {
+      "version": "0.1",
+      "date": "2026-11-14",
+      "commits": [
+        {
+          "sha": "56652da",
+          "date": "2026-11-14",
+          "subject": "Add USB MAIN beat repeat with bounded assembly capture"
+        }
+      ]
+    }
+  ],
+  "slug": "beat-repeat-st"
+}
