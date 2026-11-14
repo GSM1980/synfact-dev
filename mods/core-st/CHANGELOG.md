@@ -1,10 +1,15 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.9.
+Generated from git history by `tools/changelog.py`. Latest version: 1.10.
+
+## 1.10 (2026-11-14)
+
+- Add experimental physical MAIN beat repeat with core 1.10 output service (`124fcf2`, 2026-11-14)
 
 ## 1.9 (2026-11-14)
 
 - Add USB MAIN beat repeat with bounded assembly capture (`56652da`, 2026-11-14)
+- Document core 1.9 and Beat Repeat USB 0.1 releases (`70ab538`, 2026-11-14)
 
 ## 1.8.1 (2026-11-14)
 

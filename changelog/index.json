@@ -11,8 +11,8 @@
     {
       "slug": "beat-repeat-st",
       "id": "beat-repeat-st",
-      "title": "Beat Repeat USB",
-      "latest": "0.1.1",
+      "title": "Beat Repeat",
+      "latest": "0.2",
       "path": "mods/beat-repeat-st"
     },
     {
@@ -26,7 +26,7 @@
       "slug": "core-st",
       "id": "core",
       "title": "core",
-      "latest": "1.9",
+      "latest": "1.10",
       "path": "mods/core-st"
     },
     {
