@@ -20,6 +20,9 @@ and change with the code, so a commit's docs match its code.
   saturation and scan optimization with exact stock/output/cadence comparisons.
 - **[Core MAIN](CORE-MAIN-PERFORMANCE.md)**: native-service dispatch and mixer
   capture, complete-call counts, legacy profiling and cross-core checks.
+- **[MAIN beat repeat feasibility](BEAT-REPEAT-FEASIBILITY.md)**: continuous
+  stereo history, frozen windows, complete-output hook requirements and CPU
+  budgets before implementation.
 - **[Parallel agents on this workstation](PARALLEL-AGENTS.md)**: one worktree
   per agent.
 - **[Safe core/SMZ4 startup proposal](SAFE-BOOT-SMZ4-07-16.md)**: compatibility
