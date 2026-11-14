@@ -1,11 +1,18 @@
 {
   "id": "beat-repeat-st",
-  "version": "0.1.1",
-  "title": "Beat Repeat USB",
-  "description": "Continuous stereo history and momentary TRACK + TRIG 13..16 beat repeat on USB MAIN.",
+  "version": "0.2",
+  "title": "Beat Repeat",
+  "description": "Continuous stereo history and momentary TRACK + TRIG 13..16 beat repeat on MAIN OUT, headphones and USB MAIN.",
   "license": "GPL-2.0-or-later",
   "device": "syntakt",
   "os": "1.41",
-  "sources": ["main.c", "engine.c", "control.c", "kernels.s"],
-  "smz_module": {"descriptor": "br_module"}
+  "sources": [
+    "main.c",
+    "engine.c",
+    "control.c",
+    "kernels.s"
+  ],
+  "smz_module": {
+    "descriptor": "br_module"
+  }
 }

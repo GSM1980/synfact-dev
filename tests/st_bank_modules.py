@@ -26,10 +26,12 @@ def check_bank_modules(report, raw, allowed):
     if 'br_module' in modules:
         image=80+4*struct.unpack_from('>I',raw,56)[0]
         name,init,subs,n=struct.unpack_from('>4I',raw,image+directory+16*modules.index('br_module'))
-        assert raw[image+name:raw.index(0,image+name)]==b'BEAT REPEAT USB'
-        assert n==3 and init<report['main_bytes'] and not init&1
+        label=raw[image+name:raw.index(0,image+name)]
+        assert label in (b'BEAT REPEAT USB',b'BEAT REPEAT')
+        expected_events=[2,0,15] if label==b'BEAT REPEAT USB' else [2,0,5,15,16,6]
+        assert n==len(expected_events) and init<report['main_bytes'] and not init&1
         rows=[struct.unpack_from('>2I',raw,image+subs+8*i) for i in range(n)]
-        assert [event for event,fn in rows]==[2,0,15]
+        assert [event for event,fn in rows]==expected_events
         assert all(not fn&1 and fn<report['main_bytes'] for event,fn in rows)
     if 'sp_sampler_input_module' not in modules:return
     assert any(Path(name).as_posix().endswith('/mods/samplers-st/input.c')

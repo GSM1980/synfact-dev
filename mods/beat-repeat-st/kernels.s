@@ -86,6 +86,37 @@ br_copy_frames:
  rts
 .size br_copy_frames,.-br_copy_frames
 
+| Inverted USB/main Q31 -> physical signed 24-bit codec, L word 5/R word 3, stride
+| eight words. Eight frames per group. Other six codec words are untouched:
+| analog voice layers and FX inputs keep running under the native output gate.
+.balignw 4,0x4e71
+.globl br_sink32
+.type br_sink32,@function
+br_sink32:
+ move.l %d2,-(%sp)
+ movea.l 8(%sp),%a1
+ movea.l 12(%sp),%a0
+ moveq #4,%d2
+1:
+ .irp offset,0,32,64,96,128,160,192,224
+  move.l (%a0)+,%d0
+  neg.l %d0
+  sats.l %d0
+  asr.l #8,%d0
+  move.l %d0,\offset+20(%a1)
+  move.l (%a0)+,%d1
+  neg.l %d1
+  sats.l %d1
+  asr.l #8,%d1
+  move.l %d1,\offset+12(%a1)
+ .endr
+ lea 256(%a1),%a1
+ subq.l #1,%d2
+ bne.w 1b
+ move.l (%sp)+,%d2
+ rts
+.size br_sink32,.-br_sink32
+
 | Task-only publication: mask only the two command stores, never PCM/heap.
 .globl br_irq_lock,br_irq_unlock
 br_irq_lock:

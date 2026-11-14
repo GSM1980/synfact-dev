@@ -434,6 +434,26 @@ and exercised with the linked stub/native scatter. The physical analog sum
 and DAC routing remain separate; this is not a physical-output replacement.
 Native held-key queries use TRACK ID 2 and TRIG 13..16 IDs 36..39.
 
+## Physical MAIN output (OS 1.41, core 1.10)
+
+`400a4fce` calls native mixer `4008f1ca` with its codec TX pointer as the first
+argument. At `400a4fd4`, those arguments remain on the IRQ stack; core's
+`ST_EV_MAIN_OUT` passes that exact pointer and `8000ded0` to subscribers, then
+replays `40006f36` (the mode getter). The cache flush is later at `400a528e`
+and analog-control-frame publication at `400a5312`. MAIN L/R occupy codec
+slots 5/3, 32 frames with eight s32 words each. Saturating negate then >>8
+matches the native USB/main + physical DIRECT pipeline on analog-emu, including
+both codec banks and full-scale endpoints. Other six DAC slots remain native.
+
+Runtime INT TO MAIN is byte `8000313d` (0 OFF/1 AUTO/2 ON), populated by
+`400a33b2`; persistent settings are elsewhere. Native output-gate branches
+include `40090360` (analog voice physical gains), `4009084a..40090872` (FX
+VCA words 35/36), and `4008fcde..4008fd08` (digital physical gain). A module
+temporarily overriding it must restore its entry value in the same IRQ,
+including paths without the mixer. Native software/current ADC buffers and
+control-word gates are verified; actual physical ADC/VCA timing/topology and
+continued analog-FX capture while gated require instrument confirmation.
+
 ## 9. Not recorded in this repository
 
 - The names of the menu categories 1 to 14, other than 5, 10 and 11.

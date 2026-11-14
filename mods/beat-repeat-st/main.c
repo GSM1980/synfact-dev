@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * USB MAIN v1; no DAC/analog routing changes. Heap and input are task-only.
+ * Main repeat: capture USB MAIN and replace physical main while held.
+ * Heap and input are task-only; native output gating lasts one IRQ only.
  */
 #include <syntakt/modules.h>
 #include <syntakt/output.h>
@@ -11,11 +12,14 @@
 #endif
 extern br_u32 br_irq_lock(void);
 extern void br_irq_unlock(br_u32);
+extern void br_sink32(br_s32 *,const br_s32 *);
 static struct br_engine engine;
 static struct br_control control;
 /* Readable in a debugger; 0 waiting, 1 capturing, 2 allocation failed.
  * A failure disables this effect without rejecting the rest of the bank. */
 volatile br_u32 br_status;
+static br_u32 physical_active;
+static unsigned char physical_saved;
 static unsigned char *top(void *controller)
 {
     unsigned char *m=controller,*n=*(unsigned char **)(m+0x1c);
@@ -59,6 +63,25 @@ static int key(void *app,void *event)
     publish();return taken;
 }
 static void audio(br_s32 *pcm){br_engine_process(&engine,pcm);}
+static void physical_begin(void)
+{
+    if(engine.history && ((engine.command&7u) || engine.active || engine.fade)){
+        physical_saved=ST_OUTPUT_INT_TO_MAIN;
+        physical_active=1;ST_OUTPUT_INT_TO_MAIN=0;
+    }
+}
+/* Also subscribed at IRQ exit: an early native path that skipped the mixer
+ * must never leave the runtime setting muted for the next block/UI task. */
+static void physical_restore(void)
+{
+    if(physical_active){ST_OUTPUT_INT_TO_MAIN=physical_saved;physical_active=0;}
+}
+static void physical_output(br_s32 *codec,const br_s32 *pcm)
+{
+    if(!physical_active)return;
+    physical_restore();
+    br_sink32(codec,pcm);
+}
 static int initialize(const struct st_smz_api *api)
 {
     if(!api || !api->ui || api->ui->version<6)return 1;
@@ -66,5 +89,8 @@ static int initialize(const struct st_smz_api *api)
 }
 static const struct st_smz_subscription subscriptions[]={
     {ST_EV_KEY,(void (*)(void))key},{ST_EV_TICK,(void (*)(void))tick},
-    {ST_EV_USB_MAIN,(void (*)(void))audio}};
-const struct st_smz_module br_module={"BEAT REPEAT USB",initialize,subscriptions,3};
+    {ST_EV_RENDER_IN,(void (*)(void))physical_begin},
+    {ST_EV_USB_MAIN,(void (*)(void))audio},
+    {ST_EV_MAIN_OUT,(void (*)(void))physical_output},
+    {ST_EV_RENDER_OUT,(void (*)(void))physical_restore}};
+const struct st_smz_module br_module={"BEAT REPEAT",initialize,subscriptions,6};

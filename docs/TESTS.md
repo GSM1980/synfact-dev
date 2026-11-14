@@ -2,6 +2,17 @@
 
 # Tests
 
+Physical Beat Repeat 0.2/core 1.10 adds `tests/test_st_main_out_emu.py <build>`:
+the actual begin/output bridges, native mode-query replay, native FX output VCA
+gate, exact sink PCM and preserved codec slots on both banks, release/IRQ-exit
+restoration, and 177 reader alignment/tail/zero cases. The common runner includes
+it and the USB/controller integration when the bank contains this module.
+`tests/test_st_beat_repeat_output.py --out <new folder>` runs the pinned stock
+USB/main and physical DIRECT EMAC pipeline on analog-emu, 64 native cases plus
+full-scale endpoints, exact sink ABI/EMAC state, and its instruction count.
+These are codec/control-word tests; hardware ADC/VCA response and listening
+remain separate. The new callback is before cache/DMA/control-frame publication.
+
 Beat Repeat USB (core 1.9) adds `tools/bench_st_beat_repeat.py --cc <native clang>
 --out <new folder>` with SGDK_BIN/CFBENCH configured. It executes the real
 ColdFire assembly/C engine against an absolute-frame PCM oracle, checks physical

@@ -1,5 +1,20 @@
 # How to adapt your mod to the Syntakt
 
+## Syntakt core 1.10: physical MAIN output
+
+`ST_EV_MAIN_OUT` (16) calls `void f(int *codec,const int *usb_main)` in MAIN IRQ,
+after native mixing at `400a4fd4`, before the output cache flush/control-frame
+publication. `syntakt/output.h` documents both formats and lifetimes. Codec
+MAIN L/R occupy slots 5/3 of 32 eight-word frames; the other six slots must be
+preserved. USB-main polarity is inverted relative to physical DIRECT: use
+saturating negation then >>8 for physical signed 24-bit output. Preserve all
+EMAC state. No IO, heap or waits. The native mode-query call is replayed once.
+
+The exact core/SMZ contract advances from `53594604` to `53594605` in C, Python
+and TypeScript. Event 17/invalid contexts remain refused. The compact assembly
+memory reader retains the host byte-copy oracle, checked for alignment/tails
+and zero-length reads, and keeps the new event within the 64 KiB reserve.
+
 ## Syntakt core 1.9: USB MAIN output
 
 `ST_EV_USB_MAIN` (15) calls `void f(int *interleaved)` in the MAIN audio IRQ.

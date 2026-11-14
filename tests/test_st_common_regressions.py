@@ -178,6 +178,12 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
         run('safe-boot record writes (Unicorn)',[unicorn_python,'-B','tests/test_st_safe_boot_emu.py',out])
         run('module startup after native clearing (Unicorn)',[unicorn_python,'-B','tests/test_st_module_startup_emu.py',
             '--core',out,'--bank',out/'synfact-machines.smz4','--out',out/'module-startup.json'])
+        if 'br_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            run('beat repeat USB/controller integration (Unicorn)',[
+                unicorn_python,'-B','tests/test_st_usb_main_emu.py',out])
+            if 'core:core_main_out' in json.loads((out/'verification.json').read_text())['symbols']:
+                run('physical MAIN codec/native gates/restore (Unicorn)',[
+                    unicorn_python,'-B','tests/test_st_main_out_emu.py',out])
         if 'core:core_native_route_fill' in json.loads((out/'verification.json').read_text())['symbols']:
             run('resident native routes and ABI (Unicorn)',[unicorn_python,'-B','tests/test_st_native_routes_emu.py',
                 '--core',out,'--out',out/'native-routes.json'])

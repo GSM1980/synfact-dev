@@ -1,4 +1,19 @@
-# Syntakt core 1.9
+# Syntakt core 1.10
+
+Core 1.10 adds `ST_EV_MAIN_OUT` (16): `void f(int *codec,const int *usb_main)`
+at `400a4fd4`, after physical mixing and before cache flush/analog frame send.
+The bridge replays the original native mode query once and preserves live
+callee registers. See `syntakt/output.h` and [Beat Repeat](../beat-repeat-st/README.md).
+The exact contract is now `53594605`; rebuild core and bank together. Host API
+14's layout is unchanged. Physical EMAC is preserved by subscribers.
+
+A compact cold memory-reader loop keeps the added service inside the 64 KiB
+resident reserve (44 bytes free). Aligned longword copies and byte/tail copies
+match the host C reader, including zero-length reads. Runtime startup entries
+remain resident. The AUDIO companion is unchanged. Hardware routing/listening
+validation is distinct from the linked codec/control-word tests.
+
+The earlier 1.9 service remains:
 
 Core 1.9 adds the reusable `ST_EV_USB_MAIN` event, `void f(int *interleaved)`:
 32 stereo PCM32 frames at `4008fb74`, after the native main/ADC + DIRECT mix

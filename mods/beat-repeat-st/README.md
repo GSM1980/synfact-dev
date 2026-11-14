@@ -1,16 +1,9 @@
-# Beat Repeat USB 0.1.1
+# Beat Repeat 0.2: MAIN OUT, headphones and USB MAIN
 
-0.1.1 fixes the UI tick's argument: TICK receives the view controller, while
-KEY receives the app that owns it at +40h. Treating a controller as an app
-cancelled a held repeat at the first compose tick. The linked test now calls
-the resident core's tick bridge and holds through 36 compose ticks / 1,800
-audio blocks, checking repeated PCM across wraps. The previous 0.1 bank must
-fail that regression. Audio kernels/core contract are unchanged; with core 1.9
-already installed, only the bank needs replacing.
-
-Momentary stereo beat repeat on **USB MAIN**, for Syntakt OS 1.41 and core 1.9.
-The physical jacks retain their native routing. USB individual tracks retain
-their native audio. Select MAIN as the computer's input.
+Momentary stereo beat repeat for Syntakt OS 1.41, **core 1.10** and a matching
+contract-`53594605` bank. This version targets the physical MAIN OUT jacks and
+headphones, alongside USB MAIN. A computer/USB audio connection is not required
+for the physical effect. The 0.1/0.1.1 versions were USB-only.
 
 | Hold TRACK and press | Window | At 120 BPM |
 |---|---|---:|
@@ -19,109 +12,115 @@ their native audio. Select MAIN as the computer's input.
 | TRIG 15 | sixteenth note | 125 ms |
 | TRIG 16 | thirty-second note | 62.5 ms |
 
-Release TRACK or the last repeat trig to return to live USB MAIN. Several held
-trigs use the last pressed; releasing it returns to the previous held window.
-Switching windows restarts at their beginning, using the same capture endpoint.
-A new gesture captures new audio. Tempo is latched at the first press. The
-sequencer and synthesis keep running. Lengths are sample-accurate.
+Release TRACK or the last repeat trig to return to live sound. With several
+trigs held, the last pressed wins; release it to return to the previous held
+window. Size changes restart that window at the same captured endpoint. A new
+gesture captures new audio. Tempo is latched per gesture; lengths are exact
+frames, including lengths not divisible by 32. Synthesis/sequencing keep running.
 
-The gesture is accepted on the main screen, including its parameter pages,
-with FUNC up. Entering another screen or losing TRACK ends the repeat. Releases
-whose presses were consumed remain consumed, including after TRACK-up. An
-already-held trig does not start a repeat merely because TRACK is pressed.
+The gesture works on the main screen/parameter pages, with FUNC up. Modal
+cancellation and release ownership are retained. The 0.1.1 fix is retained:
+TICK receives the controller directly, whereas KEY receives its app owner.
+The held-repeat test traverses the real resident tick bridge for 36 ticks.
 
-## Implementation
+## Physical routing
 
-The reusable core event `ST_EV_USB_MAIN` (15) runs at `4008fb74`: the native
-mix at `8000ded0` has passed the main/ADC + DIRECT combination and gain, before
-its 32 stereo PCM32 frames are scattered to USB main. Capture inherits the
-OS's mix without the Recorder's preceding-block PRE/POST reconstruction. No
-analog gate or DAC is changed. The bank installs no private firmware patch.
+The effect records the native 32-frame stereo USB-main mix, after its main/ADC
+and DIRECT combination/gain, using `ST_EV_USB_MAIN` at `4008fb74`. This is an
+internal PCM bus even with no USB cable. The effect does not reconstruct the
+Recorder's earlier-block PRE/POST approximation.
 
-Two native-heap buffers use **2 MiB total**. History holds 131,072 stereo frames
-(2.731 seconds). The largest window is one quarter at 30 BPM, 96,000 frames.
-The first UI tick allocates outside IRQ exclusion, without clearing PCM.
-Startup windows are bounded by recorded history. Allocation failure disables
-this effect without rejecting the other modules; debugger `br_status` is 2
-(0 waiting, 1 capturing). A short saved-SR exclusion publishes two command words.
-Generation bits distinguish gestures even when release/repress occurs between IRQs.
+While repeating (including the release fade), its MAIN IRQ-begin subscription
+sets only the native runtime copy of INT TO MAIN (`8000313d`) to OFF. Native
+code then gates the analog output VCA controls and the live digital direct
+output. Oscillators, filters, FX inputs, software gain targets and sequencer
+processing continue. The persistent settings/model are never edited.
 
-Dry USB MAIN is captured continuously, including while repeating. A snapshot is
-evacuated oldest-first, at most 32 frames per callback. Playback reads the saved
-prefix or still-valid history. The writer cannot overtake evacuation. No trigger
-copies a whole window. Repeated output never feeds history. Only the IRQ owns
-PCM positions; no allocation, IO, floating point or tempo division occurs there.
+The new core `ST_EV_MAIN_OUT` at `400a4fd4` runs after native DAC mixing,
+**before** the output cache flush and analog-control-frame publication. It
+provides the exact codec TX bank used by this mix, and the processed USB-main
+PCM. The bank restores INT TO MAIN to its entry value and scatters the repeated
+PCM to MAIN L/R only: DAC slots 5/3 of each eight-word frame. It leaves all six
+other slots unchanged, so analog voice layers and FX inputs continue. The
+IRQ-exit subscription also restores the runtime flag if a native path skipped
+the mixer. No code/IO/heap patch is installed by the bank.
 
-Capture-only has an assembly entry bypassing the C worker. Its fixed block copy
-uses eight paired MOVEMs. Playback/evacuation reuse this copy when spans permit;
-partial spans never overread. There is no per-sample history modulo or analysis.
+The physical format is signed 24-bit in a 32-bit word. USB-main PCM has inverted
+polarity: the sink performs saturating negation followed by arithmetic >>8.
+This gain/polarity was compared with the actual stock USB/main and physical
+DIRECT EMAC routines. INT_MIN is saturated before conversion. No EMAC register
+is touched by the sink, engine, or output bridges.
 
-Entry, release, size changes and seams ramp from the last output frame to the
-new stream over **32 frames (0.667 ms)**, retaining the exact loop period. Only
-transitions discard up to seven low PCM32 bits; steady audio/history are exact.
-The bounded convex blend uses ordinary 32-bit hardware multiplies and preserves
-full-scale bounds, including opposed extremes. No EMAC register/state is touched;
-there is no EMAC save/restore cost. Listening on the instrument remains necessary.
+Native analog *control-word gating* and the current ADC-buffer contents are
+checked offline. The physical ADC/VCA tap topology, settling/transport latency,
+continued analog-FX capture under the gate and subjective click/level behavior
+still require confirmation on the instrument. This is an experimental physical
+output build, not a claim of a completed hardware listening/timing test.
 
-## Measurements and tests
+## Buffer and CPU work
 
-Actual engine on analog-emu, SGDK GCC 13.2 and unchanged repository flags:
+Two private native-heap PCM32 buffers use **2 MiB total**. History is 131,072
+stereo frames (2.731 s); a quarter note at 30 BPM is 96,000 frames. Task-side
+allocation does no clear and runs outside IRQ exclusion. Until history fills,
+windows are bounded by recorded audio. Allocation failure disables the effect
+without rejecting other modules (`br_status`: 0 waiting, 1 capturing, 2 failed).
 
-| Engine entry, 32 frames | Instructions |
+Dry native-main PCM is captured before substitution on every block, including
+during repeat. Snapshot evacuation copies at most 32 frames per block, oldest
+first. Playback reads its saved prefix or still-valid history. The writer cannot
+overtake evacuation. No trigger copies a complete window. Only the audio IRQ
+owns cursors; the UI atomically publishes two words with gesture-generation bits.
+
+Capture uses a fixed assembly entry and eight paired MOVEMs. Full playback and
+snapshot spans reuse that copy; tails do not overread. The new physical sink
+unrolls eight frames per group. There is no per-sample modulo, analysis,
+normalization, allocation, IO, floating point or EMAC save/restore. Entry, exit,
+size changes and seams ramp over 32 frames (0.667 ms), without shortening the
+period. Only fades discard up to seven low PCM32 bits; steady history is exact.
+
+Actual SGDK 13.2 code on analog-emu, unchanged repository flags:
+
+| Per 32-frame block | Instructions |
 |---|---:|
-| Capture-only, history full | 46 |
-| Capture through the C worker | 66 |
-| Stable repeat, snapshot ready | 150 |
-| Repeat during snapshot evacuation | 209 |
-| Block crossing a loop seam | 900 |
-| First block of a new gesture | 969 |
-| Release block | 795 |
+| Capture-only engine | 46 |
+| Same capture through C worker | 66 |
+| Stable repeat engine | 150 |
+| Repeat engine while snapshotting | 209 |
+| Engine block crossing seam | 900 |
+| Engine new-gesture block | 969 |
+| Engine release block | 795 |
+| Physical stereo sink, while active | 338 |
 
-Counts include entry and kernels, excluding callback/core dispatch and native
-mixing. They are **not cycles or physical CPU percentages**. At 1,500 blocks/s,
-capture is 69,000 instructions/s and stable replay 225,000. Capture is 30% fewer
-instructions than the checked C-worker path. Transition work occurs only on
-transition blocks; shorter windows increase seam frequency, not PCM sample rate.
+Engine/sink counts exclude event dispatch, routing callbacks and native mixing.
+They are instructions, not cycles or hardware CPU percentages. The sink runs
+only during repeat/release. Capture and steady-engine counts are unchanged
+from 0.1.1. There is no additional AUDIO-CPU render or analog DSP emulation.
 
-`tools/bench_st_beat_repeat.py` checks a host oracle and actual ColdFire engine
-over 2,400 blocks / 76,800 exact stereo frames each: dry history, snapshot,
-arbitrary wraps, rapid gestures, size changes, release ownership, generation
-wrap, full-scale PCM and null buffers. The target fixture checks every partial
-copy length 0..32, canaries, callee registers and physical EMAC state. A suppressed
-capture negative control must fail. A separate build uses production capacity.
+## Tests and build
 
-`tests/test_st_usb_main_emu.py` runs the real linked hook/native scatter for
-120 cases with zero/one/two callbacks: live registers, stack, callback order,
-MAIN audio and untouched other USB slots/physical direct bus. It then executes
-the real bank init/tick/input/audio code, with heap/held-key boundaries:
-allocation failure, publication, capture/repeat/release and modal cancellation.
+- `tools/bench_st_beat_repeat.py`: native host and real ColdFire engine,
+  2,400 blocks / 76,800 exact stereo frames each; wraps, snapshots, dry history,
+  controls, generation, full-range PCM, null buffers, canaries, partial copies,
+  callee ABI and physical EMAC; disabled-capture negative control.
+- `tests/test_st_usb_main_emu.py <build>`: 120 real hook/scatter cases, real
+  module task/input/audio/publication and held repeat through compose ticks.
+- `tests/test_st_beat_repeat_output.py --out <new folder>`: the user's pinned
+  stock USB/DIRECT pipeline on analog-emu; 64 gain cases, full-scale endpoints,
+  physical sink's exact slots, ABI and physical EMAC. Needs SYNTAKT_STOCK,
+  SGDK_BIN, ELEKLOADER_CROSS/GCC_EXEC_PREFIX and CFBENCH from SETUP.md.
+- `tests/test_st_main_out_emu.py <build>`: linked begin/output hooks, zero/one/two
+  output subscribers, native mode replay, native analog VCA control gate,
+  164 physical blocks on both TX banks, exact PCM/untouched slots, release and
+  IRQ-exit restoration. Also 177 compact-reader alignment/tail/zero cases.
 
-## Building and first instrument test
+Use SETUP.md/SYNTAKT-BUILD.md. Add `--module mods/beat-repeat-st` after the
+chorus and before Modulation Skip in the complete bank. **Install core 1.10
+and its matching bank together**; contract-04 USB banks/core 1.9 do not provide
+the physical service. Agents do not transfer/install firmware or access the
+instrument. The website catalog is not published by this development build.
 
-Follow `docs/SETUP.md` and `docs/SYNTAKT-BUILD.md`. Build core 1.9 and its complete
-bank, **both contract `53594604`**. Older contract-03 banks are not substitutes;
-earlier cores also refuse event 15. This first module is opt-in through the
-bank command; publishing a website catalog is a separate step.
-
-After the ordinary imports, add `--module mods/beat-repeat-st` after the chorus
-and before Modulation Skip. The complete command is in SYNTAKT-BUILD.md.
-
-```sh
-python tools/bench_st_beat_repeat.py --cc "$LLVM_MINGW_BIN/x86_64-w64-mingw32-clang.exe" \
-  --out out/beat-repeat-bench
-python tests/test_st_usb_main_emu.py out/beat-repeat
-```
-
-Installation is performed by the user. Test a rhythmic USB MAIN signal with
-each chord, rapid changes and release in either order; include analog tracks,
-analog FX and delay/reverb in the USB mix. Compare CPU M with/without the module
-using the same project/meter settings. No physical CPU percentage, complete
-boot, cache/codec/DMA timing or listening result is claimed by offline tests.
-
-Delivery validation: core SYX re-read/verified, protected sections unchanged,
-complete 12-module bank and parser/lint pass; 87 common checks pass. Four optional
-comparisons were not run: original Synfact FM reference, previous AUDIO image,
-previous native-service/mixer performance, and previous LFO3 event differential.
-The standalone engine/physical-EMAC and linked USB/module tests pass. TypeScript:
-62 pass, one independent desktop-reference comparison skipped. No instrument
-access or installation was performed.
+For the instrument check, use the jacks or headphones with a clear rhythmic
+pattern and test every size and release order. Include analog tracks and FX,
+check that the original live signal does not bleed over the loop, then check
+fresh capture after release/retrigger and compare CPU M on the same project.
+The first physical listening and CPU measurements remain the user's step.

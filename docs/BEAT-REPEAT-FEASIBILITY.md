@@ -1,5 +1,9 @@
 # MAIN beat repeat: feasibility study
 
+The later [Beat Repeat 0.2](../mods/beat-repeat-st/README.md) targets MAIN OUT
+and headphones as requested, using a native temporary output gate and a codec
+sink. See that implementation's tests and explicit hardware-validation limits.
+
 Implementation follow-up: the user selected **USB MAIN first** after the native
 analog/DAC route was inspected. See [Beat Repeat USB 0.1](../mods/beat-repeat-st/README.md)
 for the implemented scope, verified USB tap and engine measurements. The budgets

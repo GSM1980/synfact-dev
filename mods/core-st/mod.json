@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "1.9",
+  "version": "1.10",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -51,7 +51,9 @@
     "machine-randomize.c",
     "machine-randomize.s",
     "native-routes.s",
-    "usb-main.s"
+    "usb-main.s",
+    "main-out.s",
+    "smz-memory.s"
   ],
   "defsym": {
     "DRAWALL": "0x401007ce",
@@ -710,6 +712,12 @@
       "stock": "49f980004760",
       "op": "jsr",
       "target": "core_usb_main"
+    },
+    {
+      "addr": "0x400a4fd4",
+      "stock": "4eb940006f36",
+      "op": "jsr",
+      "target": "core_main_out"
     }
   ],
   "collections": {
@@ -729,7 +737,8 @@
     "ev_track_send": 4,
     "ev_delay_in": 4,
     "ev_reverb_in": 4,
-    "ev_usb_main": 4
+    "ev_usb_main": 4,
+    "ev_main_out": 4
   },
   "subscribe": [
     {

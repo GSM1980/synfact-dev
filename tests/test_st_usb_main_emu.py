@@ -103,7 +103,7 @@ def verify(folder):
     symbols={s.name:BANK+s.value for s in Elf.load(bank.with_suffix('.work')/'main.elf').symbols if s.name}
     name,init,subs,count=struct.unpack('>4I',bytes(m.u.mem_read(symbols['br_module'],16)))
     events=dict(struct.unpack('>2I',bytes(m.u.mem_read(subs+8*i,8))) for i in range(count))
-    assert set(events)=={0,2,15}
+    assert set(events) in ({0,2,15},{0,2,5,6,15,16})
     # The real core tick passes the controller at app+40h, whereas KEY
     # passes app itself. Do not call the bank tick with a fabricated app ABI.
     m.u.mem_write(APP+0x900,pack([events[0],0]))

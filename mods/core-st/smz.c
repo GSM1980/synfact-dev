@@ -209,16 +209,18 @@ int core_smz_validate(const struct core_smz_reader *r,struct core_smz_view *v)
                (nsubs?((subs&3) || !relocated(r,v,u+8) || !span(subs,8*nsubs,v->bytes)):
                        (subs!=CORE_SMZ_NONE || !immutable(r,v,u+8,4)))){core_smz_failure=__LINE__;return 0;}
             for(j=0;j<nsubs;j++)if(!immutable(r,v,subs+8*j,4) || !word(r,v->image+subs+8*j,&x) ||
-                /* 12..14 mixer events, 15 USB MAIN (core 1.9). */
-                !(x<16 || x==0x101 || x==0x102 || x==0x103 || x==0x302) ||
+                /* 12..14 mixer, 15 USB MAIN, 16 physical MAIN (core 1.10). */
+                !(x<17 || x==0x101 || x==0x102 || x==0x103 || x==0x302) ||
                 !word(r,v->image+subs+8*j+4,&fn) || (fn&1) || !span(fn,2,v->bytes) ||
                 !relocated(r,v,subs+8*j+4)){core_smz_failure=__LINE__;return 0;}
         }
     }
     return 1;
 }
+#ifndef __mcoldfire__
 int core_smz_memory_read(void *ctx,u32 at,void *out,u32 n)
 {const u8 *p=(const u8 *)ctx+at;u8 *q=out;while(n--)*q++=*p++;return 0;}
+#endif
 void core_smz_relocate(u8 *file,const struct core_smz_view *v)
 {
     u32 i,at,base=(u32)(file+v->image);

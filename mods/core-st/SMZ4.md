@@ -1,10 +1,15 @@
 # Optional machine banks: SMZ4 ABI 0x454c0001
 
+Core 1.10 adds physical MAIN event 16, `void f(int *codec,const int *usb_main)`,
+with formats/lifetimes in `syntakt/output.h`, before cache/DMA/control-frame
+publication. The exact contract is `53594605`; events 0..15 retain their ABI,
+and 17/invalid contexts are refused. Core and bank must be rebuilt together.
+
 Core 1.9 adds ordinary event 15, `ST_EV_USB_MAIN`: `void f(int *interleaved)`,
 32 signed PCM32 stereo frames in MAIN IRQ before USB MAIN scatter. Callback
 lifetime and constraints are in `syntakt/output.h`. Events 0..14 and their
 contexts retain their meanings; 16 and invalid contexts are refused. Core and
-bank now require exact contract `53594604` (previously `53594603`), written
+bank at that version require exact contract `53594604` (previously `53594603`), written
 identically by the C/Python/TypeScript paths. Rebuild both together.
 
 SMZ4 is an optional code file at the native Data path `/mods`. From core 0.8,
@@ -68,7 +73,7 @@ All words are 32-bit big endian. Address intervals exclude their upper end.
 | Offset | Value |
 |---|---|
 | 0 / 4 / 8 | `SMZ4` / MAIN image bytes / relocation count |
-| 12 / 16 | Mod-info directory offset within MAIN image when bit 3 is set, otherwise zero / exact core contract (`53594604`) when bit 4 is set, otherwise `ffffffff` |
+| 12 / 16 | Mod-info directory offset within MAIN image when bit 3 is set, otherwise zero / exact core contract (`53594605`) when bit 4 is set, otherwise `ffffffff` |
 | 20 | Sum of BE longwords from zone+32 through MAIN image end, modulo 2^32 |
 | 24 / 28 | AUDIO offset relative to zone / unpadded AUDIO length |
 
