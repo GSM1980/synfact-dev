@@ -16,14 +16,14 @@ static struct br_control control;
 /* Readable in a debugger; 0 waiting, 1 capturing, 2 allocation failed.
  * A failure disables this effect without rejecting the rest of the bank. */
 volatile br_u32 br_status;
-static unsigned char *top(void *app)
+static unsigned char *top(void *controller)
 {
-    unsigned char *m=(unsigned char *)app+0x40,*n=*(unsigned char **)(m+0x1c);
+    unsigned char *m=controller,*n=*(unsigned char **)(m+0x1c);
     return n && n!=m+0x14?*(unsigned char **)(n+8):0;
 }
-static int main_screen(void *app)
+static int main_screen(void *controller)
 {
-    unsigned char *v=app?top(app):0;
+    unsigned char *v=controller?top(controller):0;
     return v && *(br_u32 *)v==0x401c81fcu;
 }
 static void publish(void)
@@ -36,7 +36,8 @@ static void publish(void)
 }
 static void cancel(void)
 {control.count=0;control.command&=~7u;publish();}
-static void tick(void *app)
+/* TICK receives the view controller directly; KEY receives its app owner. */
+static void tick(void *controller)
 {
     br_s32 *pcm;br_u32 sr;
     if(!br_status){
@@ -48,13 +49,13 @@ static void tick(void *app)
         __asm__ volatile("" ::: "memory");engine.history=pcm;br_status=1;
         br_irq_unlock(sr);
     }
-    if(control.count && (!main_screen(app) || !BR_HELD(2)))cancel();
+    if(control.count && (!main_screen(controller) || !BR_HELD(2)))cancel();
 }
 static int key(void *app,void *event)
 {
     br_u32 k=((const br_u32 *)event)[3],flags=((const br_u32 *)event)[4];int taken;
     taken=br_control_key(&control,k,flags,
-        br_status==1 && main_screen(app) && !BR_HELD(1),BR_HELD(2),BR_BPM);
+        br_status==1 && main_screen(app?(unsigned char *)app+0x40:0) && !BR_HELD(1),BR_HELD(2),BR_BPM);
     publish();return taken;
 }
 static void audio(br_s32 *pcm){br_engine_process(&engine,pcm);}

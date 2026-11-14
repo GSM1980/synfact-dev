@@ -10,6 +10,9 @@ instruction counts with a missing-capture negative control. Counts are not
 hardware CPU percentages. `tests/test_st_usb_main_emu.py <core build folder>`
 checks 120 linked hook/native-scatter cases and the real bank's init, task-side
 heap failure/publication, keyboard, capture/repeat/release and modal cancellation.
+The UI tick is invoked through the linked core with the actual controller ABI
+(app+40h), and a held repeat must survive 36 ticks / 1,800 audio blocks while
+keeping exact loop PCM outside seam ramps; the 0.1 bank fails at its first tick.
 The complete regression runner also compiles the host PCM oracle when the bank
 contains `br_module`. Existing startup fixtures derive 15/16 events from the
 linked core, so older comparison builds retain their full event checks.

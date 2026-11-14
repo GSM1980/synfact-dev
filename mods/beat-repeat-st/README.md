@@ -1,4 +1,12 @@
-# Beat Repeat USB 0.1
+# Beat Repeat USB 0.1.1
+
+0.1.1 fixes the UI tick's argument: TICK receives the view controller, while
+KEY receives the app that owns it at +40h. Treating a controller as an app
+cancelled a held repeat at the first compose tick. The linked test now calls
+the resident core's tick bridge and holds through 36 compose ticks / 1,800
+audio blocks, checking repeated PCM across wraps. The previous 0.1 bank must
+fail that regression. Audio kernels/core contract are unchanged; with core 1.9
+already installed, only the bank needs replacing.
 
 Momentary stereo beat repeat on **USB MAIN**, for Syntakt OS 1.41 and core 1.9.
 The physical jacks retain their native routing. USB individual tracks retain

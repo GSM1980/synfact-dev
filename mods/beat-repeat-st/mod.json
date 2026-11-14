@@ -1,6 +1,6 @@
 {
   "id": "beat-repeat-st",
-  "version": "0.1",
+  "version": "0.1.1",
   "title": "Beat Repeat USB",
   "description": "Continuous stereo history and momentary TRACK + TRIG 13..16 beat repeat on USB MAIN.",
   "license": "GPL-2.0-or-later",

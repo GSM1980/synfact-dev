@@ -104,10 +104,16 @@ def verify(folder):
     name,init,subs,count=struct.unpack('>4I',bytes(m.u.mem_read(symbols['br_module'],16)))
     events=dict(struct.unpack('>2I',bytes(m.u.mem_read(subs+8*i,8))) for i in range(count))
     assert set(events)=={0,2,15}
+    # The real core tick passes the controller at app+40h, whereas KEY
+    # passes app itself. Do not call the bank tick with a fabricated app ABI.
+    m.u.mem_write(APP+0x900,pack([events[0],0]))
+    m.w(m.sym['core:core_tick_table']+2,APP+0x900)
+    m.u.ctl_remove_cache(m.sym['core:core_tick'],m.sym['core:core_tick']+96)
+    def tick():return m.call_at(m.sym['core:core_tick'],APP+0x40)
     m.w(APP+0x1000,1);m.w(APP+0x1004,APP+0x1100);m.w(APP+0x1100,8)
     assert m.call_at(init,APP+0x1000)==0
-    m.fail_alloc=True;m.call_at(events[0],APP);assert m.word(symbols['br_status'])==2
-    m.fail_alloc=False;m.w(symbols['br_status'],0);m.call_at(events[0],APP)
+    m.fail_alloc=True;tick();assert m.word(symbols['br_status'])==2
+    m.fail_alloc=False;m.w(symbols['br_status'],0);tick()
     assert m.allocated==[2097152,2097152] and m.word(symbols['br_status'])==1
     m.u.mem_write(APP+0x800,pack([events[15],0]))
     m.w(m.sym['core:core_usb_main_table']+2,APP+0x800)
@@ -124,12 +130,23 @@ def verify(folder):
     assert key(39,1)==1
     block(7680)
     assert block(7712)==pack([v for i in range(4712,4744) for v in dry(i)])
+    # Hold through 36 UI ticks and many complete loop wraps. The original
+    # bug cancelled at the first compose tick, despite valid KEY/audio calls.
+    for b in range(1800):
+        if b%50==0:
+            tick()
+            assert m.word(symbols['engine']+12)&7==4, 'repeat cancelled by a controller tick'
+        actual=struct.unpack('>64i',block(7744+32*b))
+        for i in range(32):
+            phase=(64+32*b+i)%3000
+            if phase>=32:assert list(actual[2*i:2*i+2])==dry(4680+phase)
+    next_frame=7744+32*1800
     m.held=set();assert key(2,16)==0 and key(39,16)==1
-    block(7744)
-    assert block(7776)==pack([v for i in range(7776,7808) for v in dry(i)])
+    block(next_frame)
+    assert block(next_frame+32)==pack([v for i in range(next_frame+32,next_frame+64) for v in dry(i)])
     assert key(39,1)==0                         # unrelated press passes through
     m.held={2};assert key(36,1)==1
-    m.w(APP+0x2000,0x12345678);m.call_at(events[0],APP)
+    m.w(APP+0x2000,0x12345678);tick()
     assert m.word(symbols['engine']+12)&7==0 and key(36,16)==1
     assert m.allocated==[2097152,2097152]        # audio never allocates
     print(f'PASS: 64 exact startup-name cases; {cases} linked USB hook/scatter cases; live ABI, slots, callback order; '
