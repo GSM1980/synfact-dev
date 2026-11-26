@@ -18,7 +18,9 @@ enum st_smz_event { ST_EV_TICK,ST_EV_DRAW,ST_EV_KEY,ST_EV_ENC,ST_EV_SETTINGS,
      * PatternReloadMenuView's (17) constructors, after the native items;
      * add items with core_additem or the OS's MenuItem/addItem. The OS builds
      * each menu once, at boot. Older core parsers reject events 16/17. */
-    ST_EV_PATTERN_MENU,ST_EV_RELOAD_MENU,ST_EV_COUNT };
+    ST_EV_PATTERN_MENU,ST_EV_RELOAD_MENU,
+    /* Core 2.10: normal MAIN mixer output, see <syntakt/output.h>. */
+    ST_EV_USB_MAIN,ST_EV_MAIN_OUT,ST_EV_COUNT };
 struct st_fx_cv {void *hardware;int left,right;};
 /* Core 0.10 / module service API 2: opt into the native receiving-view phase
  * of the SAME event collection. Ordinary subscriptions retain their ABI and

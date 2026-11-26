@@ -1,4 +1,11 @@
-# Syntakt core 2.9.0
+# Syntakt core 2.10.0
+
+The MAIN audio IRQ exposes the native stereo USB MAIN buffer before scatter
+and the physical codec TX buffer after the mixer. [Beat Repeat](../beat-repeat-st/)
+uses both events. Recorder preview and reduced project audio bypass them.
+See [the SDK contract](../../elekloader/sdk/include/syntakt/output.h).
+
+## Core 2.9.0
 
 **Independent parameter storage.** Host API 20 appends the persistence
 service (`syntakt/persist.h`): encoded Kit capacity/context, the real

@@ -72,7 +72,7 @@ def main():
             raise ValueError('runtime startup entry '+name+' is outside resident core RAM')
     event_operands={}
     for name in ('tick','draw','key','enc','settings','render_in','render_out',
-                 'fs_route','fs_write','fs_written','main_mix'):
+                 'fs_route','fs_write','fs_written','main_mix','usb_main','main_out'):
         address=linked.map['core:core_'+name+'_table']
         if not linked.layout['ddr'][0]<=address<linked.layout['ddr'][1]-5:
             raise ValueError('SMZ event operand outside core RAM')

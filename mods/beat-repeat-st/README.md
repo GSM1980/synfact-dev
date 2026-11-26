@@ -1,15 +1,9 @@
-# Beat Repeat 0.2: MAIN OUT, headphones and USB MAIN
+# Beat Repeat 0.3.0
 
-This branch keeps the experimental stereo buffer, controls and standalone tests
-on top of Syntakt OS 1.42. Using Beat Repeat in a 1.42 bank requires porting and
-validating the native capture and output hooks. The complete OS 1.41 module,
-core hooks and integration tests are available at commit `a35db77`. The routing,
-build and instrument details below describe that 1.41 implementation.
-
-Momentary stereo beat repeat for Syntakt OS 1.41, **core 1.10** and a matching
-contract-`53594605` bank. This version targets the physical MAIN OUT jacks and
-headphones, alongside USB MAIN. A computer/USB audio connection is not required
-for the physical effect. The 0.1/0.1.1 versions were USB-only.
+Momentary stereo beat repeat for Syntakt OS 1.42 with **core 2.10** and a
+contract-`53594606` bank. It targets MAIN OUT, headphones and USB MAIN. The
+physical effect works without a USB audio connection. The previous OS 1.41
+implementation is available at commit `a35db77`.
 
 | Hold TRACK and press | Window | At 120 BPM |
 |---|---|---:|
@@ -32,7 +26,7 @@ The held-repeat test traverses the real resident tick bridge for 36 ticks.
 ## Physical routing
 
 The effect records the native 32-frame stereo USB-main mix, after its main/ADC
-and DIRECT combination/gain, using `ST_EV_USB_MAIN` at `4008fb74`. This is an
+and DIRECT combination/gain, using `ST_EV_USB_MAIN` at `4008fbec`. This is an
 internal PCM bus even with no USB cable. The effect does not reconstruct the
 Recorder's earlier-block PRE/POST approximation.
 
@@ -42,7 +36,7 @@ code then gates the analog output VCA controls and the live digital direct
 output. Oscillators, filters, FX inputs, software gain targets and sequencer
 processing continue. The persistent settings/model are never edited.
 
-The new core `ST_EV_MAIN_OUT` at `400a4fd4` runs after native DAC mixing,
+Core event `ST_EV_MAIN_OUT` at `400a504c` runs after native DAC mixing,
 **before** the output cache flush and analog-control-frame publication. It
 provides the exact codec TX bank used by this mix, and the processed USB-main
 PCM. The bank restores INT TO MAIN to its entry value and scatters the repeated
@@ -50,6 +44,9 @@ PCM to MAIN L/R only: DAC slots 5/3 of each eight-word frame. It leaves all six
 other slots unchanged, so analog voice layers and FX inputs continue. The
 IRQ-exit subscription also restores the runtime flag if a native path skipped
 the mixer. No code/IO/heap patch is installed by the bank.
+
+When the Recorder preview or a project operation selects reduced mixing, both
+output events are bypassed and the reduced mix reaches the outputs directly.
 
 The physical format is signed 24-bit in a 32-bit word. USB-main PCM has inverted
 polarity: the sink performs saturating negation followed by arithmetic >>8.
@@ -109,9 +106,9 @@ from 0.1.1. There is no additional AUDIO-CPU render or analog DSP emulation.
   controls, generation, full-range PCM, null buffers, canaries, partial copies,
   callee ABI and physical EMAC; disabled-capture negative control.
 
-## OS 1.41 integration tests and build (`a35db77`)
+## Integration tests and build
 
-- `tests/test_st_usb_main_emu.py <build>`: 120 real hook/scatter cases, real
+- `tests/test_st_usb_main_emu.py <build>`: 200 real hook/scatter cases, real
   module task/input/audio/publication and held repeat through compose ticks.
 - `tests/test_st_beat_repeat_output.py --out <new folder>`: the user's pinned
   stock USB/DIRECT pipeline on analog-emu; 64 gain cases, full-scale endpoints,
@@ -120,13 +117,12 @@ from 0.1.1. There is no additional AUDIO-CPU render or analog DSP emulation.
 - `tests/test_st_main_out_emu.py <build>`: linked begin/output hooks, zero/one/two
   output subscribers, native mode replay, native analog VCA control gate,
   164 physical blocks on both TX banks, exact PCM/untouched slots, release and
-  IRQ-exit restoration. Also 177 compact-reader alignment/tail/zero cases.
+  IRQ-exit restoration. Both output adapters exercise reduced mixer bypass.
 
-Use SETUP.md/SYNTAKT-BUILD.md. Add `--module mods/beat-repeat-st` after the
-chorus and before Modulation Skip in the complete bank. **Install core 1.10
-and its matching bank together**; contract-04 USB banks/core 1.9 do not provide
-the physical service. Agents do not transfer/install firmware or access the
-instrument. The website catalog is not published by this development build.
+Use [SYNTAKT-BUILD.md](../../docs/SYNTAKT-BUILD.md). Add
+`--module mods/beat-repeat-st` before Mix Fast, I-cache Lock and Modulation
+Skip. **Use core 2.10 or later** with the resulting bank. Older cores reject
+the new event IDs when parsing a Beat Repeat bank.
 
 For the instrument check, use the jacks or headphones with a clear rhythmic
 pattern and test every size and release order. Include analog tracks and FX,

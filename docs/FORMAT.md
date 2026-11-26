@@ -1,5 +1,9 @@
 # The .elemod format
 
+Core 2.10 adds SMZ module events **18, USB_MAIN** and **19, MAIN_OUT**.
+They use the existing subscription records and bank contract `53594606`.
+Older core parsers reject banks subscribing to either new event.
+
 Core 2.9 / host API 20 adds an internal `state-st` service dependency in
 source manifests (`smz_module.services`). It uses ordinary module entries;
 the SMZ4 byte layout and project/lock records do not change. Native service

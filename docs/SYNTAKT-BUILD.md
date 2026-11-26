@@ -152,6 +152,9 @@ Chorus in the bank command. See [COMP](../mods/comp-st/README.md).
 Core 2.7+: the kit bank goes after COMP (or after Chorus without COMP):
 `--module mods/kitload-st`. See [kitload-st](../mods/kitload-st/README.md).
 
+Optional Beat Repeat (core 2.10+): add `--module mods/beat-repeat-st` before
+Mix Fast. See [Beat Repeat](../mods/beat-repeat-st/README.md).
+
 ```bash
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \
     --module mods/playhead-st --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st --module mods/poly-st --module mods/system-info-smz-st --module mods/sample-manager-st \

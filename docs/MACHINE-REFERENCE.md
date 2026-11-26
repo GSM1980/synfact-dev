@@ -655,6 +655,20 @@ consume it; this is a static reading, not yet observed on a unit. The MainScreen
 right-aligned to x 125 in the font `0x443da1f0`, and the metronome at x 117 −
 the tempo's width, rows 55..62 (`0x400f8dac`, y 55 or 56). The active track is `0x4001ff74(app + 0x30)`, app = `0x4016e804()`.
 
+### MAIN output taps (OS 1.42, core 2.10)
+
+The pinned OS 1.42 mixer at `4008f242` runs from the render IRQ call at
+`400a5046`. It combines and scales USB MAIN PCM at `8000ded0` before
+`4008fbec`. The scatter at `4008fc00` writes the left and right
+words to USB slots 0/1 at `80004760`, with an 80-byte frame stride.
+After the mixer returns, the mode query at `400a504c` still has the codec
+TX pointer as the first stack argument. The physical L/R words are 5/3
+in each eight-word frame. The cache flush starts at `400a5306`
+and the analog-control send at `400a538a`. The native runtime byte
+`8000313d` gates physical output, including the VCA-control branch at
+`400908c2`. The Beat Repeat tests check the stock scatter, mode query,
+VCA gate and exact PCM conversion using the pinned firmware.
+
 ### MAIN mixer preview ABI (OS 1.41, core 1.9)
 
 Verified against the supplied OS 1.41 and analog-emu's ColdFire interpreter:

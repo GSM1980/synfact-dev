@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -60,7 +60,9 @@
     "kit-meta.c",
     "kit-meta.s",
     "menu-events.s",
-    "preferences.c"
+    "preferences.c",
+    "usb-main.s",
+    "main-out.s"
   ],
   "defsym": {
     "DRAWALL": "0x40100992",
@@ -78,6 +80,8 @@
     "ST_CONTEXT_EVENTS": "1"
   },
   "sites": [
+    {"addr":"0x4008fbec","stock":"49f980004760","op":"jsr","target":"core_usb_main"},
+    {"addr":"0x400a504c","stock":"4eb940006f36","op":"jsr","target":"core_main_out"},
     {"addr":"0x4000d870","stock":"2f02747c222f0008","op":"jmp","target":"core_global_has"},
     {"addr":"0x4000d94a","stock":"2f02222f0008202f000c","op":"jmp","target":"core_global_get"},
     {"addr":"0x4000da32","stock":"2f032f02222f000c","op":"jmp","target":"core_global_set"},
@@ -821,6 +825,8 @@
     "ev_delay_in": 4,
     "ev_reverb_in": 4,
     "ev_fx_cv": 4,
+    "ev_usb_main": 4,
+    "ev_main_out": 4,
     "ev_pattern_menu": 4,
     "ev_reload_menu": 4
   },

@@ -1,5 +1,15 @@
 # How to adapt your mod to the Syntakt
 
+## Syntakt core 2.10: MAIN output events
+
+`ST_EV_USB_MAIN` (18) gives a writable block of 32 interleaved stereo PCM32
+frames before native scatter to USB. `ST_EV_MAIN_OUT` (19) borrows that block
+and the writable physical codec TX bank before the cache flush and control
+frame publication. Both run in the MAIN audio IRQ in normal mixing mode.
+Callbacks preserve EMAC and avoid allocation, waits and IO. The codec slots
+and the temporary native INT TO MAIN gate are documented in
+[`syntakt/output.h`](../elekloader/sdk/include/syntakt/output.h).
+
 ## Syntakt core 2.9: autonomous parameter storage
 
 Host API 20 appends `host->persistence` (`syntakt/persist.h`): borrowed
