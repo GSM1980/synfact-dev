@@ -22,20 +22,3 @@ core_event_publish:
         movec %d0,%cacr
         move.w %d1,%sr
         rts
-
-| Exact, bounded-by-NUL module-name equality, used only at startup. Keeping
-| one byte loop avoids duplicating two strcmp expansions in the 64 KiB core.
-        .globl core_module_name_is
-core_module_name_is:
-        movea.l 4(%sp),%a0
-        movea.l 8(%sp),%a1
-1:      move.b (%a0)+,%d0
-        move.b (%a1)+,%d1
-        cmp.b %d1,%d0
-        bne.s 2f
-        tst.b %d0
-        bne.s 1b
-        moveq #1,%d0
-        rts
-2:      moveq #0,%d0
-        rts

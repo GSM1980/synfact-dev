@@ -16,13 +16,14 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'tests')]
 from test_st_patchers_emu import Patchers
+from test_st_module_startup_emu import DESCRIPTORS
 from test_st_safe_boot_emu import SP,RET
 from unicorn import UC_HOOK_MEM_WRITE
 from unicorn.m68k_const import *
 
 POOL=0x44000000
-PATTERN=0x40a38b34
-KIT=0x41ad5134
+PATTERN=0x40a39b34
+KIT=0x41ad6134
 WORK=0x800021b0
 PROXY,GETTER=0x45000000,0x45010000
 SAVED=(UC_M68K_REG_D2,UC_M68K_REG_D3,UC_M68K_REG_D4,UC_M68K_REG_D5,
@@ -31,11 +32,11 @@ SAVED=(UC_M68K_REG_D2,UC_M68K_REG_D3,UC_M68K_REG_D4,UC_M68K_REG_D5,
 
 
 class Activity(Patchers):
-    def __init__(self,core,bank,break_updates=False):
+    def __init__(self,core,bank,break_updates=False,full_catalog=False):
         self.total=0;self.hits=Counter();self.sr=0x2700;self.break_updates=break_updates
         super().__init__(core,bank)
         for name,init,_ in self.modules:
-            if name in ('ARP EXPERIMENT','POLY'):self.real[init]=name
+            if name in ('ARP EXPERIMENT','POLY') or (full_catalog and name=='PLAYHEAD'):self.real[init]=name
         self.dynamic='lfo3_output_rows' in self.bs
         self.tracked={self.sym['core:core_native']:'dispatch',
                       self.sym['core:core_native_interest_set']:'interest_sets',
@@ -43,14 +44,56 @@ class Activity(Patchers):
                       self.bs.get('lfo3_output_track'):'output_updates'}
         self.event_boundaries={self.bs['lfo3_events_native_'+name] for name in ('apply','clear','restore','fx_restore')}
         self.u.hook_add(UC_HOOK_MEM_WRITE,self.write_hook)
+        # Historical cost comparisons isolate four routes. The separate
+        # full-catalog regression retains Playhead and runs its real init.
+        # Chorus DSP/UI construction remains a boundary; register its actual
+        # PAGE_LAYOUT interest before the deferred LFO3 initializer runs.
+        if full_catalog and 'chorus_native' in self.bs:
+            self.call('core_native_interest_set',self.bs['chorus_native'],1<<11)
+        if full_catalog and 'comp_native' in self.bs:
+            # COMP construction is a boundary, as Chorus is. Model its real
+            # three page interests, never the default all-operation mask.
+            self.call('core_native_interest_set',self.bs['comp_native'],(1<<9)|(1<<10)|(1<<11))
+        for i,(name,init,subscriptions) in enumerate(self.modules):
+            if name=='COMP' and not full_catalog:
+                # Match the reference's observer set for this isolated LFO
+                # cost comparison. Full-catalog tests retain and check COMP.
+                subs=self.word(DESCRIPTORS+16*i+8)
+                rows=[bytes(self.u.mem_read(subs+8*j,8)) for j,event in enumerate(subscriptions) if event!=11]
+                self.u.mem_write(subs,b''.join(rows));self.w(DESCRIPTORS+16*i+12,len(rows))
+                self.modules[i]=(name,init,[event for event in subscriptions if event!=11])
+                self.expected[11].remove(self.bs['comp_native'])
+            if name=='PLAYHEAD' and not full_catalog:
+                assert subscriptions in ([2,0x101,11],[2,0x101,1,3,11]),subscriptions
+                self.w(DESCRIPTORS+16*i+12,len(subscriptions)-1)
+                self.modules[i]=(name,init,subscriptions[:-1])
+                self.expected[11].remove(self.bs['playhead_native'])
         self.run('full')
-        assert self.word(self.lfo['hooks_installed'])==1 and self.word(self.lfo['in_sram'])==1
+        if full_catalog and 'comp_native' in self.bs:
+            self.call('core_native_interest_set',self.bs['comp_native'],(1<<9)|(1<<10)|(1<<11))
+        self.lfo_route_bit=self.route_bit('lfo3_native')
+        if 'chorus_native' in self.bs:
+            # Chorus initialization is a boundary in Patchers. Its real UI
+            # initializer (chorus-st/ui.c) restricts this callback to PAGE_LAYOUT;
+            # leaving the mock's default all-operations interest would fabricate
+            # a LFO subscriber and fail even on an unmodified normal main bank.
+            self.call('core_native_interest_set',self.bs['chorus_native'],1<<11)
+            route=bytes(self.u.mem_read(self.sym['core:core_native_interest'],24))
+            # Pre-optimization LFO3 remains subscribed even with neutral output.
+            assert route[11]&(0x80|self.route_bit('chorus_native')) and route[17]==(
+                0 if self.dynamic else self.lfo_route_bit),('initial_inactive_route',route.hex())
+        assert self.word(self.lfo['hooks_installed'])==1
+        assert self.word(self.lfo['in_sram'])==int(any(name=='LFO3' for name,_,_ in self.modules))
         self.sr=0x2000
-        self.w(0x444db730,POOL)
+        self.w(0x444dc730,POOL)
         self.context=self.word(self.bs['lfo3_events_context'])
         self.call('lfo3_events_init',self.context,71)
         self.store=self.call('lfo3_owned_lookup',PATTERN+0x3bc5)
         assert self.store
+
+    def route_bit(self,name):
+        index=self.event_list(11).index(self.bs[name])
+        return 1<<index if index<7 else 0x80
 
     def write_hook(self,u,access,at,n,value,user):
         if self.dynamic and at==self.bs['lfo3_output_rows']:
@@ -64,7 +107,7 @@ class Activity(Patchers):
                 assert u.reg_read(UC_M68K_REG_SR)&0x700==0x700,'route setter outside IRQ exclusion'
             if self.break_updates and self.tracked[pc]=='output_updates':
                 self.ret(0);return
-        if pc==0x4011926e:
+        if pc==0x40119432:
             # Original LFO body boundary, after the adapter's exact 64-byte
             # frame. Restore its real MOVEM saves and return to the caller.
             self.hits['original_lfo']+=1
@@ -76,9 +119,9 @@ class Activity(Patchers):
         if render and pc==render:
             self.hits['render']+=1;self.ret(0);return
         if pc in self.event_boundaries:self.ret(0);return
-        if pc in (0x400a63ec,0x400a6300):
+        if pc in (0x400a6464,0x400a6378):
             slot=self.args(1)[0];self.ret(0x100+slot if slot else 0);return
-        if pc==0x400a666a:self.ret(0x200);return
+        if pc==0x400a66e2:self.ret(0x200);return
         if pc==GETTER:self.ret(self.getter_source);return
         super().code(u,pc,n,user)
 
@@ -113,7 +156,7 @@ class Activity(Patchers):
         if self.dynamic:
             assert self.word(self.bs['lfo3_output_rows'])==expected
             route=bytes(self.u.mem_read(self.sym['core:core_native_interest']+17,1))[0]
-            assert bool(route&0x81)==bool(expected),'LFO3 route differs from output rows'
+            assert bool(route&(0x80|self.lfo_route_bit))==bool(expected),'LFO3 route differs from output rows'
         assert self.word(self.bs['modulation_skip_mode'])==2
         for op in (9,10,11):
             assert bytes(self.u.mem_read(self.sym['core:core_native_interest']+op,1))!=b'\0','page route lost'
@@ -134,7 +177,7 @@ class Activity(Patchers):
             if value is not None:assert self.call('lfo3_owned_set',self.store,t,3,parameter,value,0)==1
         lock=POOL
         if static:
-            lock=POOL+0x10000+4*t;self.w(0x444e3884+4*t,lock)
+            lock=POOL+0x10000+4*t;self.w(0x444e4884+4*t,lock)
         self.call('lfo3_events_capture',lock,PATTERN,t,3)
         before=self.expected_output()
         self.call('lfo3_events_apply',t,lock,WORK)
@@ -270,6 +313,7 @@ def verify(core,before,after):
                 negative_control=negative,device_access=False,
                 limits=['Real initialization, public publication/locks, IRQ masking and resident route builder.',
                         'Native metadata/event bodies/heap/mutex and DSP renderer/original LFO body are explicit boundaries.',
+                        'Playhead and COMP native subscriptions are excluded from this isolated LFO3 cost comparison; full-catalog tests retain their real observer set.',
                         'Separate analog-emu runs the unchanged real renderer/EMAC.',
                         'Instructions are not cycles or hardware CPU points.'])
 

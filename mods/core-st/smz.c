@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "smz.h"
+#include "cold.h"
+#include <syntakt/machines.h>
 typedef core_u32 u32;typedef core_u8 u8;
 u32 core_smz_be(const void *data)
 {const u8 *p=data;return (u32)p[0]<<24|(u32)p[1]<<16|(u32)p[2]<<8|p[3];}
@@ -88,15 +90,14 @@ int core_smz_validate(const struct core_smz_reader *r,struct core_smz_view *v)
     if(!(core_smz_be(h+24)&2u) && core_smz_be(h+28)){core_smz_failure=__LINE__;return 0;}
     v->modules=core_smz_be(h+32);v->nmods=core_smz_be(h+36);
     if(core_smz_be(h+24)&4u){
-        if(!v->nmods || v->nmods>16 || (v->modules&3)){core_smz_failure=__LINE__;return 0;}
+        if(!v->nmods || v->nmods>CORE_SMZ_MODULES || (v->modules&3)){core_smz_failure=__LINE__;return 0;}
     }else if(v->modules || v->nmods){core_smz_failure=__LINE__;return 0;}
     v->descriptors=core_smz_be(h+40);v->count=count=core_smz_be(h+44);
     if((!count && !v->nmods) || count>CORE_SMZ_MACHINES || (v->descriptors&3) ||
        (!count && v->ui!=CORE_SMZ_NONE)){core_smz_failure=__LINE__;return 0;}
     v->contract=core_smz_be(h+24)&16u?core_smz_be(h+64):0;
     if(core_smz_be(h+48)!=0x534d5a34u ||
-       (!(core_smz_be(h+24)&16u) && core_smz_be(h+64)!=CORE_SMZ_NONE) ||
-       ((core_smz_be(h+24)&16u) && v->contract!=CORE_SMZ_CONTRACT) ||
+       !(core_smz_be(h+24)&16u) || v->contract!=CORE_SMZ_CONTRACT ||
        (!(core_smz_be(h+24)&8u) && core_smz_be(h+60))){core_smz_failure=__LINE__;return 0;}
     v->bytes=core_smz_be(h+52);v->nrel=core_smz_be(h+56);v->relocs=80;
     if(v->nrel>(r->bytes-80)/4){core_smz_failure=__LINE__;return 0;}
@@ -138,7 +139,7 @@ int core_smz_validate(const struct core_smz_reader *r,struct core_smz_view *v)
         x=core_smz_be(d);params=core_smz_be(d+4);param_at=core_smz_be(d+20);
         if(x<64 || x>=80 || (types&(1u<<(x-64))) || !params || params>CORE_SMZ_STORED_PARAMS ||
            (param_at&3) || !span(param_at,24*params,v->bytes) ||
-           /* OS 1.41's native menu/icon dispatch supports categories 1..14. */
+           /* OS 1.42's native menu/icon dispatch supports categories 1..14. */
            core_smz_be(d+28)!=44 || core_smz_be(d+32)-1u>=14u ||
            core_smz_be(d+36)>127){core_smz_failure=__LINE__;return 0;}
         types|=1u<<(x-64);
@@ -153,7 +154,9 @@ int core_smz_validate(const struct core_smz_reader *r,struct core_smz_view *v)
                !text(r,v,core_smz_be(p),9) || !immutable(r,v,k+8,16) ||
                !text(r,v,core_smz_be(p+4),64)){core_smz_failure=__LINE__;return 0;}
             x=core_smz_be(p+8);y=core_smz_be(p+12);n=core_smz_be(p+16);
-            if(y>0xffff || x>y || n<x || n>y || core_smz_be(p+20)>0x1f8){core_smz_failure=__LINE__;return 0;}
+            if(y>0xffff || x>y || n<x || n>y ||
+               (core_smz_be(p+20)>0x1f8 &&
+                !(j>=8 && j<24 && ST_MACHINE_HIDDEN_ALIAS(core_smz_be(p+20))))){core_smz_failure=__LINE__;return 0;}
         }
     }
     if(!read_at(r,v->audio,ae,16) || core_smz_be(ae)!=0x534d4133u ||
@@ -209,18 +212,17 @@ int core_smz_validate(const struct core_smz_reader *r,struct core_smz_view *v)
                (nsubs?((subs&3) || !relocated(r,v,u+8) || !span(subs,8*nsubs,v->bytes)):
                        (subs!=CORE_SMZ_NONE || !immutable(r,v,u+8,4)))){core_smz_failure=__LINE__;return 0;}
             for(j=0;j<nsubs;j++)if(!immutable(r,v,subs+8*j,4) || !word(r,v->image+subs+8*j,&x) ||
-                /* 12..14 mixer, 15 USB MAIN, 16 physical MAIN (core 1.10). */
-                !(x<17 || x==0x101 || x==0x102 || x==0x103 || x==0x302) ||
+                /* events 12..14: core 1.2's mixer events, 15: core 2.4's FX_CV,
+                 * 16..17: core 2.7's PATTERN menu events; an older core refuses them */
+                !(x<18 || x==0x101 || x==0x102 || x==0x103 || x==0x302) ||
                 !word(r,v->image+subs+8*j+4,&fn) || (fn&1) || !span(fn,2,v->bytes) ||
                 !relocated(r,v,subs+8*j+4)){core_smz_failure=__LINE__;return 0;}
         }
     }
     return 1;
 }
-#ifndef __mcoldfire__
 int core_smz_memory_read(void *ctx,u32 at,void *out,u32 n)
 {const u8 *p=(const u8 *)ctx+at;u8 *q=out;while(n--)*q++=*p++;return 0;}
-#endif
 void core_smz_relocate(u8 *file,const struct core_smz_view *v)
 {
     u32 i,at,base=(u32)(file+v->image);

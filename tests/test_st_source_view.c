@@ -31,6 +31,9 @@ void core_pool_wave_idle(u32 s,u32 n){(void)s;(void)n;}
 int core_pool_sample_name(u32 s,char *out){(void)s;(void)out;return 0;}
 const struct st_machine_cursor *core_pool_cursor(u32 t,u32 s){(void)t;(void)s;return 0;}
 u32 core_pool_sample_channels(u32 s){(void)s;return 1;}
+u32 core_pool_wavetable_level(u32 s,u32 l,short *o,u32 m){(void)s;(void)l;(void)o;(void)m;return 0;}
+u32 core_pool_sample_wavetable(u32 s){(void)s;return 0;}
+u32 core_pool_sample_read(u32 s,u32 f,u32 c,short *o){(void)s;(void)f;(void)c;(void)o;return 0;}
 void core_machine_dispatch_delta(void *v,u32 id,int delta,u32 knob){(void)v;(void)id;(void)delta;(void)knob;assert(0);}
 static void paint(const struct st_machine_ui_api *a,const struct core_machine_def *m,void *v,void *ctx,u32 page)
 {assert(a==&core_machine_ui_api && v==view && ctx==(void *)0x7777);paints++;last_type=m->type;last_page=page;}
@@ -41,7 +44,7 @@ int main(void)
     u32 i,p,k,id,index,*layout,*old,old_end,old_page,old_alloc,old_resets;
     for(i=0;i<5;i++)u[i].draw=paint;
     core_machine_ui_definitions=u;assert(core_machine_bind(d,5));
-    *(u32 *)view=0x401ca0dc;*(u32 *)(view+0x88)=0x14;*(u32 *)(view+0x6c)=0x1234;
+    *(u32 *)view=0x401ca37c;*(u32 *)(view+0x88)=0x14;*(u32 *)(view+0x6c)=0x1234;
     *(u32 **)(view+0x7c)=malloc(4);**(u32 **)(view+0x7c)=6;
     *(u32 **)(view+0x80)=*(u32 **)(view+0x84)=*(u32 **)(view+0x7c)+1;
     for(i=0;i<5;i++){

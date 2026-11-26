@@ -1,5 +1,11 @@
 # Beat Repeat 0.2: MAIN OUT, headphones and USB MAIN
 
+This branch keeps the experimental stereo buffer, controls and standalone tests
+on top of Syntakt OS 1.42. Using Beat Repeat in a 1.42 bank requires porting and
+validating the native capture and output hooks. The complete OS 1.41 module,
+core hooks and integration tests are available at commit `a35db77`. The routing,
+build and instrument details below describe that 1.41 implementation.
+
 Momentary stereo beat repeat for Syntakt OS 1.41, **core 1.10** and a matching
 contract-`53594605` bank. This version targets the physical MAIN OUT jacks and
 headphones, alongside USB MAIN. A computer/USB audio connection is not required
@@ -96,12 +102,15 @@ They are instructions, not cycles or hardware CPU percentages. The sink runs
 only during repeat/release. Capture and steady-engine counts are unchanged
 from 0.1.1. There is no additional AUDIO-CPU render or analog DSP emulation.
 
-## Tests and build
+## Standalone engine test
 
 - `tools/bench_st_beat_repeat.py`: native host and real ColdFire engine,
   2,400 blocks / 76,800 exact stereo frames each; wraps, snapshots, dry history,
   controls, generation, full-range PCM, null buffers, canaries, partial copies,
   callee ABI and physical EMAC; disabled-capture negative control.
+
+## OS 1.41 integration tests and build (`a35db77`)
+
 - `tests/test_st_usb_main_emu.py <build>`: 120 real hook/scatter cases, real
   module task/input/audio/publication and held repeat through compose ticks.
 - `tests/test_st_beat_repeat_output.py --out <new folder>`: the user's pinned

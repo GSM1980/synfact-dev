@@ -1,17 +1,5 @@
 # Optional machine banks: SMZ4 ABI 0x454c0001
 
-Core 1.10 adds physical MAIN event 16, `void f(int *codec,const int *usb_main)`,
-with formats/lifetimes in `syntakt/output.h`, before cache/DMA/control-frame
-publication. The exact contract is `53594605`; events 0..15 retain their ABI,
-and 17/invalid contexts are refused. Core and bank must be rebuilt together.
-
-Core 1.9 adds ordinary event 15, `ST_EV_USB_MAIN`: `void f(int *interleaved)`,
-32 signed PCM32 stereo frames in MAIN IRQ before USB MAIN scatter. Callback
-lifetime and constraints are in `syntakt/output.h`. Events 0..14 and their
-contexts retain their meanings; 16 and invalid contexts are refused. Core and
-bank at that version require exact contract `53594604` (previously `53594603`), written
-identically by the C/Python/TypeScript paths. Rebuild both together.
-
 SMZ4 is an optional code file at the native Data path `/mods`. From core 0.8,
 it can contain machines, optional MAIN modules, or both. Ordinary firmware mods
 can still use `.elemod` and the core's 64 KiB reserve. A machine bank has
@@ -19,6 +7,14 @@ can still use `.elemod` and the core's 64 KiB reserve. A machine bank has
 An optional module uses bounded event subscriptions, never a file-supplied
 firmware patch plan. Transfers, storage and project/sample loading work without
 an SMZ. Missing or invalid files are skipped silently.
+
+Core 2.0 targets OS 1.42 and requires feature 16 with contract `0x53594605`;
+core 2.2 requires `0x53594606` (the bank window grew to 4 MiB and the pool moved:
+a bank built for 2.0/2.1 inlines the old pool address, see SAMPLE-POOL.md).
+The disk layout and checksums are unchanged. Both older contract IDs and
+untagged banks are rejected before relocation or module initialization, because
+their MAIN code can contain OS 1.41 addresses. Build a new bank with the local
+1.42 SDK; do not reuse a bank downloaded for an older core.
 
 ## Source and builds
 
@@ -73,7 +69,7 @@ All words are 32-bit big endian. Address intervals exclude their upper end.
 | Offset | Value |
 |---|---|
 | 0 / 4 / 8 | `SMZ4` / MAIN image bytes / relocation count |
-| 12 / 16 | Mod-info directory offset within MAIN image when bit 3 is set, otherwise zero / exact core contract (`53594605`) when bit 4 is set, otherwise `ffffffff` |
+| 12 / 16 | Mod-info directory offset within MAIN image when bit 3 is set, otherwise zero / exact core contract (`53594603`) when bit 4 is set, otherwise `ffffffff` |
 | 20 | Sum of BE longwords from zone+32 through MAIN image end, modulo 2^32 |
 | 24 / 28 | AUDIO offset relative to zone / unpadded AUDIO length |
 
@@ -94,7 +90,15 @@ its private allocation until reboot to avoid dangling references.
 Each parameter record is 24 bytes:
 `{short_label*, long_label*, raw_min, raw_max, raw_default, native_formatter_alias}`.
 Labels are bounded ASCII, min/default/max are unsigned 16-bit raw values in order,
-and the alias is an existing native engine descriptor ID (0..1f8h). Values are
+and the alias is an existing native engine descriptor ID (0..1f8h). Core 2.3.1
+(host API 17) also permits `fffffffeh` (`ST_MACHINE_CONFIG_PARAMETER`) and, from core 2.8, `fffffffdh`
+(`ST_MACHINE_TEMPO_PARAMETER`, AUDIO receives the tempo) at
+indices 8..23 only: a saved configuration control with zero modulation flags,
+the ordinary native scalar editor and stored Sound values sent to AUDIO instead of
+modulated working values. Existing routes/locks cannot change its AUDIO value.
+Banks using this marker must require host API 17 in their initializer; older
+cores reject the descriptor before initialization. Other aliases above `1f8h`
+and the marker at other indices remain invalid. Values are
 not assumed to be whole Q8 units. The initial generic SYN presentation borrows
 template type 44. From core 0.7.5, the descriptor may select any native OS 1.41
 menu category **1..14**; zero and values above 14 are rejected before activation.
@@ -112,11 +116,13 @@ then linked machine code/data/state. Update/render must be even and inside the
 code portion, with the same type set as MAIN. The complete section is padded
 to 2048-byte pages with zeros; the final page ends exactly at EOF.
 
-The AUDIO base is **4204f750h**, reserved through **42100000h**. This is inside
+The AUDIO base is **4204f750h**, reserved through **4244f750h** (core 2.2: 4 MiB,
+sample store pages `4000..47ff`; through `42100000h` before). This is inside
 the native 64 MiB sample store, beyond the stock first-half sample maximum;
 the 64 sample descriptors do not own this extension. MAIN allocation (envelope,
 relocations and image) is capped at **2 MiB**; the AUDIO section is capped at
-**723120 bytes**. The storage endpoint still accepts 16 MiB, but unsupported
+**4 MiB** (723,120 bytes before core 2.2). A bank therefore fits a 8 MiB storage
+slot. The storage endpoint still accepts 16 MiB, but unsupported
 banks are skipped. Allocation uses native malloc/free, retaining a 512 KiB
 reserve during setup for the native sample builder. Allocation failure skips
 the bank. No new RAM is inferred from zeros or missing references.
@@ -146,7 +152,8 @@ the original native geometry. These application paths still need hardware QA.
 ## MAIN/AUDIO transport
 
 The complete bank is validated and resident in MAIN before native project and
-sample loading. The boot sender keeps sample pages unchanged, then appends
+sample loading. From core 2.1.1 its MAIN part stays resident in a block of its
+own, and the file with the AUDIO section is freed after the last sender page. The boot sender keeps sample pages unchanged, then appends
 machine pages `4000+k`. CPU2 copies them to the fixed AUDIO base, runs its native
 sample parser, validates the complete machine section/checksum, pushes its data
 cache and publishes update/render entries before native voice initialization.
@@ -250,8 +257,10 @@ parameter arrays are aligned to four bytes. SDK descriptor types enforce their
 alignment. Numeric fields/layout entries cannot be relocation targets.
 
 Callbacks and the borrowed service API are declared in
-`syntakt/machines.h`. The API exposes cached sample names, 96-bin waveforms,
-bounded idle scanning and asynchronous AUDIO playhead snapshots. Draw never
+`syntakt/machines.h`. The API exposes cached sample names, 96-bin waveforms
+and asynchronous AUDIO playhead snapshots. Core 2.0.1 generates envelopes
+on demand through bounded disk reads in waveform idle; boot only transfers PCM.
+Draw never
 reads storage or waits. Idle returns nonzero only when it needs a redraw.
 From core 0.10, idle callbacks run through `ev_tick`, traversing the native live
 visible list. No native idle vptr is replaced or cloned; no view pointer is
@@ -291,20 +300,27 @@ below; existing sampler UI descriptors require no migration.
 
 ## Optional modules (core 0.8)
 
-Bit 2 enables a directory of 1..16 16-byte `st_smz_module` records:
+Bit 2 enables a directory of 1..32 (core 2.6.1; 1..16 before) 16-byte `st_smz_module` records:
 `{name*, init*, subscriptions*, count}`. Each has up to 16 subscriptions
 `{event, callback*}`. Names are bounded ASCII (32 bytes including terminator);
 callbacks and initializers are validated relocated pointers. `init=ffffffff`
 means absent; a zero-count subscription pointer must be `ffffffff`.
 Initializers return zero on success and initialize private state only.
 
-The eleven event IDs are defined in `syntakt/modules.h`, in order: tick, draw,
+The original eleven event IDs are defined in `syntakt/modules.h`, in order: tick, draw,
 key, encoder, SETTINGS, render-in, render-out, FS-route, FS-write, FS-written,
 MAIN-mix. Callback signatures match the resident hook bus. IRQ callbacks must
 not allocate, wait or perform storage IO. After all initializers succeed, the
 core merges subscriptions into existing event lists once at boot. Core-owned
 RAM operands select those lists, avoiding an additional dispatcher per event.
 No arbitrary firmware address or patch destination comes from the file.
+
+Later IDs are native transactions (11), track-send/delay-in/reverb-in
+(12..14), and core 2.4's **FX_CV (15)**. FX_CV is a MAIN IRQ callback
+`void f(struct st_fx_cv *)`: borrowed hardware pointer and two gains before
+the native VCA clamp/stores. Only the gains may change. No allocation, IO or
+waiting; ACC0/1 are scratch and ACC2/3 must be preserved. Old parsers reject
+15. Neither the descriptor geometry nor contract `53594606` changes.
 
 Core 0.10's module service API 2 permits **`event | ST_EV_VIEW`** (`100h`) for
 DRAW, KEY and ENC only (serialized IDs `101h`, `102h`, `103h`). These select a
@@ -451,7 +467,7 @@ zone word at file offset 60 (zone+12) is then the directory's offset within the
 MAIN image; it is zero when the bit is clear. The directory is zero-terminated
 and has no count: each record is 40 bytes, the mod's `id` in 24 bytes and its
 `version` in 16, printable ASCII and NUL-padded. A record whose first byte is
-zero ends it, and at most 16 mods fit. Its bytes are plain data, so no relocation
+zero ends it, and at most 48 mods fit (core 2.6.1: 16 machine and 32 module folders; 16 before). Its bytes are plain data, so no relocation
 may touch them. `smz.py` writes one record per mod folder (machine and module
 folders alike), taking `id` and `version` from its `mod.json`. Core 1.1 checks the
 directory during validation and publishes the loaded bank's list to modules as

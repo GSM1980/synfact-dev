@@ -1,5 +1,20 @@
 # LFO3 port to elekloader (working design, 2026-10-28)
 
+Desktop OS 1.42 release: **2.0.0**, core **2.9 / host API 20**.
+The descriptor only enables the optional LFO feature. The established
+metadata and lock backend is now the automatically included internal
+`state-st` service, so ARP and Playhead do not require the third LFO.
+Service-only banks expose no LFO3 controls/page, install no LFO3 SRAM
+renderer and subscribe to no LFO render operation. Native Kit capacity
+and project context come from the core's validated application singleton.
+
+Earlier core 2.4 integration is described below.
+On core 2.8.1 / host API 19, provider query 37 lends the encoded-slot
+capacity of the adapter's known temporary project containers to the core.
+COMP consumes the core's shared Kit notifications on this API; recognition
+of native power-cycle mirrors no longer depends on LFO3.
+Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).
+
 The consolidated release is **LFO3 1.3**, one step from main's 1.2. Numbers
 1.4 through 1.7 below identify development measurements, not public releases.
 See [the version mapping and inactive-engine policy](../../docs/MAIN-OPTIMIZATION-RELEASE.md).
@@ -274,3 +289,32 @@ Module-owned (self-installed, preimage-checked, like Synfact init / FAST MAIN):
 `39160` value entry, `1c422` resolver (LFO3 ID → LFO2 ID for the model),
 `3b8d4/3baae/3b6be/3b11a` encoder/popup metadata,
 `14ad8/14cc2/14eac` destination validation.
+
+## Core 2.4 integration (LFO3 1.3.2)
+
+With host API 16, core-st owns task memcpy and Kit new/encode/decode sites.
+LFO3 skips those installs, supplies its existing `lfo3_owned_copy_entry` via
+provider query 35, and receives shared query 34 lifecycle notifications.
+Codec depth still excludes nested Sound/FX records from standalone trailers;
+post-decode/new still republishes. Older cores keep the original entries.
+Generated lock/owner code and its provenance are unchanged.
+
+## Pattern encode event (LFO3 1.3.4)
+
+After a successful native pattern encode (`400a8264`, already LFO3's site),
+the wrapper publishes `ST_SOUND_PATTERN_ENCODE` (record, pattern, container)
+on the Sound-metadata bus, after its writer section as the Kit events. The
+native quick save (FUNC+YES, `4001a8d2`) encodes pattern k into `40607754`
+and writes it to the Temp Area before it encodes Kit k, so ARP 1.10.8 fills
+its carrier in that record's tail here. No new site, no change to the
+codec or to LFO3's own data.
+
+## COMP SRAM sharing (LFO3 1.3.3)
+
+The current linked renderer is 822 bytes, ending at `80007676` when copied
+to `80007340`. Its original 1,152-byte reservation contained 330 unused bytes.
+The first zero-check/code bound now ends at `ST_SRAM_COMP_CODE` (`80007680`):
+822 code bytes plus ten alignment bytes. COMP owns the following 320 bytes
+for checked code/state. The LFO renderer, 944-byte data bank, copy CRC,
+fallback and Chorus reservations are unchanged. Both module init orders
+execute in `test_st_comp_sram_emu.py`; COMP must not make LFO3 refuse SRAM.

@@ -6,8 +6,8 @@
 static __inline__ int core_machine_parameter_view(const void *view)
 {
     st_u32 p=*(const st_u32 *)view;
-    return p==0x401c7838u || p==0x401c8838u || p==0x401ca0dcu ||
-        p==0x401c8d94u || p==0x4023ff74u || p==0x401c97fcu;
+    return p==0x401c7ad8u || p==0x401c8ad8u || p==0x401ca37cu ||
+        p==0x401c9034u || p==0x40240294u || p==0x401c9a9cu;
 }
 extern st_u32 fw_parameter_selecting(void *);
 /* One SYN ownership gate for drawing, navigation and periodic UI work.
@@ -27,7 +27,8 @@ enum core_machine_query {
     ST_NAME,ST_SHORT,ST_GROUP,ST_CATEGORY,ST_AVAILABLE,ST_DIGITAL,
     ST_UI_ENGINE,ST_LOCAL,ST_OWNER,ST_ENGINE_UI,ST_SLOT_ENGINE,ST_PAGE_LOCAL,
     ST_PAGE_COPY,ST_RANGE,ST_VALID_OWNER,ST_LAYOUT,ST_CACHED,ST_FORMAT,
-    ST_LABEL,ST_SYNTH,ST_LONG_LABEL,ST_FLAGS,ST_RANK,ST_ENCODER_CACHED
+    ST_LABEL,ST_SYNTH,ST_LONG_LABEL,ST_FLAGS,ST_RANK,ST_ENCODER_CACHED,
+    ST_UI_DEST_FLAGS=36
 };
 extern volatile st_u32 core_machine_active;
 extern const struct core_machine_def *core_machine_definitions;

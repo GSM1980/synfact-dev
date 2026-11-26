@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from elekloader.sdk.elf import Elf
 from elekloader.sdk.syntakt import donor
+from elekloader.sdk.syntakt.smz import service_modules
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -39,7 +40,7 @@ def main():
         if hashlib.sha256(Path(name).read_bytes()).hexdigest()!=digest:
             raise ValueError('A source changed since the audited build: '+name)
     work=a.bank.with_suffix('.work')
-    folders=[(Path(p),False) for p in a.machine]+[(Path(p),True) for p in a.module]
+    folders=[(Path(p),False) for p in a.machine]+[(p,True) for p in service_modules(a.module)]
     if not folders:raise ValueError('Supply the machine and module directories used in the build')
     source_root=folders[0][0].resolve().parents[1]
     if any(folder.resolve().parents[1]!=source_root for folder,_ in folders):raise ValueError('All modules must belong to one source tree')
@@ -50,7 +51,7 @@ def main():
         if str(path) not in report['source_sha256']:raise ValueError('Directory was not part of the audited build')
         doc=json.loads(path.read_text(encoding='utf-8-sig'))
         cfg=doc['smz_module' if module else 'smz']; audio=cfg.get('audio',{})
-        recipe=sources=None;donor_fills=[]
+        recipe=sources=None;donor_fills=[];seen_symbols=set()
         if cfg.get('donor'):
             recipe=json.loads((folder.resolve()/cfg['donor']['recipe']).read_text(encoding='utf-8'))
             for os_file in donor_files:
@@ -69,7 +70,19 @@ def main():
                 if sources and name in cfg['donor']['sources']:
                     for k,s in enumerate(obj.sections):
                         if not s.flags&2 or not s.data:continue
-                        blanked,copies=donor.fills(s.data,sources,recipe['minimum'])
+                        strict=[];initial=bytearray(s.data)
+                        for symbol in obj.symbols:
+                            if symbol.shndx!=k:continue
+                            plan=recipe.get('symbol_copies',{}).get(symbol.name)
+                            if plan is None:continue
+                            seen_symbols.add(symbol.name)
+                            if symbol.value+symbol.size>len(initial):raise ValueError('Donor symbol outside section')
+                            restored=donor.unfill(bytes(symbol.size),plan,sources)
+                            if restored!=s.data[symbol.value:symbol.value+symbol.size]:raise ValueError('Donor symbol reconstruction differs: '+symbol.name)
+                            initial[symbol.value:symbol.value+symbol.size]=bytes(symbol.size)
+                            strict.extend([[symbol.value+at,region,offset,length] for at,region,offset,length in plan])
+                        blanked,copies=donor.fills(bytes(initial),sources,recipe['minimum'])
+                        copies+=strict
                         if donor.unfill(blanked,copies,sources)!=s.data:raise ValueError('donor fills do not restore '+str(path))
                         if copies:
                             sections[k]['data']=blanked.hex()
@@ -87,7 +100,8 @@ def main():
               'machines':machines,'modules':[cfg['descriptor']] if module else cfg.get('modules',[]),
               'samplePool':'sample-pool-v1' in cfg.get('features',[])}
         if recipe:
-            item['donor']=dict(donor.spec(recipe),fills=donor_fills);schema=2
+            if seen_symbols!=set(recipe.get('symbol_copies',{})):raise ValueError('A required donor symbol was not exported')
+            item['donor']=dict(donor.spec(recipe),fills=donor_fills);schema=max(schema,3 if recipe.get('schema',1)==2 else 2)
         payload=(json.dumps(item,separators=(',',':'))+'\n').encode()
         name=f'{i:02d}-{doc["id"]}.json'
         if not re.fullmatch(r'[\w.-]+\.json',name):raise ValueError('Unsafe module id')
@@ -95,7 +109,7 @@ def main():
         entries.append({'id':doc['id'],'file':name,'sha256':hashlib.sha256(payload).hexdigest()})
         if recipe:entries[-1]['donor']={k:recipe[k] for k in ('title','device','versions')}
     source_hashes={Path(path).resolve().relative_to(source_root).as_posix():digest for path,digest in report['source_sha256'].items()}
-    manifest={'schema':schema,'device':'syntakt','os':'1.41','modules':entries,'sourceBankSha256':report['sha256'],
+    manifest={'schema':schema,'device':'syntakt','os':'1.42','modules':entries,'sourceBankSha256':report['sha256'],
               'sourceSha256':source_hashes,'approved':[]}
     payload=(json.dumps(manifest,indent=2)+'\n').encode();(a.out/'catalog.json').write_bytes(payload)
     print('Catalog SHA-256:',hashlib.sha256(payload).hexdigest())

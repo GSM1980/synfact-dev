@@ -19,7 +19,7 @@ Checked by the core's parser (`mods/core-st/smz.c`) before anything runs.
 | parameter short label | printable ASCII, at most 8 characters |
 | parameter long label | printable ASCII, at most 63 characters |
 | `min`, `max`, `default` | 16-bit. `min <= default <= max` and `max <= 0xffff` |
-| parameter alias | at most `0x1f8` |
+| parameter alias | at most `0x1f8`; core 2.3.1 also accepts `ST_MACHINE_CONFIG_PARAMETER` at indices 8..23 only |
 | `borrow` | must be 44 (the stock SYN presentation template) |
 | `category` | 1 to 14 |
 | `rank` | 0 to 127 |
@@ -58,6 +58,9 @@ the layout (`MACHINES.md`, section 6). A layout entry is a control index, and
 - UI IDs of type `t` are `0x2e0 + (t - 64) * 32`.
 - The parameter providers for modules use `ST_MODULE_ID` (`0x3f9`) and
   `ST_MODULE_UI` (`0x4e0`), 128 of each (`machines.h`).
+- Allocations: LFO3 +0..+9, Chorus +10..+16, COMP +17..+23
+  (engine `40a..410`, UI `4f1..4f7`; +23 is SCF, COMP 0.3). COMP uses page 39
+  after FX DRIVE (32).
 
 The numbers next to a range are not free because they look free. Check every
 consumer of an ID before you assign it: arrays, comparisons, maps, the codec,
@@ -71,6 +74,8 @@ rest of the code accepts it.
   and older banks), **10** (a Digitone-style FM machine), **11** (samples, which
   share it with the stock TwinShot machine, `mods/core-st/SMZ4.md`).
   **The names of categories 1 to 14 are not recorded in this repository.**
+  Category 13 (unused by the stock table) shows a machine after the MIDI machines, with no
+  icon (MD KIT, bank 0.46, 2026-11-20).
   Check the unit before you choose one.
 - **Rank** (`rank`). The native menu builder sorts its entries by a rank that it
   asks for per machine type. The core answers that query from the descriptor
@@ -90,6 +95,8 @@ aliases in use:
 | `0x1f1` | TUNE: the native TUNE dial, with its FUNC snap | TUNE controls. Do not put a start position on it: it reads -64 to +64 |
 | `0x1f2` | SAMP: the project sample slot | sample slot controls. Randomize never draws it (`docs/ADAPTING.md`) |
 | `0x1f7` | OVER: the stock OVER dial | overdrive controls that keep the stock behaviour |
+| `0xfffffffe` | `ST_MACHINE_CONFIG_PARAMETER`, scalar editor (`0x13`) | core 2.3.1 / host API 17: saved configuration at indices 8..23; zero modulation flags and unmodulated Sound mirror sent to AUDIO |
+| `0xfffffffd` | `ST_MACHINE_TEMPO_PARAMETER`, scalar editor (`0x13`) | core 2.8: indices 8..23; AUDIO receives the tempo (BPM x 120, `0x402d7360` on OS 1.42) in its extended word instead of the Sound value; no modulation flags, not randomized. Leave it out of the UI layout. A core before 2.8 refuses the bank |
 
 Any other alias value is not listed in the repository.
 
@@ -243,7 +250,24 @@ AUDIO's SRAM is `0x80000000` to `0x8000ffff`; its stack is in DDR (`SP`
 tail `0x8000f398` to `0x8000ffff` (3176 bytes) has no known user: no stock
 reference was found, and on the unit (2026-11-10) the memory probe found it
 zero at its start and held a pattern there for several minutes of normal use
-with no word changed. The stereo engine owns it now (next section).
+with no word changed. The stereo engine owns it now (next section):
+
+| AUDIO SRAM | Use (samplers-st 1.6) |
+|---|---|
+| `0x8000f400` | `ST_STEREO_R(t)`, 8 × 128 bytes: R's buffers |
+| `0x8000f800` | `ST_STEREO_SIGNAL`, 40 words: R's chain memory (the multimode's second-loop word, the base-width's two words, the multimode's first-loop words) |
+| `0x8000f8a0` | 40 words: the drive state from before this block's L drive |
+| `0x8000fb50` | the window block's staging (`ST_STEREO_BLOCK`, 560 bytes), read by eDMA channel 46 |
+| `0x8000fe00` | `ST_STEREO_FILTER(t)`: R's render filter memory |
+| `0x8000fe80` | `ST_STEREO_SCRATCH`: R's PCM during a render, then the fused multimode's first output |
+| `0x8000ff00` | the fused multimode's copy of R's buffer |
+| `0x8000ff80` | the fused multimode's second output |
+
+The native multimode's first part indexes its tables with the frame word
+`0x80008188 + 4t` (its `x` argument) shifted right by 21 and 22, and with
+values derived from it: a negative `x` sends those reads outside the tables,
+into this SRAM among other places (seen in analog-emu with random words; the
+engine's checks keep `x` at or above zero).
 
 ### Stereo tracks
 
@@ -257,34 +281,52 @@ as a difference:
    and the two gain ramps (`0x400045a0`, `0x400049f4`) from the start values
    L used. Since samplers-st 1.4 a stereo track does the filter on L and R in
    one loop and both ramps of L and R in another, with the natives' own EMAC
-   operations in their order (`mods/samplers-st/audio/voice-stereo.c`; the
-   same words, checked in analog-emu).
-2. At the chain end (core 1.8, `40000ac6`, after AMP and before the track
-   DMA) the engine runs the native chain on R: drive and base-width on all
-   eight R buffers, the multimode and the AMP envelope (`0x40001476`, per
-   track) of the claimed tracks. Only the chain writes the chain's state
-   (a scan of the AUDIO image: the chain routines and the boot), so the state
-   from before the L pass is the one the previous chain end left. The engine
-   exchanges the control state the L pass left with the one from before it
-   (kept from the previous chain end), swaps in R's signal memory, runs the
-   chain, then swaps L's memory back and copies L's control state back; that
-   copy is the next block's state from before its L pass. Mono tracks and L
-   are what the stock chain made. When every claimed track has OVERDRIVE off
-   (row word `0x28` <= 0) and a drive wet weight (`0x800083b0 + 4t`) of 0,
-   the native drive's output for those tracks is its dry MAC alone, and the
-   engine runs that MAC itself instead of the native drive. The multimode on
-   R skips its coefficient part: R's targets are the coefficients the L pass
-   left (`0x80008740 + 32t`), so the engine writes them to the routine's
-   target block (`0x80008900`), builds the native frame (t at 48, the type at
-   52) and enters at `0x40001ea4`, where every path of the first part joins.
-3. It sends D = R − L through the shared window, `0x5b0` to `0x7df`: 32
-   16-bit mantissas per track, one shift per track and block
+   operations in their order (`mods/samplers-st/audio/voice-stereo.c`, by
+   hand since 1.6; the same words, checked in analog-emu).
+2. Inside the chain (core 2.5, samplers-st 1.6). The stock chain loads its
+   per-track multimode routine with `movea.l 40040f3c,a4` (`40000a72`, the
+   chain directory's word 3; the native `0x400019d6` until a bank writes its
+   own entry there), so the engine's entry runs at every track's multimode
+   call, after drive and base-width have run on the eight L buffers:
+   - at track 0's call, R's drive and base-width for the claimed tracks. The
+     drive runs from the drive state from before this block's L drive (the
+     40 words at `0x800083b0`, kept by the previous chain end: only the
+     chain writes them). When every claimed track has OVERDRIVE off (row
+     word `0x28` <= 0) and a drive wet weight of 0, the native drive's output
+     for those tracks is its dry MAC alone, and the engine runs that MAC
+     itself; otherwise the native drive runs on the eight R buffers with that
+     state exchanged in. The base-width has no control state, only two words
+     of memory a track (`0x800088a0 + 8t`) and the row's poles, so the engine
+     runs it on each claimed track with its own code and R's own memory, the
+     same EMAC operations per accumulator;
+   - at a claimed track's call, the multimode on L and R at once: a copy of
+     the native routine's first part (`0x400019d6` to `0x40001ea3`, the
+     block's targets; no PC-relative operand, no call, every exit at the
+     join `0x40001ea4`), made on the unit from its own AUDIO image when the
+     bytes have OS 1.42's fingerprint, ends in `st_mm_fused_tail`
+     (`mods/samplers-st/stereo/multimode.s`): the native second part with R
+     added, R's three loops on ACC2 and ACC3 with the same coefficients,
+     weights and ramps on every frame. R works in the engine's AUDIO SRAM
+     (`0x8000fe80` to `0x8000ffff`) at fixed distances from L's scratch.
+     Without the fingerprint, R takes the native second part after L's call
+     from the same starting words (the track's 14 control words put back,
+     R's signal words swapped in);
+   - then the AMP envelope (`0x40001476`) on R, from the envelope state the
+     AMP stage will find for L (three words, put back after).
+   Mono tracks and L are what the stock chain made, word for word, state
+   included (`check_chain`, tests/test_st_stereo_natives_emu.py: the engine
+   against the stock chain and a native R pass, block after block).
+3. At the chain end (core 1.8, `40000ac6`, after AMP and before the track
+   DMA) the engine keeps the drive state for the next block and sends
+   D = R − L through the shared window, `0x5b0` to `0x7df`: 32 16-bit
+   mantissas per track, one shift per track and block
    (D = mantissa << (shift + 1)), the track mask, a tag and the sequence at
-   both ends. The block is built in AUDIO SRAM and copied to the window in
-   ascending order. A DMA on AUDIO eDMA channel 46 was tried: its block never
-   reached the window on the unit (the profile, written by the CPU, did), and
-   sending cost 5.1 % of the block against 6 % word by word, so most of that
-   cost is packing D, not the bus.
+   both ends. The block is built in AUDIO SRAM and sent by AUDIO eDMA
+   channel 46 (samplers-st 1.6), ascending. A software start runs one minor
+   loop: like the stock's channel 47, the TCD links the channel to itself
+   (`CITER`/`BITER` `0xdc23`: ELINK, channel 46, 35 loops of 16 bytes). The
+   first try, in 2026-11, had `CITER` 35 without the link: only the first 16
+   bytes (sequence, mask, shifts) reached the window, never the tag.
 4. MAIN adds gR × D to every bus the right gain feeds: the delay input
    (`ev_delay_in`), the reverb input (`ev_reverb_in`) and the two main buses
    (`ev_main_mix`). Left stays gL × L and right becomes gR × R; pan acts as a
@@ -302,14 +344,22 @@ a block at any moment of it: on the unit, with D read at `ev_render_in` and
 dropped whenever the sequence moved before the mix, about 20 blocks a second
 were dropped, even in STOP. The right channel then switched between R and L
 and sounded broken. So D carries a fingerprint of its block's L
-(`st_stereo_print`, samples 0, 8, 16 and 24 of each track). MAIN reads D at
-`ev_render_in`; at the first mix event it fingerprints the L it is mixing
-(`ST_TRACK_PCM`) and takes the D that matches: the one already read, or, if
-AUDIO wrote since, the new one; a read caught mid-write is retried. When
-AUDIO has not finished a new block, MAIN mixes the same L again, and the same
-D with it. The only block never used is the one a restart left in the window,
-until the engine has sent one of this boot. The track is not meant to fall
-back to mono: `DROP` on the test probe counts the blocks where no D matched.
+(`st_stereo_print`, samples 0, 8, 16 and 24 of each track). At
+`ev_render_in` MAIN starts eDMA channel 46 (free on MAIN; its controller
+arbitrates round robin, `CR` 6 at boot) to copy the window block into the
+STEREO module's state (samplers-st 1.6; MAIN SRAM when the placement moved
+it there, DDR otherwise, its lines pushed first): descending, 16 bytes a minor
+loop, the channel linked to itself, so it reads SEQ_END first and SEQ last,
+the order that makes SEQ = SEQ_END mean one whole block against AUDIO's
+ascending write. No transfer starts while the block MAIN has is still the
+window's. At the first mix event it fingerprints the L it is mixing
+(`ST_TRACK_PCM`) and takes the D that matches: the one copied, or, if AUDIO
+wrote since or the copy overlapped a write, a newer one the CPU reads (and
+retries when caught mid-write). When AUDIO has not finished a new block,
+MAIN mixes the same L again, and the same D with it. The only block never
+used is the one a restart left in the window, until the engine has sent one
+of this boot. The track is not meant to fall back to mono: `DROP` on the
+test probe counts the blocks where no D matched.
 
 Which tracks are stereo (samplers-st 1.4, `sp_stereo_wanted`): a track with
 a stereo sample (core 1.8, `st_machine_sample_channels`; SAMPLE-POOL.md) is
@@ -404,6 +454,24 @@ and the AMP envelope (about 380 a track). Not yet measured on the unit.
 
 - `st_machine_sample(slot)` returns a borrowed `{frames, pcm}` for a project pool
   slot, or null. Check it on every update, because the sample can be replaced.
+- `<syntakt/kit.h>` (MAIN): `st_kit_track_machine(t)` and `st_kit_track_value(t, slot)`
+  read track t's machine type and stored Sound values from the playing Kit (`*43bd843c`;
+  Sound t at `+2a + t * 123`, values at `+14 + 2 * slot`, machine at `+a2`, as the native
+  publish `400a2e1a`/`400a2d3c` copies them to `800021cc` and `80002f50`). Use it for
+  another track's state in a UI: the SRAM copies change only when that track plays.
+- `st_machine_cursor_publish(track, pcm, frames, position, active)` (AUDIO) gives
+  MAIN's display a playhead; `api->cursor(track, slot)` lends it while the
+  slot's PCM matches. It finds the core's record through the ABI directory;
+  before samplers 1.6.2 it looked at a stale address (from core 2.2.0 to 2.6.x
+  no playhead arrived). Core 2.8: tracks 8..15 are each track's second record.
+- `st_machine_sample_wavetable(slot)` (core 2.8) returns the waves (1 to 64) of a
+  canonical wavetable in that slot, or 0. Its PCM is `st_machine_sample`'s, mono;
+  `st_wt_offset(waves, level, wave)` (wavetable.h) finds a wave at a level.
+- UI API 9 (core 2.8): `api->wavetable_level(slot, level, out, max)` reads one
+  level of a wavetable from eMMC for a display; UI task only, once per slot.
+  `api->sample_wavetable(slot)` gives a slot's waves (or 0), cheap, for lists.
+  `api->sample_read(slot, first, count, out)` reads any slot's frames (a stereo
+  sample's L) from eMMC for a display; count 0 gives the slot's frames.
 - `st_machine_extended(params)` returns the extended words for controls 8 to 27,
   or null. Null means the value has not arrived yet for this machine type. Keep
   your own default. Never read the null case as zero.
@@ -421,40 +489,189 @@ MAIN mix, the mixer FX events, and the native transaction collection (event 11,
 `native.h`). A subscription can also name a view (`ST_EV_VIEW`) or request the
 pre-native KEY phase (`ST_EV_PRE`).
 
-## MAIN USB output (OS 1.41, core 1.9)
+### Native MainScreen stack (OS 1.41)
 
-The native routine at `4008ee80`, called at `4008fb5c`, combines the
-main/ADC sum and DIRECT bus into `8000ded0`. The `4008eeca` call at
-`4008fb6e` applies the native gain. At `4008fb74`, the displaced instruction
-is `lea 80004760,a4` (`49f980004760`); `4008fb88..4008fba2` scatters the
-32 interleaved PCM32 stereo frames to the first two USB slots, 20 words per
-frame. Core 1.9's `ST_EV_USB_MAIN` runs before that scatter and receives the
-borrowed writable PCM pointer. This was checked against the pinned 1.41 OS
-and exercised with the linked stub/native scatter. The physical analog sum
-and DAC routing remain separate; this is not a physical-output replacement.
-Native held-key queries use TRACK ID 2 and TRIG 13..16 IDs 36..39.
+MainScreen show `40033b74` publishes persistent children through `400ffd62`
+and manager push `40100bc2`; the parameter switch uses `401015b8`. Publication
+order is `+228h`, current parameter `+c0h`, `+e8h`, `+218h`, `+f0h`, `+220h`.
+The current parameter is therefore not normally the stack tail. Permanent
+mute is the separate transient child at `+230h`.
 
-## Physical MAIN output (OS 1.41, core 1.10)
+Native list unlink `401bb31c(node)` and insert-before
+`401bb2f6(node, position)` only change links, not shared ownership. The
+manager's mutex is at `+4h`; its native guard constructor
+`4016e76a(guard, mutex)` stores the pointer and a held byte in an 8-byte
+guard, released by `4016e790(guard)`. Native manager removal
+`40100d20(manager, shared_pair)` detaches/removes that view while retaining
+other nodes. ARP 1.10.2's native-stack regression executes these routines
+when creating below mute and then removing mute; no list primitives are
+mocked. Highest opaque remains MainScreen because both overlays are
+transparent.
 
-`400a4fce` calls native mixer `4008f1ca` with its codec TX pointer as the first
-argument. At `400a4fd4`, those arguments remain on the IRQ stack; core's
-`ST_EV_MAIN_OUT` passes that exact pointer and `8000ded0` to subscribers, then
-replays `40006f36` (the mode getter). The cache flush is later at `400a528e`
-and analog-control-frame publication at `400a5312`. MAIN L/R occupy codec
-slots 5/3, 32 frames with eight s32 words each. Saturating negate then >>8
-matches the native USB/main + physical DIRECT pipeline on analog-emu, including
-both codec banks and full-scale endpoints. Other six DAC slots remain native.
+The manager (UI controller `+40h`) has a list sentinel at `+14h`, tail link at
+`+18h`, and highest opaque node at `+1ch`; a node holds its view at `+8h`.
+Native draw traversal is `401007ce`. View manager pointer is `+2ch`, and its
+closed flag at `+30h` is a byte. Provenance and executable checks:
+[TRIG/ARP investigation](TRIG-ARP-MUTE-INVESTIGATION.md) and
+`tests/test_st_arp_native_stack_emu.py`.
 
-Runtime INT TO MAIN is byte `8000313d` (0 OFF/1 AUTO/2 ON), populated by
-`400a33b2`; persistent settings are elsewhere. Native output-gate branches
-include `40090360` (analog voice physical gains), `4009084a..40090872` (FX
-VCA words 35/36), and `4008fcde..4008fd08` (digital physical gain). A module
-temporarily overriding it must restore its entry value in the same IRQ,
-including paths without the mixer. Native software/current ADC buffers and
-control-word gates are verified; actual physical ADC/VCA timing/topology and
-continued analog-FX capture while gated require instrument confirmation.
+OS 1.42's native Bitmap constructor is `400f72be(object, width, height,
+pixels, mask)`; `400f7fb6` fills a clipped rectangle and `400f8f70(dst, src,
+x, y, flags)` blits it. An eight-word owned object can borrow retained pixel
+and mask arrays without heap allocation. For 128x64, each array is 256
+big-endian words: two words per column, with y=0 in bit 31 of the first and
+y=63 in bit 0 of the second. A zero mask bit preserves the destination pixel.
+This layout, clipping and masked blit execute against the supplied 1.42 MAIN
+in `tests/test_st_playhead_emu.py`; Playhead 1.2 caches its selector this way.
 
-## 9. Not recorded in this repository
+The native three-pane list (`400fad82` constructor, `400faa2e` draw) uses the
+base list painter `400f572c`. Per-list fields are viewport x/y at `198/19c`,
+width/height at `1a0/1a4`, row height at `1a8`, visible row count at `1c`, and
+header height at `84`. The base painter starts rows at viewport top minus six
+pixels and, for a titled pane, subtracts another eight. Item constructor
+`400fa84c`'s third callback receives `(capture, item, bitmap, x, y)` after the
+label and before native selection XOR (`400f59ec..400f5a8c`). Sample Manager
+uses this owned callback for the right size column. Small-font lookup is
+`400f9478(view+94)`; ASCII font data has default width at +0, optional signed
+widths at +8, and one-pixel inter-glyph spacing (`400f9482/400f9584`). These
+facts execute against OS 1.42 in `tests/test_st_manager_draw_emu.py`.
+
+On OS 1.42, `4016e044()` returns the root owner from singleton `444e2334`,
+not the controller. Native composition at `4000a21a..4000a220` passes
+`root+0x40` to `4010095c`, which reads the controller's dirty byte at +0x20.
+Request function `40100966(controller)` sets that byte. Thus the effective
+dirty address is `root+0x60`; `root+0x20` is unrelated. Playhead 1.2.1's
+regression executes the real getter, request function and compose gate to
+verify that key-driven redraws reach native composition.
+
+Manager push `40100bc2` calls visibility recomputation `40100ade` before
+the new view's attach callback. Visibility calls `4000a0e6`, which composes
+the UI synchronously and reaches the patched `core_tick` call at `4000a220`.
+State published before push must therefore be valid for a reentrant tick.
+`tests/test_st_arp_reentrant_view_emu.py` executes this chain; LCD work after
+the tick (`4000a22c` onward) is its explicit composition boundary.
+
+Native close `400ffd02(view)` marks the closed byte and requests deferred
+manager cleanup (`+22h`); it does not destroy the view. A native shared owner
+can outlive removal, delaying the view destructor. The ARP retained-view
+regression executes `4017cdee` shared-pair copy and `4016dde8` release to
+exercise that lifetime. Screen redraw (`400ffc5e`) and LED invalidation
+(`400ffc96`) are separate flags; the native LED frame is `400094f4`, with
+manager gate `401007ae` and reverse LED walk `40100856`.
+
+Deferred cleanup `40100ea4` removes closed nodes then calls visibility;
+visibility can re-enter core tick and close a view already visited by the
+walk. Stock `40100f2c..40100f3e` clears manager `+22h` after that callback,
+losing the new request. Core 1.8.2 clears it before visibility, preserving
+new closes without changing the 18-byte window's instruction count.
+`tests/test_st_view_cleanup_emu.py` executes the full native cleanup and its
+reentrant tick; direct shared-pair removal is not an equivalent test of this
+deferred path. [Patch details](../mods/core-st/VIEW-CLEANUP.md).
+
+## 9. The sequencer's step per track (MAIN)
+
+The sequencer runs in a forced interrupt (`0x4008c924`, every 900000 units of
+the native clock: 24 a quarter note). For each of the 13 tracks (12 audio,
+12 = FX) it keeps bytes at `0x43bd73fc + t` (the step it plays next),
+`0x43bd7416 + t` (the step before), `0x43bd7409 + t` (ticks into the step) and
+`0x43bd753c + t` (steps counted toward the track's bar). On tick 0 of a step it
+prepares that step's trig (`0x4008b882`, the core's TRIG operation) and
+enqueues it a step ahead with its micro timing. When the step's ticks are over
+it advances the step at `0x4008d0e4..0x4008d120`: last = step, step + 1, and 0
+at the length. The length is the track's (track record `+969`, a word) when
+the pattern's byte `+0x21379` is set, else the pattern's (`+0x21374`); a track
+record is `pattern + 0x499 * t`. Starting or changing patterns sets step =
+position mod length (`0x4008cb7c`). The UI's copies are `0x444e2370 + t` (last)
+and `0x444e237d + t` (step), copied every tick at `0x4008d1a8`; live
+recording reads `0x444e2370` (`0x4008da6e`). The step is set from the
+pattern's position in several places (starts, resyncs, pattern hand-overs at
+`0x4008ac3a`, `0x4008b39e`, resets at `0x4008b69e`, `0x4008c78e`,
+`0x4008cd62`, `0x4008d338`, and `0x4008d88a`); it is used by the trig
+preparation (`0x4008cf00`, `0x4008cf14`, and `0x4008c204` for a pattern
+started mid-way), the UI copy and the accessor `0x4008b734(t)` (last[t] for
+t 0..12, the pattern's step `0x43bd73c4` above), which the trig LEDs'
+playhead reads (`0x400c20ee`). playhead-st changes it at those uses
+(`mods/playhead-st/seq-direction.s`). The sequencer's pattern pointers name
+their kits: `0x43bd7430` (playing) with `0x43bd743c`, `0x43bd7438` (next)
+with `0x43bd7444`; OS 1.42 live kits are `0x41ad6134 + k × 0x1618`, k < 128. An
+encoded kit slot (0x1600 bytes) uses [0, 0x14d2) natively, LFO3
+[0x14e0, 0x15d0), COMP [0x15d0, 0x15e0), and playhead-st [0x15e0, 0x15f8).
+On OS 1.42 a native edit of a kit ends in `KitActive::kitChanged`
+(`0x40172414`, vtable `0x401c3694` +0x5c; KitActive at application `+0x130`,
+kits at its +0x10), which re-encodes the Kit into its mirror slots: what survives a
+power cycle without a project save.
+
+`KitActive +0x20/+0x24` is a vector of pointers to arrays of 128 encoded
+Kits: `4001082e` adds `k*0x1600` to each before queuing `4000ea98`.
+`+0x2c/+0x30` is a vector of individual encoded slots of the selected Kit:
+`400109ba` passes each unchanged to `4000eac8`. Both jobs invoke the native
+Kit encoder. These pointers are not full project-container addresses.
+Core 2.8.1 reads the current registrations for query 34's appended capacity
+(host API 19), so COMP does not depend on LFO3 to recognize either mirror.
+
+Core 2.9 corrects the owning object: `4016e9c8` publishes the heap-allocated
+UI project model through `444e23f4`; its constructor `4001bb10` sets vtable
+`401c5708` and constructs KitActive at `+130h` (`4001bbc2..4001bbc8`).
+The raw live project at `40a39b18` is not this model. `4001b336` registers
+a full project's `container+2e0200h` Kit array through `401728b0`
+(`4001b36e..4001b37c`), then its 128 pattern mirrors at `container+200h`
+with stride `5c00h`. This native array registration authorizes the associated
+full-container context; an individual slot registration alone does not.
+
+FUNC + YES on the MainScreen (key 12 with FUNC, `400341a0`) calls the quick
+save `4001a8d2(obj, temp 1, pattern, 1, 1)`: pattern k is encoded
+(`400a8264`) into `40607754` and written (`40111c0c`, 5C00h bytes) to slot
+128, the Temp Area, at `(k*5C00h+200h)>>9`; then Kit k (`41ad6134 +
+k*1618h`) is encoded (`400a78f4`) into `40600554` and written at
+`(k*1600h+2E0200h)>>9`. FUNC + NO (`4001b168`) reads the pattern into
+`40601b54` and decodes it (`400a80c0`), then the Kit into `405fe354`, decodes
+it (`400a78a0`) and calls `kitChanged`. Live patterns are `40a39b34 +
+k*2138Ch`, directly before the Kits. No project container is involved.
+
+OS 1.42 native Kit new/encode/decode are `400b3384`, `400a78f4`, `400a78a0`;
+native memcpy is `4011613c`. Core 2.4 owns their task-side notifications.
+The two FX VCA gains are D1/D3 at `400905b6`; native clamp/stores continue
+through `400905da`, writing hardware context +70/+72 (decimal). The fixed FX
+ADC pair is `80003c50/80003cd0`, 32 signed Q31 frames each. `ST_EV_FX_CV`
+modifies only the two gains. Native MOVCLR leaves ACC0/1 empty at this site;
+callbacks may use them and must preserve ACC2/3. This is not the MAIN mix.
+
+Key IDs used here beyond `mods/core-st/README.md`'s: TRK = 2 (MainScreen's key
+switch at `0x40033f0a`, case 2, pushes the TrackSelectionView), UP = 14,
+DOWN = 15, LEFT = 16, RIGHT = 17. SONG MODE = 5, SETTINGS = 6, FX = 7, YES = 12, NO = 13
+(the full list, 1 FUNC to 24..39 TRIG 1..16, follows the key/LED table at
+`0x401d7400`). The main loop builds each KeyEvent (`0x400f970c`, vtable
+`0x401c23f4`; code at +12, flags at +16) at `0x4000b416` from the queued
+message's words, then calls `ev_key` at `0x4000b420`; nothing before the
+views rewrites +16. Flags (tested by `0x400f97b4..0x400f9800`): bit 0
+pressed (clear: released), bit 3 auto-repeat, bit 5 long press; bits 4
+and 6 are tested too (meaning not recorded). MainScreen's switch
+(`0x40033f0a`, case 6) takes one path with bit 4 set; otherwise it tests
+bit 5 with `0x400f97c4` and builds the LED INTENSITY quick view
+(QuickLedIntensityView, constructor `0x400c6b20`) at `0x400348e2`. A global
+`ev_key` subscriber therefore sees the long press of SETTINGS and can
+consume it; this is a static reading, not yet observed on a unit. The MainScreen's header (`0x40032b0e..0x40032b72`) draws the tempo
+(`0x402d7010`, BPM × 120; `0x4013273e(tempo, 120, 1, 1)` splits it) as `%d.%d`
+right-aligned to x 125 in the font `0x443da1f0`, and the metronome at x 117 −
+the tempo's width, rows 55..62 (`0x400f8dac`, y 55 or 56). The active track is `0x4001ff74(app + 0x30)`, app = `0x4016e804()`.
+
+### MAIN mixer preview ABI (OS 1.41, core 1.9)
+
+Verified against the supplied OS 1.41 and analog-emu's ColdFire interpreter:
+the mixer call at `400a4fce` calls `4008f1ca` with three C stack words. The
+third (`A6+16` after LINK) is the mixer record retained in A2. Native mixer
+frame size is 556 bytes; D2-D7/A2-A5 occupy its bottom 40 bytes. Continuation
+`4008fb38` initializes the remaining output locals, combines ADC `8000ded0`
+with preview `8000dfd0`, and runs native USB/codec output before restoring
+MACSR 20h, callee saves, A6 and SP at `4008fea4..4008feb8`. The codec TX ring
+base is `80000000 + (4553f6dc << 10)` in this path. The reduced recorder mixer
+clears six 256-byte buses starting at `8000dad0`, invokes its clock/preview
+callback, initializes MACSR A0h and ACC0..3, then enters that continuation.
+The cfbench test compares the codec frame against the complete original
+mixer and checks USB MAIN against an independent numeric oracle. These are
+controlled interpreter fixtures, not physical audio or DMA timing tests.
+
+## 10. Not recorded in this repository
 
 - The names of the menu categories 1 to 14, other than 5, 10 and 11.
 - The names of the stock routines the audio code calls. Only addresses and the

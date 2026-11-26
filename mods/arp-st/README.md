@@ -1,5 +1,159 @@
 # Digitone ARP → Syntakt: experimental source port
 
+Desktop OS 1.42 release: **1.11.0**, core **2.9 / host API 20**.
+The native builder automatically includes the internal `state-st` service.
+ARP can be loaded without the third LFO: its Sound settings, shared
+parameter locks, copies, quick save/reload and project metadata remain
+available. The browser catalog no longer requires selecting LFO3.
+Full live-project mirrors retain the existing APC1 pattern carrier;
+individual live-Kit mirrors resolve their registered full-project owner
+and validate native Sound bindings before restoring those rows. No project
+save is needed for the normal power-cycle mirror path.
+
+Current desktop target: **OS 1.42 / core 2.0**, including the latest remote main.
+See [the port notes](../../docs/OS142-PORT.md).
+
+## FUNC + YES and the track held with TRK (1.10.8)
+
+- **FUNC + YES** reaches the native save on both ARP pages. Until 1.10.8 the
+  view took every YES: with FUNC held it toggled the selected step and the
+  save never ran. YES alone still toggles the step; TRIG + YES still
+  randomizes. The press, its repeats and its release all go to native.
+- **TRK held**: switching track while the ARP view is open, the pages now
+  draw the newly shown track's settings at once. NOTE..NOT4 already read the
+  active pattern track, but SCALE and the arp page read the session's
+  settings, which re-bind to the new track only when the selection ends, so
+  SCALE looked as if it switched every track on or off. The drawing reads the
+  shown track's Kit Sound; the session, its locks and its held steps keep
+  their track until then, as before.
+
+- **FUNC + NO reloads with the page open, and the page shows it.** NO with
+  FUNC held goes to native (it closed the view before), and the view re-reads
+  its settings whenever `arp_settings_generation` (persist.h) has moved since
+  it last read: every store and lifecycle event advances it, so a reload, a
+  project load or any other change beneath the view appears on the next tick.
+- **FUNC + YES and FUNC + NO keep the ARP settings.** The native quick save
+  (`4001a8d2`) encodes pattern k into its save buffer (`40607754`) and
+  writes it to the project's Temp Area, then does the same with Kit k
+  (`40600554`); FUNC + NO reads the pattern into `40601b54`, then the Kit
+  into a different buffer, `405fe354`, and decodes it. None of these has a
+  project container, so the settings stayed in RAM, keyed by the save
+  buffer: the reload found nothing and set all twelve tracks OFF, and the
+  Temp Area held no ARP data at all. Now Kit k's rows go in the tail of the
+  saved pattern record (`[5ac0h, 5c00h)`, an APT1 carrier, bound to the Kit
+  index), through LFO3 1.3.4's pattern-encode event, and the Kit decode from
+  the reload buffer reads them back from the reloaded pattern record. A
+  reload from the project reads the APC1 carrier there the same way. All
+  defaults leave the tail empty. Needs LFO3 1.3.4 in the bank.
+
+`tests/test_st_arp_quicksave_emu.py` runs LFO3's real pattern-encode
+wrapper and the native pattern codec: save, edit, reload; a restart between
+save and reload; another Kit or a damaged carrier (defaults); all defaults
+(empty tail); a container encode left to APC1; a reload from the project.
+1.10.7 fails it at the first check. The eMMC round trip is a buffer copy.
+
+`tests/test_st_arp_view_emu.py` (`shown_track`) checks both pages with
+another track shown and its Sound's settings, the session unchanged, FUNC +
+YES press/repeat/release passed to native on both pages and YES alone still
+toggling, FUNC + NO passed without closing and a store beneath the view shown
+on the next tick (once); 1.10.7 fails it. The native save itself and the TRK hold on the
+panel are not emulated: both need a physical check.
+
+## Editing beneath permanent mute (1.10.7)
+
+Encoders keep editing the displayed ARP or chord page while permanent mute is
+open, in either opening order. Mute retains the trig keys and LEDs. Other
+windows still block ARP editing. A turn adopts native page navigation and the
+selected track before editing, including a track change before the next tick;
+held ARP steps are cancelled so they cannot redirect the first turn to OFS.
+
+`tests/test_st_arp_native_stack_emu.py` checks both opening orders, both pages,
+all active knobs, digital/analog tracks with/without POLY, navigation, track
+changes, cancelled holds and unrelated-window ownership. The native-stack cases
+also run in the retained/reentrant view suites. Encoder travel and model IO
+remain explicit emulator boundaries; physical panel validation is pending.
+
+## Publish the selected page before native composition (1.10.4)
+
+Normal opening now selects its target TRIG/ARP page before publishing the
+new view. The fallback path passes its current subpage into the same opening
+routine, so both paths publish a coherent page and view together.
+
+Native manager push calls visibility recomputation, which synchronously calls
+UI compose (`4000a0e6`) and the real core tick before attaching the view.
+Previously the key path still selected the preceding native page then:
+the nested tick closed the new ARP session. 1.10.3's immediate logical close
+therefore left both screen and keyboard absent. Under mute the fallback was
+already on an ARP page, explaining the different behavior on hardware.
+
+`tests/test_st_arp_reentrant_view_emu.py` executes that native compose/core
+tick path and real base View constructor/destructor. It reproduces the blank
+normal opening in 1.10.3, and checks cold entry, both pages, wrap/reopen,
+fallback subpages, both mute orders and retained old owners on digital/analog
+tracks with/without POLY. Only the LCD work after the tick is omitted from
+composition. No new core hooks or periodic work are added.
+
+## Re-entering ARP after mute/TRIG wrap (1.10.3)
+
+Closing an ARP session now clears its logical UI binding immediately, while
+native shared ownership continues to manage the view's lifetime. Previously
+only its destructor cleared `arp_view`. A native callback retaining the old
+view could therefore block a new session after removal: MODE still drew from
+the old binding, but its closed view could not own the blue keyboard. Releasing
+that owner made the keyboard work again.
+
+`tests/test_st_arp_retained_view_emu.py` follows mute → ARP → chord → first
+TRIG → close mute → ARP using native manager key traversal and a real native
+shared-owner copy. It checks blue LEDs through the native LED frame/walk
+before releasing that owner. The later old destructor must preserve the new
+view, settings and a held step; old LED callbacks cannot claim the new keys.
+It rejects 1.10.2 and covers digital/analog tracks with/without POLY. The extra
+reference models a valid callback lifetime; the specific hardware holder is
+not identified. Native cleanup/refcounts are executed, not forced by a mock.
+
+This only changes close/destruction transitions. Core, AUDIO, foreground,
+render and steady UI paths retain the previous behavior and cost gates.
+
+## Mute first, then ARP (1.10.2)
+
+ARP content stays visible whenever its native TRIG page is selected. Mute
+always remains above ARP and owns the trig keyboard while present; closing
+mute exposes the ARP keyboard without another navigation step.
+
+1.10.1 prevented ARP creation if mute was already open, so native navigation
+onto either ARP page left it empty. The tick now creates the transparent ARP
+view below the native PermanentMuteMenuView. Native TRIG still takes both
+key edges. The new view's retained list node is moved beneath mute using
+native unlink/insert under the manager mutex, without changing ownership or
+the highest opaque view. Unrelated windows still block creation.
+
+Foreground, LED, drawing and render callbacks are unchanged. Additional
+work happens only when opening beneath mute. The native-stack regression
+checks both orders, both pages, mute removal, restored step taps, list links
+and native publication/removal on digital/analog tracks with/without POLY;
+`--mute-before` reproduces the blank page on the delivered 1.10.1 bank.
+
+## TRIG pages and mute focus (1.10.1)
+
+This fixes TRIG/ARP page duplication and keyboard ownership on top of the
+current optimized 1.10 sources, preserving the clock, selector, event and
+render optimizations. It adopts the native page index, relinquishes step
+LEDs under mute, cancels held edits while retaining their releases, and
+closes on native parameter-page changes even while covered.
+
+Opening accepts MainScreen and its six normal published children, including
+the transparent layers above TRIG; unrelated windows such as mute still
+block it. The earlier 1.9.1/1.9.2 test deliveries incorrectly rejected those
+normal layers and left ARP inactive. The native stack regression executes
+the original MainScreen publication, manager insertion and drawing, and the
+core contextual DRAW bus, checking both pages and blue step-key response.
+
+The bank uses the current normal configuration, including Chorus 1.2, with
+core 1.8.1 rebuilt from main. Only ARP UI source changes; render instruction
+counts are compared with an unmodified bank from the same main revision.
+See [the investigation](../../docs/TRIG-ARP-MUTE-INVESTIGATION.md),
+`tests/test_st_arp_mute_emu.py` and `tests/test_st_arp_native_stack_emu.py`.
+
 The consolidated MAIN optimization release is **ARP 1.10**. Sections labelled
 1.10 through 1.13 below record local development iterations, all included in
 this single release step from 1.9. See [the mapping](../../docs/MAIN-OPTIMIZATION-RELEASE.md).
@@ -186,13 +340,15 @@ page before it (the view closes and the native randomizes it).
 Until 1.8 the ARP view drew no page indicator (its Digitone layout used that
 column); 1.8 draws the pages inside the TRIG view, indicator included.
 
-**RANGE goes down too** (list item 27): -4, -3, -2, 1, 2, 3, 4. A falling
-range plays the root octave, then each octave below it (-2: two octaves,
-the root's and the one below). -1 would be 1 again, so it is skipped. Stored
-values 0..3 keep their meaning (1..4); 4, 5, 6 are -2, -3, -4, in the Sound
-metadata and in RANGE p-locks alike, so earlier Sounds and locks read the
-same. An older ARP reading a falling RANGE refuses that Sound's metadata and
-restores OFF. A note below 0 is skipped (a rest), as one above 127 was.
+**RANGE goes down too** (list item 27): -3, -2, -1, 0, 1, 2, 3. RANGE shows
+how many octaves the arpeggio moves from the root: 0 plays the root octave
+only, 1 the root's and the one above, -1 the root's and the one below. Until
+1.10.6 it counted the octaves played, as the Digitone does (1..4 up, -2..-4
+down); only the label changed, not the sound. Stored values 0..3 are 0..3;
+4, 5, 6 are -1, -2, -3, in the Sound metadata and in RANGE p-locks alike,
+so earlier Sounds and locks play as before. An older ARP reading a falling
+RANGE refuses that Sound's metadata and restores OFF. A note below 0 is
+skipped (a rest), as one above 127 was.
 The selector's falling branch costs three instructions per emitted note
 (analog fixture: 685 → 688 for one track, 5,274 → 5,298 for eight).
 
@@ -262,10 +418,10 @@ recording and the F/G/H encoder feel still need a Syntakt check.
 
 ## Pattern locks (2026-11-01)
 
-ARP now uses the shared pattern-lock service hosted by `lfo3-st`; both modules
-must be included in the bank, with LFO3 before ARP. Neither engine needs the
-other engine enabled. This bank requires the expanded service; do not mix its
-ARP object with an older LFO3 object.
+ARP uses the shared pattern-lock service hosted by internal `state-st`,
+automatically included before ARP. Selecting LFO3 is optional. Keep the
+matching service and ARP objects together when building a bank; do not mix
+ARP 1.11 with the older backend from an LFO3 1.x bank.
 
 In the ARP view, enable **REC**, hold a sequencer trig and turn encoders A..D
 to lock MODE, SPEED, RANGE and note LEN. OFS, the arp sequence length (F) and

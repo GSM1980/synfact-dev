@@ -1,0 +1,74 @@
+{
+  "id": "mix-fast-st",
+  "title": "Mix fast: skip zero gain ramps in the stock mix kernels",
+  "latest": "0.1",
+  "entries": [
+    {
+      "version": "0.1",
+      "date": "2026-11-19",
+      "commits": [
+        {
+          "sha": "debf769",
+          "date": "2026-11-24",
+          "subject": "Changelogs: SP 1.6.2, Playhead 1.3.0, MD KIT 0.3, SY MnM 0.8.2, COMP 1.1.0"
+        },
+        {
+          "sha": "ebab6b4",
+          "date": "2026-11-23",
+          "subject": "Changelogs: core 2.6.1, ARP 1.10.8, LFO3 1.3.4, SP 1.6.1, MD KIT 0.2, SY MnM 0.8.1, System info 1.1.3"
+        },
+        {
+          "sha": "2eed3fc",
+          "date": "2026-11-22",
+          "subject": "Changelogs: core 2.5.0 and samplers 1.6.0"
+        },
+        {
+          "sha": "c148d93",
+          "date": "2026-11-22",
+          "subject": "Changelogs: COMP 1.0.0"
+        },
+        {
+          "sha": "3ddf7da",
+          "date": "2026-11-22",
+          "subject": "Changelogs: COMP 1.0.0 ATK/REL in ms"
+        },
+        {
+          "sha": "43276e6",
+          "date": "2026-11-22",
+          "subject": "Changelogs: core 2.6.0 and SY MnM 0.8.0"
+        },
+        {
+          "sha": "a81bb0b",
+          "date": "2026-11-21",
+          "subject": "Changelogs: COMP 0.3.0"
+        },
+        {
+          "sha": "9e77668",
+          "date": "2026-11-19",
+          "subject": "MAIN CPU: icache-lock-st and mix-fast-st (experimental, no core change)"
+        },
+        {
+          "sha": "6aa11d2",
+          "date": "2026-11-19",
+          "subject": "mix-fast and icache-lock are always-in-every-bank, not web options"
+        },
+        {
+          "sha": "2b37c65",
+          "date": "2026-11-19",
+          "subject": "Changelogs: core 2.1.1"
+        },
+        {
+          "sha": "84d9065",
+          "date": "2026-11-19",
+          "subject": "Changelogs: core 2.1.2"
+        },
+        {
+          "sha": "121e965",
+          "date": "2026-11-19",
+          "subject": "Changelogs: core 2.2.0 and samplers 1.5.2"
+        }
+      ]
+    }
+  ],
+  "slug": "mix-fast-st"
+}

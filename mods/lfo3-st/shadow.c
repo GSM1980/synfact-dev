@@ -1,4 +1,6 @@
 #include <syntakt/sound-meta.h>
+#include <syntakt/persist.h>
+const struct st_persistence_api *state_persistence=0;
 extern void lfo3_meta_notify(unsigned int,unsigned int,unsigned int,unsigned int);
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Imported from Synfact src/features/lfo3/shadow_owned.c (sha256 5a7ceca4...).
@@ -76,7 +78,7 @@ static u32 container_at(u32 i)
     if(container_scope_callback)return ((u32 (*)(u32))container_scope_callback)(i);
     if(i<CONTAINERS)return containers[i];
     if(i==CONTAINERS)return image_container;
-    return i==CONTAINERS+1 ? 0x43c0cfc0u : 0x43ff35d0u;
+    return i==CONTAINERS+1 ? 0x43c0dfc0u : 0x43ff45d0u;
 }
 /* live shadows */
 rec_t kit_shadow[KITS][TRACKS] DATA = {{{{0}}}};
@@ -430,7 +432,7 @@ static u32 full_container(u32 a)
 {
     u32 i;
     /* Two native cache entries: 12-byte header + 0x3e6604-byte container. */
-    if (a && (a == image_container || a == 0x43c0cfc0u || a == 0x43ff35d0u))
+    if (a && (a == image_container || a == 0x43c0dfc0u || a == 0x43ff45d0u))
         return 1;
     for (i = 0; i < (container_scope_callback ? 0xffffffffu:CONTAINERS); i++) {
         u32 base=container_at(i);if(container_scope_callback && !base)break;
@@ -443,10 +445,11 @@ static u32 full_container(u32 a)
 static u32 kit_slot(u32 a)
 {
     u32 i, base, off;
+    if(state_persistence && state_persistence->kit_slot(a)==KIT_SLOT)return 1;
     if (a && (a == save_buffer || a == reload_buffer))
         return 1;
     for (i = 0; i < 2; i++) {
-        base = i ? 0x43ff35d0u : 0x43c0cfc0u;
+        base = i ? 0x43ff45d0u : 0x43c0dfc0u;
         off = a - (base + KIT_SLOTS);
         if (a >= base + KIT_SLOTS && off < KITS * KIT_SLOT && off % KIT_SLOT == 0)
             return 1;
@@ -491,9 +494,13 @@ static u32 subslot(u32 record,u32 fx,u32 *track)
     }
     return 0;
 }
+/* API 19: lend the established adapter's scoped slot capacity to the core.
+ * No metadata header or arbitrary caller pointer authorizes a full slot. */
+u32 lfo3_kit_slot_bytes(u32 slot){return kit_slot(slot)?KIT_SLOT:0;}
 static u32 meta_container(u32 record)
 {
     u32 i,base;
+    if(state_persistence && (base=state_persistence->container(record)))return base;
     for(i=0;i<(container_scope_callback?0xffffffffu:CONTAINERS+3);i++) {
         base=container_at(i);if(container_scope_callback && !base)break;
         if(base && record>=base && record-base<0x3a5604u)return base;
@@ -531,6 +538,10 @@ void lfo3_fx_decoded(u32 fx,u32 record,u32 ok)
     if(!sub_decoded(fx,record,1))set_records(fx,FX_SIZE,0,0);
 }
 
+/* 1.3.4: after a successful native pattern encode(record, pattern, flag).
+ * The quick save writes its pattern buffer before encoding the Kit. */
+void lfo3_pattern_encoded(u32 record,u32 pattern)
+{lfo3_meta_notify(ST_SOUND_PATTERN_ENCODE,record,pattern,meta_container(record));}
 /* after the native kit encode(storage, kit, flag) -> ok */
 void lfo3_kit_encoded(u32 storage, u32 kit, u32 ok)
 {

@@ -1,4 +1,74 @@
-# SP sample machines 1.5
+# SP sample machines 1.6
+
+Desktop OS 1.42 release: **1.6.2**.
+Use core 2.5 or later and the matching bank (SMZ4 contract `0x53594606`).
+On an older core (chain directory version 1) every track stays mono.
+
+## The playhead shows again (1.6.2)
+
+From core 2.2.0 the line that follows playback over the waveform did not
+show: AUDIO's publish call (`st_machine_cursor_publish`, `machines.h`) looked
+for the core's cursor record at `42100770`, where the pool service was before
+core 2.2. It now finds the record through the AUDIO ABI directory, wherever
+the service is. No sampler source changed: the header did, so the bank must be
+rebuilt. Any core from 1.8 works, core 2.6.1 included.
+
+## The sample list during a p-lock (1.6.1)
+
+Holding a trig and turning SAMP now opens the sample list, so the locked
+sample's position and name are visible while choosing it. Two causes:
+
+- **The wrong selection getters.** The list asked `400c2dd6` whether a trig
+  was held and `400c3582` whether live REC was running. On OS 1.42 they are
+  "a lock was edited during this hold" (selection +160h) and "a trig is held
+  within the track length": holding a trig looked like live REC, which never
+  opens the list. It now uses `400c3582` for a held trig and `400c3062`
+  (+161h and +16Ah) for live REC. The addresses moved together from OS 1.41,
+  so this was not a port error; the host fixture's doubles hid it.
+- **Key repeats.** A held key repeats (key event flag 8), and every key event
+  the SYN view saw, the held trig's repeats included, dismissed the list.
+  Repeats no longer do; a real press or release still does, and releasing
+  the trig still ends the session (its lock context).
+
+YES, NO and the timeout behave as in 0.9. MAIN code only: the AUDIO bank is
+identical to 1.6.0.
+
+`tests/test_st_sampler_natives_emu.py` runs the three getters on OS 1.42
+MAIN (held trigs inside and outside the track length, the lock-edited flag,
+grid and live REC) and pins the addresses the list uses; 1.6.0 fails the
+pin. `tests/test_st_sampler_browser.c` holds a trig through twenty repeats
+with a lock and draws the list, checks that NO's repeat neither reverts nor
+closes, and that the next real press closes and accepts. Device-checked
+build 1 still had the getters swapped; the panel check is pending.
+
+1.6.0 makes stereo tracks lighter on both CPUs. Every change gives the same
+words as 1.5.2, checked in analog-emu against the native routines
+(tests/test_st_stereo_natives_emu.py, tests/test_st_stereo_engine_emu.py,
+tests/test_st_stereo_main_dma_emu.py). Instruction counts for one 32-frame
+block, not CPU percentages:
+
+- **R inside the chain** (core 2.5's multimode entry, docs/MACHINE-REFERENCE.md,
+  "Stereo tracks"). R's drive and base-width run at track 0's multimode
+  call; the base-width has its own per-track code, so only the stereo
+  tracks pay for it. Each stereo track's multimode runs L and R in one pass:
+  a copy of the native first part, made on the unit from its own AUDIO image
+  (fingerprinted; no firmware in the bank), ends in `stereo/multimode.s`, the
+  native second part with R on ACC2 and ACC3 sharing the coefficients,
+  weights and ramps. The 172-word state exchange at the chain end is gone.
+  R's chain work for eight stereo tracks: 19,891 instructions (a native R
+  pass: 33,099); the chain end's own code 4,954 (9,671 in 1.5).
+- **D packed by hand and sent by eDMA** (AUDIO channel 46, the TCD linked to
+  itself as the stock's channel 47 is: the 2026-11 try lacked that link and
+  moved only 16 bytes).
+- **MAIN reads the window by eDMA** (channel 46 on MAIN), started at
+  `ev_render_in`, descending so that SEQ = SEQ_END means one whole block;
+  the CPU reads only when AUDIO wrote after that copy. The STEREO module's
+  block mirrors the window (560 bytes); its second block stays in DDR.
+- **PCM at whole-frame steps** (unity pitch, octaves): no interpolation, one
+  longword per stereo frame. A block: mono 679 -> 344, stereo 969 -> 447;
+  off unity 658 and 952 (BR and OVER skip their divisions when off).
+- **The stereo voice tail by hand** (`audio/voice-stereo.c`): 2,581 -> 2,399
+  a track.
 
 Version 1.5 includes all MAIN stereo optimizations below. Their 1.4.x numbers
 were development iterations, consolidated into one release step from 1.4.
@@ -15,6 +85,10 @@ measured stable/dynamic case uses fewer instructions. See
 copy. Empty masks and active mixes avoid a helper call/frame. First stereo
 ramps, SRAM ownership, AUDIO and machine behavior remain unchanged. See
 [idle MAIN performance](../../docs/IDLE-MAIN-PERFORMANCE.md).
+
+Current desktop target: **Syntakt OS 1.42 / core 2.0**. Rebuild this mod in a
+new bank; older hardware measurements below refer to the previous OS. See
+[the port notes](../../docs/OS142-PORT.md).
 
 Four source-built sample machines for Syntakt and its explicit AUDIO companion.
 Banks 0.9 and later require the existing UI API 7 and module API 3 for guarded native-view

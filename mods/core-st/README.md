@@ -1,41 +1,345 @@
-# Syntakt core 1.10
+# Syntakt core 2.9.0
 
-Core 1.10 adds `ST_EV_MAIN_OUT` (16): `void f(int *codec,const int *usb_main)`
-at `400a4fd4`, after physical mixing and before cache flush/analog frame send.
-The bridge replays the original native mode query once and preserves live
-callee registers. See `syntakt/output.h` and [Beat Repeat](../beat-repeat-st/README.md).
-The exact contract is now `53594605`; rebuild core and bank together. Host API
-14's layout is unchanged. Physical EMAC is preserved by subscribers.
+**Independent parameter storage.** Host API 20 appends the persistence
+service (`syntakt/persist.h`): encoded Kit capacity/context, the real
+application-owned KitActive notifier and redundant global preferences.
+The application singleton at `444e23f4` owns KitActive at `+130h`; treating
+the raw live project as a UI model and adding `378d8h` addressed pattern
+memory instead. Both object and Kit pointers are validated before use.
 
-A compact cold memory-reader loop keeps the added service inside the 64 KiB
-resident reserve (44 bytes free). Aligned longword copies and byte/tail copies
-match the host C reader, including zero-length reads. Runtime startup entries
-remain resident. The AUDIO companion is unchanged. Hardware routing/listening
-validation is distinct from the linked codec/control-word tests.
+The shared object/codec/lock backend is the internal `state-st` bank
+service. LFO3 2.0 enables the optional third-LFO feature separately; ARP
+and Playhead no longer require that feature. Every service dependency is
+included once, with the existing deferred initialization and preimage gate.
+Recorder's six controls and the manual KIT BANK choice use keys 1/2 in
+the core's redundant preference records, independently of project saves.
 
-The earlier 1.9 service remains:
+## Core 2.8.1
 
-Core 1.9 adds the reusable `ST_EV_USB_MAIN` event, `void f(int *interleaved)`:
-32 stereo PCM32 frames at `4008fb74`, after the native main/ADC + DIRECT mix
-and gain, before USB scatter. See `<syntakt/output.h>` and
-[Beat Repeat USB](../beat-repeat-st/README.md). Physical analog output routing
-is unchanged. The bank/core exact contract advances to `53594604` in C, Python
-and TypeScript; rebuild both together. Host API 14's layout is unchanged.
+**Kit mirrors without LFO3.** Host API 19 appends a recognized encoded-slot
+capacity to query 34's Kit codec notification. The core recognizes the fixed
+project/save buffers and KitActive's live mirror registrations: its +20h
+vector holds arrays of 128 Kits, its +2Ch vector individual Kit slots.
+COMP 1.1.1 uses this to preserve all seven controls across power cycles
+without loading LFO3 or saving the project. Query 37 lets LFO3 1.3.5 lend
+the capacity of a temporary project-codec slot during its established
+serialization scope. No new hook, host-record field, audio work or saved
+format; unknown/short buffers never authorize access beyond native bytes.
 
-The empty path uses the dead A4 before replaying its stock LEA. Callbacks obey
-the C ABI and preserve physical EMAC state. C-volatile D0/D1/A0/A1 are dead at
-this native point; the linked native-scatter test verifies every live register
-and output slot. The cold exact module-name comparison shares a compact
-assembly loop, preserving patcher ordering and fitting the 64 KiB core with
-16 bytes free. No runtime startup entry moves out of resident RAM.
+## Core 2.8.0
 
-Previous MAIN optimization release: **core 1.8.1**, with an assembly native-service
+**Wavetables in the pool.** An HZFS entry with flag `ST_HZ_WAVETABLE` (2) and
+a canonical count (1 to 64 waves of 4088 samples: nine band-limited levels,
+level-major; `elekloader/sdk/include/syntakt/wavetable.h`) is a mono
+wavetable. Its pool slot carries kind `0x81` (`ST_POOL_KIND_WAVETABLE`) in
+the channel table on both CPUs; COMMIT and ALIAS carry it in bit 9 of the
+slot (bit 8 stays stereo; both together are refused). Frames, bytes, budget
+and transport are a mono sample's, so machines that test `== 2` see mono.
+Any other count with the flag reads as plain mono and `long_samples fsck`
+reports it; both flag bits read as stereo, as before. Machines read the waves
+with `st_machine_sample_wavetable(slot)` (machines.h), MAIN with
+`core_pool_sample_wavetable(slot)`. For SP WAVETBL
+([docs/SP-WAVETBL.md](../../docs/SP-WAVETBL.md)); no hook, host API,
+SMZ4 contract or project record change. The Sample Manager (1.3.1) shows `WT `
+before a wavetable's name.
+
+**The tempo for machines.** A control at indices 8..23 with alias
+`ST_MACHINE_TEMPO_PARAMETER` (`0xfffffffd`, machines.h) is a hidden one: the
+MAIN sender (`machine-params.c`) puts the tempo there, BPM x 120 from
+`0x402d7360` (the word ARP and Playhead read), instead of the Sound value, so
+AUDIO reads it as an ordinary extended control. It has no modulation flags
+and is not randomized, like a configuration control; the SMZ parser accepts
+it at 8..23 only. A tempo change alone publishes the row (a full compare runs
+every fourth block). SP WAVETBL's looping ANIM uses it. A bank with such a
+control needs core 2.8: older parsers refuse it.
+
+**A second cursor record per track.** AUDIO keeps 16 cursor records (track
+t's second is 8 + t, for a second oscillator), query 6 answers 64 words,
+and `api->cursor(8 + t, slot)` lends the second one. (The cursor itself
+reaches MAIN again since samplers 1.6.2's machines.h, below.)
+
+**UI API 9: a wavetable level for a display.** `wavetable_level(slot, level,
+out, max)` (`wavetable-ui.c`) reads one level of a pool slot's wavetable from
+eMMC, every wave one after the other, through the same storage snapshot as
+the lazy waveform; UI task only, no CRC (the load checked it). SP WAVETBL
+draws its wave from it. `sample_wavetable(slot)` (the waves, or 0) lets a
+list tag wavetables, and `sample_read(slot, first, count, out)` reads any
+slot's frames (a stereo sample's L; count 0 gives its frames), so SY
+WAVETABLE can draw a plain sample it plays as a wavetable.
+
+Tests: `test_st_pool_receiver.c` (bit 9 commits and aliases, kinds that must
+match, both bits refused), `test_st_pool.c` (boot and live loads, a wrong
+count, both bits), `test_st_wavetable_access.c` (the machine accessor and the
+layout), `test_st_manager.c` (`WT ` rows) and `test_st_storage.py` (fsck, the
+listing, header and Python constants equal).
+
+## Core 2.7.0
+
+**PATTERN menu build events.** Two new collections, SMZ events **16**
+(`ev_pattern_menu`, end of PatternMenuView's constructor, `4004ae0c`) and
+**17** (`ev_reload_menu`, end of PatternReloadMenuView's constructor,
+`40182212`): `void f(void *menu)` once the menu is built, so a module can
+append items. **Host API 18** adds no field; older parsers reject events
+16/17. See ADAPTING.md and HOOK-AUDIT.md.
+
+## Core 2.6.1
+
+**Up to 32 modules** in a bank (16 until 2.6.0), each with its own slot in
+every per-module table. Machines stay at 16: their types 64..79 own the
+parameter IDs `0x1f9..0x3f8`. Sixteen modules was only a bound of ours
+(parser, builders, tables), not of the firmware or the ID space.
+
+- **Parameter providers: one slot per module (32).** Registration used to
+  ignore a fifth provider without a word. A bank with SY MnM (its subtype
+  selector), POLY, Chorus and COMP filled the four slots, and LFO3
+  initializes last (it patches the firmware), so its page appeared with every
+  label reading ERR and controls that did nothing: its IDs reached the native
+  fallbacks. The normal bank has three providers and was not affected.
+- **Native routing: one bit per subscriber, up to 32.** Until 2.6.0 the
+  subscribers past the seventh shared bit 7 of an operation's byte, and bit
+  7 called every subscriber. Now the byte keeps its meaning for the assembly
+  gates (zero: stock at once; 0x80: every subscriber, as before), and any
+  other value takes the subscribers from `core_native_routes`, a 32-bit word
+  per operation, one bit per list entry. The words sit 88 bytes before the
+  bytes, so the dispatcher reads one with the base register it already holds:
+  one instruction replaces the byte copy, and `test_st_native_service_emu.py`
+  measures no case above 2.6.0 (2,880 cases). The encoder is unchanged;
+  `native_merge` rewrites its bytes from the words (0x7f past the seventh).
+  Entries past 32 keep the full traversal. Words and bytes are published
+  atomically with the list; the dispatcher's 28-byte frame, which POLY's
+  stack census observes, is unchanged. Banks so far have six native
+  subscribers.
+- **Native mask slots: 32**, so a subscriber past the sixteenth can still
+  narrow its operations.
+- **Mod-info directory: up to 48 records** (one per mod folder, 16 machine
+  and 32 module folders). The boot preimage check reads all of them: LFO3 or
+  MSKIP listed past the sixteenth folder is still checked before it patches.
+  System info lists up to 48.
+- `elekloader/sdk/syntakt/smz.py` and `js/src/smz-bank.ts` build up to 32
+  modules. A core before 2.6.1 refuses a bank with more than 16 as a whole;
+  banks with 16 or fewer load on either. No hook, host API, SMZ4 contract or
+  AUDIO change. MAIN resident cost: about 500 bytes.
+
+Tests: `test_core_st_machines.c` registers 16 providers each answering its
+own ID (2.6.0 fails at the fifth); `test_st_native.c` routes 12 subscribers
+where only the eleventh wants LFO, then the 7th, 11th and 32nd, and a 33rd
+falling back to the full traversal; `test_st_modules.c` binds 32 modules;
+`test_st_smz_extensions.c` refuses 33; `test_st_native_routes_emu.py` checks
+the real word builder and byte rewrite against an independent oracle and runs
+the resident dispatcher (32 mask slots, the 32nd alone, the 33rd full);
+`test_st_lfo3_provider_slots_emu.py` reproduces the ERR labels on 2.6.0. A
+17-module bank (SY MnM, MD KIT, COMP and the example module) passes the
+2.6.1 parser and is refused by 2.6.0's.
+
+## Core 2.6.0
+
+Core **2.6.0** joins the two lines that followed 2.3.0: main's 2.4.0 and 2.5.0
+(below) and the MD / SY MnM branch's 2.3.1 and 2.3.2 (configuration controls,
+TYPE-preserving SYN reload, live SYN slot maps and the per-model destination
+filter). **Host API 17** is API 16's shared Kit queries 32..35 plus the
+branch's additions. The destination filter `ST_PARAMETER_UI_DEST_FLAGS` is now
+query **36**: on the branch it was 32, which core 2.4.0 had given to Kit has, so
+in one core a provider could not tell the two apart. Banks built for the
+branch's 2.3.x cores must be rebuilt; SY MnM 0.8.0 requires API 17.
+
+Core **2.5.0** gives the AUDIO chain a multimode entry for stereo engines.
+The stock chain's `lea 400019d6,a4` before its per-track multimode loop
+(`40000a72`) becomes `movea.l 40040f3c,a4`: the routine comes from the chain
+directory's word 3, which holds the native routine until a bank writes its
+own entry there. The directory's version is 2 (`<syntakt/stereo.h>`,
+`ST_CHAIN_MULTIMODE_VERSION`). No AUDIO code is added; the companion cave is
+unchanged. A bank for core 1.8 to 2.4 still works on it (it writes only
+word 1); a samplers-st 1.6 bank on an older core keeps every track mono.
+See docs/MACHINE-REFERENCE.md, "Stereo tracks".
+
+Core **2.4.0 / host API 16** shares global Kit has/get/set and task-side Kit
+copy/new/codecs across parameter providers, and adds `ST_EV_FX_CV` (15) before
+the FX bus's two native VCA stores. COMP uses these services alongside Chorus
+and LFO3, without claiming a second owner for their sites. SourcePageView's
+direct layout path also resolves module pages (COMP 39). The host struct's
+prefix and SMZ4 geometry/contract remain unchanged; old parsers reject event
+15. The linked core uses 55,860 of 65,536 MAIN resident bytes (9,676 free).
+See [COMP](../comp-st/README.md) and the contracts in `syntakt/host.h`.
+
+Core **2.3.2** (MD / SY MnM branch) excludes saved configuration controls from
+the shared native SYN reload/randomize parameter list. FUNC+NO can reload the
+synthesis controls without resetting a hidden subtype. Explicit machine
+defaults and Sound/project loading retain their existing behavior. AUDIO is
+unchanged.
+
+Core **2.3.1** (MD / SY MnM branch) adds saved configuration controls for
+machine indices 8..23 through `ST_MACHINE_CONFIG_PARAMETER` (host API 17 since
+2.6.0). They have no modulation destinations and MAIN sends their stored Sound
+values, ignoring effective LFO/Sound Setup routes and locks. SY MnM uses this
+for its hidden TYPE. Other controls keep their effective values. The alias is
+validated before loading a bank; serialized layouts, hook sites and AUDIO code
+are unchanged.
+
+Core **2.3.0** appends a task/UI memory snapshot to sample-pool API 2, keeping
+the API 1 prefix. It reports PCM bytes for each loaded slot and the unique,
+page-aligned extents referenced by slots 65..128, against the core 2.2 AUDIO
+capacity (66,711,552 bytes). Stock slots 1..64 use a separate budget.
+Runtime sync dry-runs the complete allocation before retiring or streaming
+any sample. An insufficient or fragmented AUDIO pool rejects the whole edit;
+the existing live-apply wrapper restores the project record.
+
+Core **2.2.0** reorganizes AUDIO's sample store mapping
+([docs/AUDIO-MEMORY-MAP.md](../../docs/AUDIO-MEMORY-MAP.md)):
+
+- The SMZ4 bank's AUDIO section may be up to **4 MiB** (`4204f750..4244f750`,
+  pages `4000..47ff`; 723,120 bytes before), room for new AUDIO code.
+- The sample pool moved above AUDIO's own page (`4404f750..4404ff50`): the
+  service at `4404ff50` (page `8001`), its PCM at `44050f50..47feff50` (pages
+  `8003..ff40`): **63.62 MiB** of long samples (31.30 MiB before). The 64 KiB
+  below `48000000` stay the AUDIO stack's.
+- `4244f750..4404f750` (pages `4800..7fff`, 28 MiB) is free for later use.
+- Machines find the pool's channel table through the AUDIO ABI directory's
+  fourth word (`40040f5c`, written once the service is installed), so a bank no
+  longer names a pool address. Bank contract **`0x53594606`**: banks built for
+  2.0/2.1 inline the old address and are refused; rebuild every bank.
+
+The native receiver writes each MAIN page at `4004f750 + index * 2048` with a
+16-bit index it does not bound; the stock firmware references nothing above
+`4404f980` (`tools/study_st_audio_memory.py`). That the high zone stays free on
+the unit, and how deep the AUDIO stack goes, is checked by
+`tools/probes/high-memory-probe-st`.
+
+Core **2.1.2** initializes the shared parameter registry for banks containing
+only modules, with zero machines. LFO3 alone or with ARP receives its labels,
+ranges and editor metadata. The empty registry includes valid directory/lane
+storage before activation (700 bytes of native heap). Startup without a bank
+keeps the registry inactive. The bank format, contract and AUDIO are unchanged.
+
+Core **2.1.1** returns the SMZ4 bank's AUDIO section to MAIN's heap once it is on
+AUDIO. Until 2.1.0 the whole bank file stayed in one heap block until reboot,
+AUDIO section included (108,640 bytes in the normal bank, 711,152 in a bank with
+the MD machine), although
+only the boot page sender reads it. After validation, the bank's MAIN part
+(envelope, relocations, image) is copied into a block of its own before any
+relocation, and is the copy that is relocated and bound. The whole file is freed
+by the sender's completion hook (`40083026`, with the pool's 5 KiB scratch),
+after the last page is in the FPGA mailbox; the native sender never goes back to
+its page state. Without memory for the second block the file stays whole, as
+before. Boot needs the MAIN part twice for a moment. No ABI, bank contract,
+AUDIO layout or page order changes.
+`tests/test_core_st_trial_boot.c` and `tests/test_st_stock_stream_emu.py` check
+the split, the single release and the fallback.
+
+It also frees resident space: the 64 KiB reserve goes from **176 to 11,616 bytes
+free** (with System info). The core's cold files (boot, USB and storage code) are
+compiled with `-Os` through `cold.h`, the one exception to `-O3`
+([SYNTAKT-BUILD.md](../../docs/SYNTAKT-BUILD.md), "The -Os exception"); their
+tick, UI and native-path functions keep `-O3`. And MAIN keeps only the AUDIO pool
+service's header and code (1,576 of its 4,096 bytes, and their length): the boot copy starts
+zeroed and MAIN already rewrote every channel byte, descriptor and the checksum
+before sending it, so AUDIO receives the same image
+(`tests/test_st_stock_stream_emu.py` compares it with the builder's).
+
+Core **2.1.0** stops a running sequencer and selects reduced MAIN mixing while
+the native project workers save, load, initialize, rename, copy/paste, clear
+or delete projects. This works without the recorder module or an open recorder.
+The full calculation returns on the next block after completion, including an
+error return; transport stays stopped. The host ABI, bank contract and AUDIO
+are unchanged, so existing OS 1.42 banks work with this core-only update.
+See [project operations and MAIN CPU](../../docs/PROJECT-OPERATIONS-CPU.md)
+for the worker boundaries, block lifetime and offline validation.
+
+Core **2.0.3** routes the selected-track model's long-label lookup through the
+existing machine/module parameter provider (query 20). Chorus parameter modals
+therefore show their names instead of `Error`. The native override at
+`40013730` (vtable slot `401c3e28`) retains its original handling whenever no
+provider answers, including the special filter labels for parameters 92/102.
+No host ABI, bank contract, parameter storage or DSP changes are introduced.
+`tests/test_st_chorus_ui_emu.py` checks the actual linked entry, all seven
+Chorus labels, CHO, stock/filter labels, unclaimed IDs and inactive-core fallback.
+
+Core **2.0.2** expands native-interest registration from four to sixteen
+subscribers. The complete bank's ARP, POLY, Chorus and Playhead registrations
+previously filled the table before the deferred LFO3 initializer, leaving
+inactive LFO3 on the all-operations fallback. The assembly lookup now uses
+the C table's exported end, so both paths share the same capacity. Subscriber
+order, consumption and overflow fallback remain unchanged. The bank contract
+and core AUDIO are unchanged. This core-only fix works with the existing
+contract-05 bank: update only the core SYX for a CPU A/B.
+See [the regression and scope](../../docs/CORE-MAIN-PERFORMANCE.md#core-202-native-interest-capacity).
+The owner confirmed on 2026-11-18 that this restores the lost MAIN CPU headroom;
+the possible extra saving has not been quantified.
+
+Core **2.0.1** defers stock and HZFS waveform computation until a sample's
+waveform UI requests it. Boot allocates no waveform cache and performs no
+min/max accumulation. The native 2 KiB sender/ACK protocol, PCM bytes and
+5120-byte boot scratch release are unchanged. Lazy UI slices reread bounded
+disk spans, cache completed envelopes in MAIN, and free each temporary buffer.
+HZFS CRC validation during boot remains mandatory. No complete PCM is retained.
+
+It streams native samples from eMMC through 5 KiB of temporary
+MAIN buffers, then frees those buffers at the sender's completion. All 64
+five-second slots retain their native AUDIO layout without overwriting the
+resident core. Exact waveform envelopes are cached on demand after boot.
+The CPU2 base in pool descriptors is corrected to `4004f750`, also on OS 1.42.
+The 64 KiB resident reserve, bank contract and AUDIO firmware remain unchanged.
+See [the memory investigation and validation](../../docs/STOCK-SAMPLE-CORE-OVERLAP.md).
+
+Desktop OS 1.42 base release: **2.0.0**, based on remote main `f48f3ab`.
+Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).
+
+Current desktop target: **OS 1.42 / core 2.2.0**.
+See [the port notes](../../docs/OS142-PORT.md).
+
+1.9.0 adds the stopped-transport preview owner used by Recorder 1.4 for
+normalization/editing, retaining the 1.8.2 native view cleanup and MAIN routes.
+
+1.8.2 preserves deferred view closes raised by synchronous UI composition
+during native cleanup. It moves the existing request-clear before visibility
+recomputation in the same 18-byte instruction window. No resident space,
+new callback, polling or instruction is added; native close/removal and shared
+ownership stay unchanged. [Patch and native regression](VIEW-CLEANUP.md).
+This fixes mute → ARP → first TRIG → close mute → ARP with bank 1.10.4.
+The correction is in the core SYX; replacing the bank alone does not apply it.
+
+Retained MAIN optimization release: **core 1.8.1**, with an assembly native-service
 wrapper and grouped track-send capture. Native routes, profiling semantics and
 the complete optimized bank are retained; AUDIO is byte-identical to 1.8.0.
 Development labels in the records below are mapped to this single release in
 [the consolidated version table](../../docs/MAIN-OPTIMIZATION-RELEASE.md).
 See [core MAIN performance](../../docs/CORE-MAIN-PERFORMANCE.md) for complete-call
 counts, compatibility, startup checks and hardware measurement limits.
+
+## Model-specific destination lists (host API 16)
+
+Core 2.3.1 / host API 17 adds `ST_MACHINE_CONFIG_PARAMETER` for saved
+configuration values in extended controls 8..23. The marker uses the existing
+alias field, without changing descriptor geometry or storage. Such a control
+has no modulation flags and keeps the native scalar editor. The MAIN sender
+publishes its owning Sound's unmodulated mirror, blocking old LFO/Sound/lock
+projections. Native
+edits still store the same control. Digi Mono TYPE is the first user; the
+selector itself stays entirely in the bank. No additional hook or AUDIO
+oscillator code is added. See [SUBTYPE-PICKER.md](../../docs/SUBTYPE-PICKER.md).
+
+Host API 17 (core 2.6.0; API 16 and query 32 on the branch's earlier cores)
+adds parameter-provider query 36 without extending the API record.
+API 15 retains main's stopped-transport mixer owner and its original ABI.
+SY MnM's destination module refuses API 16 and older, so a core without the
+filter cannot silently accept a bank whose hidden-target filtering requires
+query 36.
+Only the native destination builder's flags call (return address `400147a0`
+in OS 1.41, borrowed model in A5) uses this query. A bank may filter a target
+using that model's values. Declined queries retain the normal flags/provider
+lookup. Every other flags caller, including playback/locked-destination
+validation, still uses query 21. Existing stock fast paths are unchanged; no
+new patch site is added. Digi Mono 0.1.2 uses it to remove blank targets per TYPE.
+
+## Live SYN layouts (core 1.8.1)
+
+The native page layout now reads the bank UI's current slot map on every
+lookup. Previously the core copied it only at bank binding: a machine with
+a TYPE-dependent layout could change labels but never recover an initially
+empty position or remove a dial it no longer used. Drawing, encoder routing
+and page actions now use the same current map. Digi Mono 0.1.1 uses this to
+show TUNE plus all seven engine controls where present, and hide unused ones.
+Static layouts, stored parameter IDs and the SMZ format are unchanged. This
+is UI-task work; no AUDIO path, hook site or ABI field is added.
 
 Version 0.12.19 adds host API 8 `native_query`, a pointer to the existing
 synchronous native bus. It adds no hook site or operation number. OWNERS with
@@ -98,8 +402,8 @@ See [HZFS.md](HZFS.md) for the disk format, native API and transfer commands.
 
 ## Optional machine bank
 
-At the application startup site `400826a6`, eMMC is ready and neither the
-saved project nor the sample blob has been loaded:
+At the application startup site `4008271e`, eMMC is ready and neither the
+saved project nor stock PCM has been loaded:
 
 1. Ensure/mount the high-zone sample filesystem, then read `/mods` metadata and silently validate the complete SMZ4 bank.
 2. Missing, incompatible, corrupt or unsupported bank: skip all machine
@@ -190,12 +494,21 @@ python tests/test_st_common_regressions.py out/core-st-<ver> --cc "$LLVM_MINGW_B
 
 ## Core services
 
+Core **1.9.0 / host API 15** adds an init-only `audio_idle` owner slot for a
+stopped-transport preview session. The recorder 1.2 uses it after capture:
+render-in observers and native modulation/LFO bodies are skipped, and one
+core-owned call site redirects the native mixer to the bank's preview-only
+replacement. DMA, control frames, CPU2/sample-pool services, native output and
+render-out accounting continue. The previous host ABI prefix is retained.
+See [the implementation and validation](../../docs/RECORDER-AUDIO-PAUSE.md).
+
 | Event | Handler | Context |
 |---|---|---|
 | `ev_tick` | `void f(void *ctrl)` | UI; set byte `ctrl+20h` to request redraw |
 | `ev_draw` | `void f(void *bmp, void *ctrl)` | After the native frame |
 | `ev_key`, `ev_enc` | `int f(void *brain, void *event)` | Nonzero consumes the event |
 | `ev_settings` | `void f(void *menu)` | Add rows with `core_additem` |
+| `ev_pattern_menu`, `ev_reload_menu` | `void f(void *menu)` | 2.7: end of PatternMenuView's / PatternReloadMenuView's constructor; append items, keep the menu |
 | `ev_render_in`, `ev_render_out` | `void f(void)` | MAIN audio IRQ, no allocation or IO |
 | `ev_fs_route`, `ev_fs_write`, `ev_fs_written` | See STORAGE.md | Native Data RPC tasks |
 
@@ -214,7 +527,8 @@ Machine lookups, SYN pages, Sound/lock mapping and parameter transport are gener
 core source; their descriptors and specific MAIN/AUDIO code come only from SMZ4.
 
 The key ID is a 32-bit word at `event+12`, flags at `event+16`. YES=0Ch,
-NO=0Dh, FUNC=1, PAGE=18, trigs=24..39, encoder pushes=40..47, LEVEL push=48.
+NO=0Dh, FUNC=1, TRK=2, UP=14, DOWN=15, LEFT=16, RIGHT=17, PAGE=18,
+trigs=24..39, encoder pushes=40..47, LEVEL push=48.
 Hardware reports press=1, repeat=9, release=10h. Encoder turn IDs are 1..8
 and LEVEL=9, with a signed delta at `event+16`.
 

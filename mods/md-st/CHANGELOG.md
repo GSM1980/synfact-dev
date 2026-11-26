@@ -1,0 +1,20 @@
+# Changelog: MD MACHINEDRUM
+
+Generated from git history by `tools/changelog.py`. Latest version: 0.3.
+
+## 0.3 (2026-11-24)
+
+- SP playhead, Playhead keys, MD/MnM limits, MD voice knobs, COMP 1.1.0 (`70f4868`, 2026-11-24)
+- Changelogs: SP 1.6.2, Playhead 1.3.0, MD KIT 0.3, SY MnM 0.8.2, COMP 1.1.0 (`debf769`, 2026-11-24)
+
+## 0.2 (2026-11-23)
+
+- Core 2.6.1: 32 modules; LFO3 provider, quick save, SP p-lock list, ARP fixes (`a7a19a5`, 2026-11-23)
+- Changelogs: core 2.6.1, ARP 1.10.8, LFO3 1.3.4, SP 1.6.1, MD KIT 0.2, SY MnM 0.8.1, System info 1.1.3 (`ebab6b4`, 2026-11-23)
+
+## 0.1 (2026-11-20)
+
+- One SUBTYPE SELECTOR module, a bounded stereo tail, one DPRO WAVE (`a36cbe6`, 2026-11-23)
+- Changelogs: core 2.6.0 and SY MnM 0.8.0 (`43276e6`, 2026-11-22)
+- MD MACHINEDRUM (type 70): mdkit's 30 voices on the Syntakt (`4975b42`, 2026-11-20)
+- MD KIT: per-voice budget, picker icon and a note's knobs taken whole (`cb11822`, 2026-11-20)

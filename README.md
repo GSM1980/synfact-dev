@@ -1,6 +1,6 @@
 # Synfact
 
-Custom firmware and mods for the **Elektron Syntakt** (OS 1.41). You pick the
+Custom firmware and mods for the **Elektron Syntakt** (OS 1.42). You pick the
 mods and supply the stock OS file Elektron publishes. The firmware is built on
 your own machine, or in your browser, and you install it like any OS update.
 
@@ -8,10 +8,14 @@ Synfact is built on [elekloader](https://github.com/irpina/elekloader), a mod
 loader for Elektron firmware: its engine, file format and checks are the
 foundation here. This repository keeps only the Syntakt.
 
-- **Nothing from Elektron is distributed.** A build starts from your own stock
+- **Firmware images are built locally.** A build starts from your own stock
   file, recognised by its hash. Mods carry their authors' bytes, the short
   instruction fragments needed to hook the OS, and hashes of the stock bytes
-  they expect.
+  they expect. SY MnM's FM+ port additionally includes reference table arrays,
+  their provenance and a reproducible extraction recipe; see its
+  [FM+ documentation](mods/digimono-st/fmplus/README.md). Its DigiPRO tables
+  are not included: each build makes them from your Monomachine OS
+  ([DigiPRO documentation](mods/digimono-st/dpro/README.md)).
 - **The bootloader is never touched.** Builds change MAIN and a bounded part
   of AUDIO only; bootstrap, updater and boot stub stay byte-identical, and
   each output is re-read and verified before delivery.
@@ -31,13 +35,15 @@ bank that can change without reinstalling the firmware:
 |---|---|
 | [SP sample machines](mods/samplers-st) | ONE SHOT, WERP, REPITCH and SLICE |
 | [SY FM DTONE](mods/fm-tone-st) | an FM machine (FM TONE until 2026-11-02) |
+| [SY MnM](mods/digimono-st) | fifteen Digi Mono/MONO2K/De-Pattern synth types (with FM+ and the DigiPRO WAVE, DDRW and DENS) in one machine, chosen through its subtype selector |
 | [Audio Recorder](mods/recorder-st) | record, trim, normalize and save samples |
-| [Beat Repeat](mods/beat-repeat-st) | momentary TRACK + TRIG 13..16 repeats on MAIN OUT, headphones and USB MAIN |
+| [FX compressor](mods/comp-st) | compact compressor on the FX bus, with Digitakt controls, parallel MIX and gain-reduction meter |
 | [Third LFO](mods/lfo3-st) | a third LFO on every track |
 | [Arpeggiator](mods/arp-st) | a Digitone-style arpeggiator on the audio tracks |
 | [POLY](mods/poly-st) | polyphonic play for digital and compatible analog tracks |
 | [System info](mods/system-info-smz-st) | CPU and memory pages |
 | [Sample Manager](mods/sample-manager-st) | the sample pool and library, in folders |
+| [Kit bank](mods/kitload-st) | draft: the 128 kits of a chosen project (SETTINGS > KIT BANK, off by default) in RELOAD FROM PROJ, load and save; long press SETTINGS opens it |
 
 ## Build it
 

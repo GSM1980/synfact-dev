@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from elekloader.sdk import elf
 from elekloader.sdk.syntakt.audio import audit
-from st_bank_modules import check_bank_modules
+from st_bank_modules import check_bank_modules,check_bank_machines,object_for_symbol
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -17,10 +17,11 @@ def verify(folder,synfact=None):
         ['fm_tone_module','recorder_module','poly_module','system_info_module'],
         ['fm_tone_module','recorder_module','lfo3_module','poly_module','system_info_module'],
         ['fm_tone_module','recorder_module','lfo3_module','arp_module','poly_module','system_info_module']))
-    assert report['machines']==[66,67,68,69,65] and not report['firmware_required']
+    check_bank_machines(report,raw)
+    assert not report['firmware_required']
     for name,digest in report['source_sha256'].items():
         assert Path(name).is_relative_to(ROOT) and hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest,name
-    for name in ('main.c','recorder.c','save.c','trim.c','capture.c','normalize.c','native.h','irq.s'):
+    for name in ('main.c','recorder.c','save.c','trim.c','capture.c','normalize.c','native.h','irq.s','idle.s','capture-kernels.s'):
         assert str((mod/name).resolve()) in report['source_sha256']
     for name in ('host.h','mix.h'):
         assert str((ROOT/'elekloader/sdk/include/syntakt'/name).resolve()) in report['source_sha256']
@@ -34,7 +35,7 @@ def verify(folder,synfact=None):
     rows=[struct.unpack_from('>II',raw,image+subs+8*i) for i in range(n)]
     assert [x[0] for x in rows]==[2,3,0,0x101,10,8,9]
     assert all(not(fn&1) and fn<report['main_bytes'] for event,fn in rows)
-    obj=elf.Elf.load(folder/'synfact-machines.work/main2-1.o');code=obj.section('.text').data
+    obj=object_for_symbol(report,'recorder_irq_lock');code=obj.section('.text').data
     assert code==bytes.fromhex('700040c046fc27004e75202f000446c04e75') and audit(code)>0
     assert all(flag in report['cflags'] for flag in ('-O3','-mcpu=54415','-mtune=cfv4'))
     # The new resident service table refers to existing operations only.
@@ -45,15 +46,16 @@ def verify(folder,synfact=None):
         return main[at-0x40000400:at-0x40000400+n]
     host=s['core:core_machine_host_api'];ui=s['core:core_machine_ui_api']
     # UI API 8 (core 1.8) appends sample_channels after host; the prefix is unchanged.
-    assert struct.unpack('>I',read(ui,4))[0]==8 and struct.unpack('>I',read(ui+40,4))[0]==host
+    assert struct.unpack('>I',read(ui,4))[0]==9 and struct.unpack('>I',read(ui+40,4))[0]==host
     assert struct.unpack('>I',read(ui+44,4))[0]==s['core:core_pool_sample_channels']
     names=('core_hzfs_native_io','core_hzfs_open','core_hzfs_close','core_crc_update',
            'core_pool_read','core_pool_write','core_pool_ready','st_pool_live_sync','st_pool_preview_stop','core_event_view')
-    assert read(host,44)==struct.pack('>11I',14,*[s['core:'+name] for name in names])   # host API 14, prefix retained
+    assert read(host,44)==struct.pack('>11I',20,*[s['core:'+name] for name in names])   # host API 20, prefix retained
+    assert struct.unpack('>I',read(host+100,4))[0]==s['core:core_audio_idle_owner']
     assert read(s['core:core_high_written'],2)==bytes.fromhex('4e75')
     # The existing native close notification is conditional on a valid
     # written capture. The high-zone descriptor now supplies that no-op.
-    assert read(0x4010b886,4)==bytes.fromhex('4aaa0098')
+    assert read(0x4010ba4a,4)==bytes.fromhex('4aaa0098')
     if synfact:
         provenance=json.loads((mod/'provenance.json').read_text())
         for name,digest in provenance['source_sha256'].items():
@@ -64,11 +66,21 @@ def verify(folder,synfact=None):
         part=lambda t:t[t.index('void sampler_draw('):t.index('void sampler_open(')]
         assert part(original)==part(port) # same layout, strings, values and native drawing calls
         capture=(synfact/'src/features/ui-performance/headroom/runtime.c').read_text()
-        assert (mod/'capture.c').read_text()==capture.replace('#define DATA __attribute__((section(".data")))\n','')
+        # MAIN full-block capture is now fused and implemented in assembly.
+        # Keep exact comparisons for the original clipping and threshold/tail
+        # fallback; the complete optimized target path has its own real-bank
+        # differential in test_st_recorder_capture_cfbench.py.
+        def body(text,name):
+            start=text.index('{',text.index(name+'('));depth=1;end=start+1
+            while depth:
+                depth+=(text[end]=='{')-(text[end]=='}');end+=1
+            return text[start:end]
+        for name in ('headroom_side','headroom_capture'):
+            assert body((mod/'capture.c').read_text(),name)==body(capture,name)
         original=(synfact/'src/features/lfo3/recorder_normalize/runtime.c').read_text()
         at=original.index('        __asm__ volatile(');end=original.index('        if(lo<sam_detail_low',at)
         assert original[at:end] in (mod/'normalize.c').read_text()
-    print('PASS: source-only recorder; 7 subscriptions to existing events; exact host API bindings; unchanged Synfact draw/trim/optimized capture and ColdFire normalization loop; IRQ SR ABI; -O3; no new hooks')
+    print('PASS: source-only recorder; 7 subscriptions to existing events; exact host API bindings; capture assembly pinned/audited; retained Synfact draw/trim/threshold-tail fallback and ColdFire normalization; IRQ SR ABI; -O3; no new hooks')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('folder',type=Path);p.add_argument('--synfact',type=Path)

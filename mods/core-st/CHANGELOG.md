@@ -1,20 +1,121 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.10.
+Generated from git history by `tools/changelog.py`. Latest version: 2.8.0.
 
-## 1.10 (2026-11-14)
+## 2.8.0 (2026-11-25)
 
-- Add experimental physical MAIN beat repeat with core 1.10 output service (`124fcf2`, 2026-11-14)
+- SY WAVETABLE 0.1.0 and core 2.8.0: wavetables, tempo, displays (`9692d6f`, 2026-11-25)
+- SP WAVETBL: the machine's name and menu place (`dda3415`, 2026-11-25)
 
-## 1.9 (2026-11-14)
+## 2.7.0 (2026-11-23)
 
-- Add USB MAIN beat repeat with bounded assembly capture (`56652da`, 2026-11-14)
-- Document core 1.9 and Beat Repeat USB 0.1 releases (`70ab538`, 2026-11-14)
+- Core 2.7.0: PATTERN menu build events (SMZ events 16/17, host API 18) (`ad362c1`, 2026-11-23)
 
-## 1.8.1 (2026-11-14)
+## 2.6.1 (2026-11-23)
 
+- SP playhead, Playhead keys, MD/MnM limits, MD voice knobs, COMP 1.1.0 (`70f4868`, 2026-11-24)
+- Changelogs: SP 1.6.2, Playhead 1.3.0, MD KIT 0.3, SY MnM 0.8.2, COMP 1.1.0 (`debf769`, 2026-11-24)
+- Core 2.6.1: 32 modules; LFO3 provider, quick save, SP p-lock list, ARP fixes (`a7a19a5`, 2026-11-23)
+- Changelogs: core 2.6.1, ARP 1.10.8, LFO3 1.3.4, SP 1.6.1, MD KIT 0.2, SY MnM 0.8.1, System info 1.1.3 (`ebab6b4`, 2026-11-23)
+
+## 2.6.0 (2026-11-22)
+
+- Changelogs: core 2.6.0 and SY MnM 0.8.0 (`43276e6`, 2026-11-22)
+
+## 2.5.0 (2026-11-22)
+
+- Lighter stereo tracks on both CPUs (core 2.5.0, samplers 1.6.0) (`b6d39b8`, 2026-11-22)
+- Changelogs: core 2.5.0 and samplers 1.6.0 (`2eed3fc`, 2026-11-22)
+- Changelogs: COMP 1.0.0 (`c148d93`, 2026-11-22)
+- Changelogs: COMP 1.0.0 ATK/REL in ms (`3ddf7da`, 2026-11-22)
+
+## 2.4.0 (2026-11-20)
+
+- Changelogs: COMP 0.3.0 (`a81bb0b`, 2026-11-21)
+- Add FX-bus COMP with shared core services and SRAM optimization (`e1e51bf`, 2026-11-20)
+- Changelogs: COMP 0.2.0 and core 2.4.0 FX services (`307482a`, 2026-11-20)
+
+## 2.3.2 (2026-11-19)
+
+- Rename Digi Mono to SY MnM and preserve TYPE on SYN reload (`e9a6dd4`, 2026-11-19)
+- Update core 2.3.2 and SY MnM 0.5.1 changelogs (`a171405`, 2026-11-19)
+
+## 2.3.1 (2026-11-19)
+
+- Add Digi Mono subtype picker and keep TYPE outside modulation (`b570b0e`, 2026-11-19)
+- Update core 2.3.1 and Digi Mono 0.5.0 changelogs (`1e78098`, 2026-11-19)
+
+## 2.3.0 (2026-11-19)
+
+- Improve Sample Manager sizes, project memory and atomic capacity checks (`ce91a3b`, 2026-11-19)
+- Document Digi Mono 0.4.0 OS 1.42 and API 16 integration (`ca7e95d`, 2026-11-19)
+- Refresh merged core and Digi Mono release histories (`f7b1014`, 2026-11-19)
+
+## 2.2.0 (2026-11-19)
+
+- Core 2.2.0: 4 MiB bank window, pool above AUDIO's page (contract 06) (`53ac728`, 2026-11-19)
+- Changelogs: core 2.2.0 and samplers 1.5.2 (`121e965`, 2026-11-19)
+
+## 2.1.2 (2026-11-19)
+
+- Core 2.1.2: initialize parameter services for module-only banks (`e39f627`, 2026-11-19)
+- Changelogs: core 2.1.2 (`84d9065`, 2026-11-19)
+
+## 2.1.1 (2026-11-19)
+
+- Core 2.1.1: free the bank's AUDIO copy in MAIN, cold code at -Os (`523dcc2`, 2026-11-19)
+- Changelogs: core 2.1.1 (`2b37c65`, 2026-11-19)
+
+## 2.1.0 (2026-11-18)
+
+- Core 2.1: reduce MAIN audio during project operations (`e222ce8`, 2026-11-18)
+- Changelogs: core 2.1 project operation CPU headroom (`4402653`, 2026-11-18)
+
+## 2.0.3 (2026-11-18)
+
+- Fix ARP encoder edits beneath mute and Chorus popup labels (`6bcf23b`, 2026-11-18)
+
+## 2.0.2 (2026-11-18)
+
+- Core 2.0.2: retain native interest filters with the full Playhead bank (`e07cef9`, 2026-11-18)
+- Changelogs: core 2.0.2 native interest capacity (`53ad639`, 2026-11-18)
+- Record hardware validation of core 2.0.2 MAIN CPU recovery (`dff9f54`, 2026-11-18)
+- Clarify core 2.0.2 validation with the latest ARP and POLY releases (`c5bbe1a`, 2026-11-18)
+- Update core 2.0.2 changelog with hardware validation (`9c235f3`, 2026-11-18)
+
+## 2.0.1 (2026-11-17)
+
+- Changelogs: POLY 1.7 (`c0e44f9`, 2026-11-18)
+- Core 2.0.1: stream stock PCM safely and defer waveforms (`b6406a5`, 2026-11-17)
+- Changelogs: core 2.0.1 (`eae3159`, 2026-11-17)
+- Changelogs: ARP 1.10.6 (`3d50e09`, 2026-11-17)
+
+## 2.0.0 (2026-11-17)
+
+- move to OS 1.42 (`276667a`, 2026-11-17)
+- Changelogs: move to OS 1.42 (`3c0cdcb`, 2026-11-17)
+
+## 1.9.0 (2026-11-16)
+
+- Recorder 1.4 and core 1.9: reduced post-take audio and faster MAIN capture (`085868a`, 2026-11-16)
+- Changelogs: core 1.9.0 and Recorder 1.4 (`f48f3ab`, 2026-11-16)
+
+## 1.8.2 (2026-11-11)
+
+- Fix TRIG/ARP mute navigation and reentrant native view cleanup (`5ff821a`, 2026-11-16)
+- Generate ARP 1.10.4 and core 1.8.2 changelogs (`84ec2db`, 2026-11-16)
+- Filter Digi Mono destinations by Sound TYPE (`7fe932b`, 2026-11-11)
+- Document destination filtering releases (`1094bde`, 2026-11-11)
+
+## 1.8.1 (2026-11-11)
+
+- Playhead 1.0: step order per track (reverse, pendulum, random, walk) (`9dd0e4d`, 2026-11-16)
+- Changelogs: Playhead 1.0 (`c60f324`, 2026-11-16)
+- Changelogs: Chorus 1.2 (`d322360`, 2026-11-15)
 - Optimize MAIN paths across core and optional mods (`b747754`, 2026-11-14)
 - Changelogs: consolidated MAIN optimization releases (`fcbc288`, 2026-11-14)
+- Refresh SYN layouts when Digi Mono TYPE changes (`fe671aa`, 2026-11-11)
+- Document live SYN layout fix releases (`83ff21d`, 2026-11-11)
 
 ## 1.8.0 (2026-11-10)
 

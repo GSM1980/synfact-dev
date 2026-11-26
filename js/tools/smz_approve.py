@@ -26,11 +26,23 @@ def verify(reference,candidate):
             end=buf.find(0,at)
             if end<at:return None
             s=buf[at:end]
-            return bytes(s) if all(32<=v<127 for v in s) else None
+            if not all(32<=v<127 for v in s):return None
+            # "" only as string merging places it, on a printable string's terminator: zero-filled
+            # data (two weak copies of one registry in .bss) is not a string
+            if not s and not (at>0 and 32<=buf[at-1]<127):return None
+            return bytes(s)
         if text(ma,x) is None or text(ma,x)!=text(mb,y):raise ValueError('Non-equivalent relocation at '+hex(r))
         ma[r:r+4]=mb[r:r+4]=b'\0'*4;changes+=1
     if ma!=mb:raise ValueError('MAIN differs outside equivalent string targets')
     return changes
+
+def verify_selection(artifacts, report):
+    # The SDK and browser linker register a shared descriptor only once.
+    # SY MnM and MD kit both supply st_subtype_module.
+    modules=list(dict.fromkeys(m for item in artifacts for m in item['modules']))
+    if modules!=report['modules'] or sum(len(item['machines']) for item in artifacts)!=len(report['machines']):
+        raise ValueError('Reference contains a different module or machine selection')
+
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -58,9 +70,7 @@ def main():
         item=json.loads(raw);artifacts.append(item)
         if item['id']!=pin['id'] or item['manifestSha256'] not in report['source_sha256'].values():
             raise ValueError('Reference does not include the selected source manifest')
-    modules=[m for item in artifacts for m in item['modules']]
-    if modules!=report['modules'] or sum(len(item['machines']) for item in artifacts)!=len(report['machines']):
-        raise ValueError('Reference contains a different module or machine selection')
+    verify_selection(artifacts,report)
     changes=verify(reference,candidate)
     for file in (a.reference,a.candidate):subprocess.run([str(a.parser),str(file.resolve())],check=True)
     entry={'ids':ids,'sha256':hashlib.sha256(candidate).hexdigest(),

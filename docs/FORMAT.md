@@ -1,5 +1,55 @@
 # The .elemod format
 
+Core 2.9 / host API 20 adds an internal `state-st` service dependency in
+source manifests (`smz_module.services`). It uses ordinary module entries;
+the SMZ4 byte layout and project/lock records do not change. Native service
+resolution includes each dependency once, before its consumers, and rejects
+cycles or dependencies not marked `internal_service`. Browser catalogs carry
+the same service as an always-included module.
+
+Global preferences occupy the spare sector immediately preceding each v2
+bank's metadata: `(CORE_MODS_SLOT_META(slot)-512)`, slots 0 and 1. These
+sectors begin at the existing exclusive payload limit; capacity is unchanged.
+Each 512-byte record is big-endian: `SYPR` at +0, version 1 at +4, sequence
+at +8, key count 8 at +12, then eight 36-byte rows at +16. Each row is a
+word count (0..8), then eight value words. Unused bytes are zero, CRC32 over
+bytes 0..507 is at +508. New values replace the older copy and are read back
+and verified before success; unchanged values cause no write. Native bank
+metadata is never changed. A valid committed legacy `/mods` file overlapping
+either sector prevents preference access/writes, preserving that file.
+
+Core 2.7 / host API 18 adds SMZ module events **16, PATTERN_MENU** and **17,
+RELOAD_MENU**, with the same subscription record geometry; older core parsers
+reject them. Bank contract, envelope and feature bits are unchanged. See
+[ADAPTING.md](ADAPTING.md#syntakt-core-27-pattern-menu-build-events).
+
+Core 2.4 / host API 16 adds SMZ module event **15, FX_CV**. It has the same
+subscription record geometry; older core parsers reject event 15. The bank
+contract remains `53594606`, with no envelope or feature-bit change. The host
+struct keeps its API 15 size; provider queries 32..35 are described in
+`syntakt/host.h`.
+
+COMP 0.1 owns encoded Kit bytes `[15d0,15e0)`: big-endian tag `4351`, six
+u16 Q8 values in THR/ATK/REL/MUP/RAT/MIX order, then u16 check. Starting at
+`h=4350`, for the first 14 bytes compute `h=(h*33)^byte` modulo 2^32; check is
+`(h^(h>>16)) & ffff`. Bad tag/check/range gives defaults with MIX off.
+LFO3's `[14e0,15d0)` and Playhead's `[15e0,15f8)` remain unchanged. Only
+audited full Kit mirror/project slots carry the record; native Kit SysEx
+retains its original shorter geometry.
+
+For Syntakt core 2.0's separate SMZ4 banks, OS 1.42 requires feature 16 and
+a contract ID in the existing word at offset 64: `0x53594606` from core 2.2
+(`0x53594605` for 2.0 and 2.1). An AUDIO section may be up to 4 MiB from 2.2. Older and untagged
+banks are rejected before execution. This changes compatibility, not the disk
+layout or `.elemod` format. See [SMZ4](../mods/core-st/SMZ4.md).
+
+Playhead 1.1 extends the mode IDs accepted in its existing per-kit `PLH1`
+record: 0..4 retain their meanings; 5 ANCHOR, 6 STUTTER, 7 FOLD and 8 WALK+.
+Its 24-byte layout, reserved bytes and checksum remain unchanged. Old records
+still load; older Playhead decoders reject a record with IDs 5..8 and use
+FORWARD. This is module-owned kit metadata, not an SMZ4 or `.elemod` change.
+See [Playhead saving](../mods/playhead-st/README.md#saving).
+
 A `.elemod` is a JSON file. How to make one is [ADAPTING.md](ADAPTING.md).
 Every mod names its **target**: the stock release it was made for, by hash.
 
@@ -216,6 +266,14 @@ The linker places, in the area the claiming mod frees, every DSP section
 the payload's words in the image. Nothing else about the build changes: a
 set of mods without DSP code links to the same bytes as before.
 
+Syntakt core 2.3.1 / host API 17 reserves parameter alias `0xfffffffe`
+(`ST_MACHINE_CONFIG_PARAMETER`) for saved configuration controls at indices
+8..23. Their runtime destination flags are zero and MAIN sends the stored
+Sound value to AUDIO, bypassing the modulated working value. Other indices
+and other out-of-range aliases remain invalid. Descriptor size, SMZ4 ABI,
+feature bits and the stored Sound layout are unchanged; banks using this
+marker require core 2.3.1 or later. See [ADAPTING](ADAPTING.md).
+
 ## The hook bus (Digitakt mk1, Digitone mk1, Digitakt II, Analog Rytm MKII)
 
 This is a convention between mods for these devices, not a rule of the
@@ -223,7 +281,7 @@ loader. The table gives the Digitakt mk1 1.53's sites, which 1.54 has at
 the same addresses; the Digitone mk1 1.43's are 0x4001900c, 0x40019072,
 0x40019d9c, 0x40019de4, 0x40072a34, 0x4009d108 and 0x4009e51c, in the same
 order, and 1.44 has the last three at 0x40072a54, 0x4009d128 and 0x4009e53c
-(`mods/core-dn1/mod.json`, its `ports`). core-dn1 2.1 adds a Digitone-only
+(`mods/core-dn1/mod.json`, its `ports`). core-dn1 2.0 adds a Digitone-only
 event, `ev_voice_on` (at 0x4009e928; 0x4009e948 in 1.44), and the tables
 `core_params` (parameter slots, docs/ADAPTING.md), `core_pages` (mod pages)
 and `core_projdata` (project data); 2.2 the event `ev_hold` and the table
@@ -292,15 +350,9 @@ reserved control positions are specified in [SMZ4.md](../mods/core-st/SMZ4.md).
 Ordinary mods retain the SDK format and core hook bus. The first mapping supports
 28 active controls; four positions remain reserved for a storage extension.
 Core 1.7 requires feature bit 4 in the SMZ4 envelope. Its MAIN zone word +16
-holds the exact core contract `53594605` instead of the old no-initializer
+holds the exact core contract `53594603` instead of the old no-initializer
 sentinel. The word is covered by the envelope checksum. A missing or different
 contract prevents execution; future incompatible core changes require a new ID.
-Core 1.9 advances this ID from `53594603` to `53594604` and appends module event
-15, USB MAIN (`void f(int *interleaved)`, 32 stereo PCM32 frames, MAIN IRQ).
-Core 1.10 advances the contract to `53594605` and adds physical MAIN output
-event 16, `void f(int *codec,const int *usb_main)`, before output publication.
-Events 0..15 and view contexts retain their meanings. Event 17 and unsupported
-flag combinations are refused. See `syntakt/output.h` for exact PCM/slot ABI.
 The two-slot staging and confirmation metadata are transport state outside
 the SMZ4 bytes; see [STORAGE.md](../mods/core-st/STORAGE.md).
 The core also checks generated stock-code preimages for the two bank modules
@@ -332,7 +384,9 @@ Envelope +28 points to per-machine UI descriptors; +32/+36 describe optional
 MAIN modules and bounded event subscriptions. A module-only file has zero
 machines. Existing zero-feature banks remain readable; older cores reject
 unknown features. [SMZ4.md](../mods/core-st/SMZ4.md) defines all fields, pointer
-validation, page layouts and callback contracts. Machine graphics belong to
+validation, page layouts and callback contracts. Core 2.6.1 accepts up to 32 modules (+36;
+16 before) and a mod-info directory of up to 48 records; machines stay at 16.
+The layout is unchanged; an older core refuses a bank past its own bound. Machine graphics belong to
 the bank; core storage/loading remains usable without a bank.
 
 Core 0.9.0 appends UI service API 3 edit/clear/input/compound-value services in
@@ -419,5 +473,22 @@ and an ARP1 extension after the existing +Drive LFO3 trailer. Native Sound/Kit
 records and snapshot lengths remain fixed; absent/corrupt metadata gives OFF.
 An all-default Kit and its default pool Sound may leave the APC1 carrier absent;
 the decoder treats that as the same defaults, including for older projects.
+ARP 1.10.8 also writes an APT1 carrier in the same pattern-record tail
+(`[5ac0h, 5c00h)`) of the native quick save's pattern buffer (FUNC+YES, the
+project's Temp Area): the same 320-byte layout, rows not bound to Sound
+records (the Kit is encoded after the pattern), the seal hashed with the Kit
+index. Only the quick reload reads it; a project load reads APC1 only.
 The complete byte layout, validation and compatibility rules are in the ARP
 sources, `mods/arp-st/persist.c`.
+
+## Browser catalogs and donor recipes
+
+The firmware SMZ4 format and core contract remain unchanged by this web update.
+The separate browser SMZ catalog schema 4 adds a pinned `core-parser-wasm`
+validator and explicit per-module `requires`, `conflicts`, `always` rules.
+Each result must pass that parser; exact output pins remain additional checks
+when listed. Schemas 1–3 retain mandatory output pins in production.
+Donor recipe schema 2 adds hashed `monomachine-digipro-v1` derived regions and
+whole-symbol copy plans to blank and restore SY MnM tables; schema 1 raw-region
+recipes remain supported. The kit protocol is 5; its general catalog stays
+schema 1. See [INTEGRATING.md](INTEGRATING.md) for the complete separation.

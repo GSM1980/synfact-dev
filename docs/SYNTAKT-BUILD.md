@@ -2,26 +2,7 @@
 
 # Syntakt builds (core-st, SMZ banks)
 
-## Beat Repeat physical MAIN (core 1.10)
-
-Build core 1.10 and a matching contract-`53594605` bank. For this optional
-MAIN OUT/headphones/USB effect, use the complete command after ordinary imports:
-
-```bash
-"$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \
-  --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st \
-  --module mods/poly-st --module mods/system-info-smz-st \
-  --module mods/sample-manager-st --module mods/chorus-st \
-  --module mods/beat-repeat-st --module mods/modulation-skip-st \
-  --out out/beat-repeat/synfact-machines.smz4
-```
-
-Run the common regressions, then the real engine/ABI benchmark and linked USB
-test described in [Beat Repeat USB](../mods/beat-repeat-st/README.md). This v1
-uses the physical output service plus a temporary native runtime gate. Agents
-do not install the files. Earlier contract-03/04 banks do not match this core.
-
-The exact toolchain, flags and commands used for the Syntakt OS 1.41 core
+The exact toolchain, flags and commands used for the Syntakt OS 1.42 core
 (`mods/core-st`) and its SMZ4 machine/module banks. Every command below is run
 from the repository root in Git Bash, with the environment variables set as
 [SETUP.md](SETUP.md) section 2 says. If a step fails, fix the environment;
@@ -34,7 +15,7 @@ do not change flags or the builders to make it pass.
 | Cross compiler | `$SGDK_BIN`: the folder with SGDK 2.11's m68k toolchain (GCC 13.2.0, `m68k-elf`) |
 | Executable names | `gcc`, `as`, `ld`, `objcopy`, `objdump`, `nm`. Unprefixed in the SGDK 2.11 build used for testing; the engine's default prefix is `m68k-elf-` |
 | Python | `$PY` (3.9 or newer). `elekloader` is imported from the repository (run from its root) |
-| Stock OS | `$SYNTAKT_STOCK`: your Syntakt OS 1.41 `.syx` from Elektron |
+| Stock OS | `$SYNTAKT_STOCK`: your Syntakt OS 1.42 `.syx` from Elektron |
 | Elektron firmware tool | `$SYNTAKT_EFT`: the `elektron-firmware-tool` executable |
 | Host compiler for regressions | `$LLVM_MINGW_BIN/i686-w64-mingw32-clang.exe` (llvm-mingw, UCRT x86_64) |
 | Digitone OS (optional) | `$DIGITONE_OS`: your Digitone OS 1.44 `.syx`, for FM TONE and the chorus |
@@ -74,6 +55,39 @@ Source of truth: `elekloader/devices/syntakt.py`, `toolchain`.
   instruction forms the MCF54415 accepts.
 - Rationale and review: [mods/core-st/COMPILER-AUDIT.md](../mods/core-st/COMPILER-AUDIT.md).
 
+### The -Os exception (core 2.1.1)
+
+The one exception to `-O3`, agreed with the owner: the core's **cold code**,
+the files whose functions run only at boot, over USB or in a storage
+transaction, is compiled for size, so that the 64 KiB resident reserve keeps
+room. The build flags do not change; each such file includes
+[`mods/core-st/cold.h`](../mods/core-st/cold.h) after its other headers, which
+sets `#pragma GCC optimize("Os","no-tree-loop-distribute-patterns")` for the
+rest of the file (the second option keeps GCC from turning loops into `memset`
+and `memcpy` calls, which the freestanding core does not have).
+
+- Files: `sample-pool.c`, `hzfs.c`, `files.c`, `smz.c`, `storage.c`,
+  `machine-boot.c`, `high-storage.c`, `boot-preimages.c`, `preferences.c`.
+  The latter is a storage transaction; its public encoder/task entry
+  `core_preferences` is `CORE_HOT`, its bounded sector/CRC helpers are cold.
+- A function of those files that a tick, a draw, a key, an encoder or a native
+  path calls is marked `CORE_HOT` (`__attribute__((optimize("O3")))`) and keeps
+  `-O3`: the pool's cursor tick, sample source, name, channels, cursor, cached
+  name, wave storage, code-used, readiness, validity, empty, stock-changed,
+  wavetable (2.8),
+  memory snapshot; the
+  bank's auto-confirm tick; the sample write guard. GCC does not inline a
+  function compiled at another level, so a hot function that calls a cold
+  helper now calls it instead of inlining it (a few bytes either way).
+- Nothing else: machines, modules, pages, parameters, the UI (`sample-wave.c`,
+  `sample-manager.c`), the native routes and every `.s` stay at `-O3`. The SMZ
+  banks and the AUDIO code are not affected.
+- Adding a file to the list, or a function to `CORE_HOT`, is a change to this
+  rule: write it here. A struct assignment in an `-Os` file can still become a
+  `memcpy` call; the link then refuses the core (`imports memcpy`): copy field by
+  field (`storage.c`, `slot_copy`).
+- Host builds (clang, the tests) ignore `cold.h`.
+
 ## Commands
 
 Every output goes to a **new** folder under `out/` (builders refuse an
@@ -105,25 +119,61 @@ MAIN and 7 AUDIO change).
 
 ### SMZ4 bank (machines + modules)
 
+The 1.42 port's POLY kernels must be generated in each checkout:
+
+```bash
+"$PY" tools/import_poly_kernels.py --stock "$SYNTAKT_STOCK"
+```
+
 FM TONE needs its Digitone parts first (once per checkout, or after a change
 to `mods/fm-tone-st/digitone.json`; [its README](../mods/fm-tone-st/README.md)):
 
 ```bash
 "$PY" mods/fm-tone-st/tools/import_digitone.py "$DIGITONE_OS"
+"$PY" mods/chorus-st/tools/import_digitone.py "$DIGITONE_OS"
 ```
+
+SY MnM (0.8.0 and later) needs its DigiPRO tables, from your Monomachine OS
+1.32B, once per checkout ([its README](../mods/digimono-st/dpro/README.md); the
+header is git-ignored, never committed):
+
+```bash
+"$PY" mods/digimono-st/dpro/import_tables.py "$MONOMACHINE_OS"
+```
+
+A bank holds at most 32 modules with core 2.6.1 (16 before, so COMP did not
+fit beside MD KIT, SY MnM and the normal list). Machines stay at 16. A core
+before 2.6.1 refuses a bank with more than 16 modules.
+
+Optional COMP (core 2.4+): import its private UI assets with
+`"$PY" mods/comp-st/tools/import_digitakt.py "$DIGITAKT_OS"` (original
+Digitakt OS 1.54), then append `--module mods/comp-st` immediately after
+Chorus in the bank command. See [COMP](../mods/comp-st/README.md).
+Core 2.7+: the kit bank goes after COMP (or after Chorus without COMP):
+`--module mods/kitload-st`. See [kitload-st](../mods/kitload-st/README.md).
 
 ```bash
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \
-    --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st --module mods/poly-st --module mods/system-info-smz-st --module mods/sample-manager-st \
-    --module mods/modulation-skip-st \
+    --module mods/playhead-st --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st --module mods/poly-st --module mods/system-info-smz-st --module mods/sample-manager-st \
+    --module mods/chorus-st \
+    --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
     --out out/core-st-X.Y.Z-name/synfact-machines.smz4
 ```
 
 - **Module order matters**: `lfo3-st` must come **before** `poly-st` (both
   use the core's native LFO operation; LFO3 is non-consuming and runs first).
-- Modulation skip ([mods/modulation-skip-st/README.md](../mods/modulation-skip-st/README.md))
-  goes in every bank, last; it is not a choice (`"always": true` in
-  `js/config/syntakt-normal.json`). The regressions run its host test; with
+  Core 2.9's builder inserts the internal `state-st` service once before
+  LFO3, ARP or Playhead. ARP and Playhead can each be built without LFO3.
+  Put `playhead-st` before the optional UI modules: its mode selector must
+  consume KEY/ENC before ARP or the recorder can edit a page behind the modal.
+- The three always-included modules go last, before nothing else, in this
+  order: `mix-fast-st`, `icache-lock-st`, then `modulation-skip-st`. None is a
+  choice (`"always": true` in `js/config/syntakt-normal.json`); they are MAIN
+  CPU optimizations ([mix-fast](../mods/mix-fast-st/README.md),
+  [I-cache lock](../mods/icache-lock-st/README.md)) in every bank, not offered
+  on the web. Modulation skip
+  ([mods/modulation-skip-st/README.md](../mods/modulation-skip-st/README.md))
+  stays last. The regressions run its host test; with
   a bank built without it as the reference, the full checks are:
   `"$PY" tests/test_st_modulation_skip.py --cc "$LLVM_MINGW_BIN/i686-w64-mingw32-clang.exe" --bank <bank> --reference
   <normal bank> --stock "$SYNTAKT_STOCK" --core <main.bin>` and, with the Unicorn
@@ -148,10 +198,44 @@ The folder must contain the SYX build, `lint.json` and `synfact-machines.smz4`.
 # add  --synfact "$SYNFACT_SRC"  when you have the Synfact source tree
 ```
 
+When comparing the complete Digi Mono 0.3 bank against 0.2, add
+`--digimono-ens-changed`. This requires the same machine/module lists and AUDIO
+object set: only Digi Mono's adapter and existing MONO2K DSP object may change.
+The original Digi Mono engine/sine, samplers and FM-TONE objects must match.
+
+For the 0.6.0 FM+ replacement, use `--digimono-fm-changed` instead. It permits
+the new FM+ object and changes to the adapter/MONO2K dispatch only, retaining
+the same machine/module lists and all other AUDIO object hashes.
+
+To compare a bank with SY MnM against a previous bank without it (for
+example main's normal bank), use `--digimono-added`: machine 71 is appended,
+`dm_destination_module` follows `fm_tone_module`, SY MnM's AUDIO objects are one
+new folder, and every other AUDIO object is identical.
+
+To compare a bank with SP WAVETBL (`mods/wavetable-st`, listed after the
+other machine folders; core 2.8) against a previous bank without it, use
+`--wavetable-added`: machine 72 is appended, no module changes, its AUDIO
+objects are one new folder, and every other AUDIO object is identical.
+Against a build before samplers 1.6.2, add `--sampler-audio-changed` too: its
+machines.h moves the samplers' playhead call, so their objects (`audio0-*`) may
+differ as well, and nothing else.
+
+For SY MnM 0.8.0's DigiPRO, use `--digimono-dpro-changed`: one new DigiPRO
+object (`audio2-5.o`), changes to the adapter and MONO2K dispatch only (`audio2-0.o`,
+`audio2-3.o`); FM+ and every other AUDIO object identical. The full LFO3/MSKIP
+emulation also needs `LIBUNICORN_PATH` (TESTS.md): with a generic Unicorn 2.1.4
+it faults at the native MAC instruction, whatever the bank.
+
 `--unicorn-python` runs the linked core's safe-boot record writes in Unicorn
 (`tests/test_st_safe_boot_emu.py`; see SETUP.md for Unicorn). Expected last line: `ALL PASS; 0 optional comparisons skipped; no device access`.
 A comparison that needs an input you did not give is printed as skipped; it is
 not a pass. `SYNFACT_SRC`, when you use it, is read only.
+
+For the Digi Mono 0.1.2 to 0.2.0 bank upgrade, add
+`--digimono-audio-changed`: the normal six-machine bank must keep its machine
+directory and modules, change only Digi Mono's adapter object, and add its
+MONO2K object. Every sampler, FM TONE and legacy Digi Mono engine/sine object
+must remain byte-identical. This does not permit any core AUDIO change.
 
 ### Generated LFO3 lock sources
 
@@ -173,7 +257,7 @@ user sends the SYX with FUNC+POWER and writes the bank with:
 ```
 
 Recovery after a bank that hangs at boot: FUNC+POWER with
-`out/core-st-0.12.9-recovery-no-bank/Syntakt_OS1.41_Elekloader_Core0.12.9_RECOVERY_NO_BANK.syx`
+`out/core-st-0.12.9-recovery-no-bank/Syntakt_OS1.42_Elekloader_Core0.12.9_RECOVERY_NO_BANK.syx`
 (a core that never loads `/mods`), write a good bank, then install the normal
 core SYX again.
 
@@ -346,9 +430,10 @@ modulation skip ([its README](../mods/chorus-st/README.md)):
 
 ```bash
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \
-    --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st --module mods/poly-st \
+    --module mods/playhead-st --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st --module mods/poly-st \
     --module mods/system-info-smz-st --module mods/sample-manager-st --module mods/chorus-st \
-    --module mods/modulation-skip-st --out out/core-st-X.Y.Z-name/synfact-machines.smz4
+    --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
+    --out out/core-st-X.Y.Z-name/synfact-machines.smz4
 ```
 
 The core's three mixer stubs against the stock instructions, and the chorus
@@ -363,7 +448,10 @@ against Synfact's V56 compiled from its pinned sources. V56 is a build in the
 
 Add `--reference <other bank>` when a change must not alter the chorus's
 sound (code moved, not arithmetic): its buses must equal that bank's bit for
-bit (test E). Both banks need their sibling `.work/main.elf`.
+bit (test E). Both banks need their sibling `.work/main.elf`. The chorus's
+cost per block (instructions and DDR lines, per event and scenario) against
+another bank, whose buses it must also equal:
+`"$PY" -B tools/bench_st_chorus.py --bank <bank> --reference <other bank>`.
 
 The chorus's controls on the delivered core image (labels, formats, values,
 codec, page 25, REVERB's pages, AMP's branch, the dials), same environment:

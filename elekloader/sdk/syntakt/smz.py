@@ -21,15 +21,34 @@ from ...devices.syntakt import DEVICE
 import hashlib
 
 ABI=0x454c0001
-CONTRACT=0x53594605  # exact resident core/SMZ contract, mods/core-st/smz.h
+CONTRACT=0x53594606  # OS 1.42 native addresses; mods/core-st/smz.h
 AUDIO=0x4204f750
-AUDIO_MAX=0x42100000-AUDIO
+AUDIO_MAX=0x400000   # core 2.2: 4 MiB, pages 4000..47ff
 MAIN_MAX=0x200000
 MAX_PARAMS=32
 STORED_PARAMS=28
 
 def align(n,a=16):return (n+a-1)&-a
 def be32(*words):return struct.pack('>'+str(len(words))+'I',*words)
+
+def service_modules(directories):
+    """Include internal bank services once, before their consumers."""
+    ordered=[];seen=set();visiting=set()
+    def add(directory):
+        folder=Path(directory).resolve()
+        if folder in visiting:raise ValueError('cyclic SMZ service dependency')
+        if folder in seen:return
+        visiting.add(folder)
+        manifest=json.loads((folder/'mod.json').read_text(encoding='utf-8-sig'))
+        for name in manifest.get('smz_module',{}).get('services',[]):
+            if not re.fullmatch(r'[a-z0-9][a-z0-9-]*',name):raise ValueError('invalid SMZ service name')
+            service=folder.parent/name
+            spec=json.loads((service/'mod.json').read_text(encoding='utf-8-sig'))
+            if spec.get('id')!=name or not spec.get('internal_service'):raise ValueError('not an internal SMZ service: '+name)
+            add(service)
+        visiting.remove(folder);seen.add(folder);ordered.append(folder)
+    for directory in directories:add(directory)
+    return ordered
 
 def source_inputs(src,folder,inputs,binary=False):
     """Pin transitive C/assembler includes, including private nested resources
@@ -45,7 +64,10 @@ def source_inputs(src,folder,inputs,binary=False):
             dependency=base/name
             if dependency.is_file():source_inputs(dependency,folder,inputs,binary=bool(match[3]));break
 
-MOD_INFO_ID,MOD_INFO_VERSION,MOD_INFO_MAX=24,16,16   # feature bit 3: the mods' versions (SMZ4.md)
+# Core 2.6.1: 16 machines (types 64..79 own the parameter IDs) and up to 32
+# modules; the mod-info directory has one record per mod folder (SMZ4.md).
+MAX_MACHINES,MAX_MODULES=16,32
+MOD_INFO_ID,MOD_INFO_VERSION,MOD_INFO_MAX=24,16,MAX_MACHINES+MAX_MODULES   # feature bit 3: the mods' versions
 
 def mod_info_directory(records):
     """-> the bank's mod-info directory: (id, version) per mod as 40-byte records, NUL-padded,
@@ -62,7 +84,8 @@ def mod_info_directory(records):
 def pack(image,relocations,descriptors,section,features=0,ui=0,modules=0,module_count=0,info=0):
     """The builder's inputs are generated from source, never a previous SMZ."""
     rels=sorted(relocations)
-    if (not descriptors and not module_count) or len(descriptors)>16:raise ValueError('bank needs machines or modules; maximum 16 machines')
+    if (not descriptors and not module_count) or len(descriptors)>MAX_MACHINES:raise ValueError('bank needs machines or modules; maximum %d machines'%MAX_MACHINES)
+    if module_count>MAX_MODULES:raise ValueError('maximum %d modules (core 2.6.1)'%MAX_MODULES)
     if len(rels)!=len(set(rels)) or any(a+4>b for a,b in zip(rels,rels[1:])):
         raise ValueError('overlapping relocations')
     if len(image)%4:raise ValueError('MAIN image must be longword aligned')
@@ -100,14 +123,14 @@ def build(directories,stock_path=None,output=None,module_directories=()):
     dev=DEVICE
     if stock_path:
         stock,dev,release=formats.load(stock_path)
-        if dev.key!='syntakt' or release.version!='1.41':raise ValueError('requires Syntakt OS 1.41')
+        if dev.key!='syntakt' or release.version!='1.42':raise ValueError('requires Syntakt OS 1.42')
     prefix=os.environ.get('ELEKLOADER_CROSS',dev.toolchain['prefix'])
     descriptors=[];uis=[];modules=[];main_objs=[];audio_objs=[];audio_exports=[];types=set();features=0;inputs={};audits={};mod_records=[]
     api_header=Path(sdk.INCLUDE)/'syntakt/machines.h'
     inputs[str(api_header)]=hashlib.sha256(api_header.read_bytes()).hexdigest()
     modules_header=Path(sdk.INCLUDE)/'syntakt/modules.h'
     inputs[str(modules_header)]=hashlib.sha256(modules_header.read_bytes()).hexdigest()
-    folders=[(d,False) for d in directories]+[(d,True) for d in module_directories]
+    folders=[(d,False) for d in directories]+[(d,True) for d in service_modules(module_directories)]
     for k,(directory,is_module) in enumerate(folders):
         folder=Path(directory).resolve()
         manifest=json.loads((folder/'mod.json').read_text(encoding='utf-8-sig'))
@@ -115,8 +138,8 @@ def build(directories,stock_path=None,output=None,module_directories=()):
         # Machine source compilation needs the target profile, not an OS image.
         if any(manifest.get(f) for f in ('sites','subscribe','contribute','collections','fixed','storage','machines','dsp','weak')):
             raise ValueError('SMZ banks accept machine sources only, without resident hooks/resources')
-        if manifest.get('device')!='syntakt' or str(manifest.get('os'))!='1.41':
-            raise ValueError('machine sources must target Syntakt OS 1.41')
+        if manifest.get('device')!='syntakt' or str(manifest.get('os'))!='1.42':
+            raise ValueError('machine sources must target Syntakt OS 1.42')
         config=manifest['smz_module'] if is_module else manifest['smz'];audio=config.get('audio',{})
         requested=config.get('features',[])
         if any(f not in ('sample-pool-v1','machine-ui-v1') for f in requested):raise ValueError('unknown SMZ feature')
@@ -125,7 +148,8 @@ def build(directories,stock_path=None,output=None,module_directories=()):
         if is_module:modules.append(config['descriptor']);features|=4;entries=[]
         else:
             entries=config.get('machines') or [dict(descriptor=config['descriptor'],update=audio['update'],render=audio['render'])]
-            modules.extend(config.get('modules',[]))
+            # a module several machines share (st_subtype_module) is listed once
+            modules.extend(m for m in config.get('modules',[]) if m not in modules)
             if config.get('modules'):features|=4
         descriptors.extend(m['descriptor'] for m in entries)
         uis.extend(m.get('ui') for m in entries)
@@ -150,7 +174,8 @@ def build(directories,stock_path=None,output=None,module_directories=()):
                     audits[str(obj)+':'+sec.name]=audit(sec.data)
             (main_objs if side=='main' else audio_objs).append(str(obj))
     n=len(descriptors)
-    if not 0<=n<=16 or len(modules)>16 or (not n and not modules):raise ValueError('provide machines or modules, up to 16 of each')
+    if not 0<=n<=MAX_MACHINES or len(modules)>MAX_MODULES or (not n and not modules):
+        raise ValueError('provide machines or modules: up to %d machines and %d modules'%(MAX_MACHINES,MAX_MODULES))
     if bool(features&2)!=(bool(uis) and all(uis)) or (any(uis) and not all(uis)):
         raise ValueError('machine-ui-v1 requires a UI descriptor for every machine')
     module_at=(40+(32 if features&2 else 0))*n

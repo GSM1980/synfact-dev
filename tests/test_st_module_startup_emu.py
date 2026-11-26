@@ -35,7 +35,8 @@ class Startup(Core):
         start=report['link']['boot'][0]
         self.u.mem_write(start,bytes(len(raw)-(start-BASE)))
         self.u.ctl_remove_cache(start,start+len(raw)-(start-BASE))
-        self.event_count=17 if 'core:core_main_out' in self.sym else 16 if 'core:core_usb_main' in self.sym else 15
+        self.event_count=(18 if 'core:core_reload_menu' in self.sym else
+                          16 if 'core:core_fx_cv' in self.sym else 15)
         self.original=[self.event_list(i) for i in range(self.event_count)]
         self.expected=[list(x) for x in self.original]
         self.modules=[];self.count=0
@@ -62,7 +63,7 @@ class Startup(Core):
                 self.modules.append((label,init,subscriptions))
                 if init!=0xffffffff:self.init_entries[init]=label
             self.count=len(self.modules)
-            if mode=='reject':self.fail_name=next(n for n,_,_ in self.modules if n not in ('LFO3','MODULATION SKIP'))
+            if mode=='reject':self.fail_name=next(n for n,_,_ in self.modules if n not in ('STATE','LFO3','MODULATION SKIP'))
         self.fail_alloc=mode=='no_memory'
 
     def c_string(self,at):
@@ -117,8 +118,8 @@ class Startup(Core):
             assert self.word(self.sym['core:core_module_count'])==self.count
             assert self.word(self.sym['core:core_module_subscriptions'])==sum(len(x) for _,_,x in self.modules)
             if mode!='empty':
-                ordinary=[n for n,init,_ in self.modules if init!=0xffffffff and n not in ('LFO3','MODULATION SKIP')]
-                patchers=[n for n,init,_ in self.modules if init!=0xffffffff and n in ('LFO3','MODULATION SKIP')]
+                ordinary=[n for n,init,_ in self.modules if init!=0xffffffff and n not in ('STATE','LFO3','MODULATION SKIP')]
+                patchers=[n for n,init,_ in self.modules if init!=0xffffffff and n in ('STATE','LFO3','MODULATION SKIP')]
                 assert self.initialized==ordinary+patchers
                 for i in range(self.event_count):
                     ptr=self.word(self.sym['core:events']+8*i)

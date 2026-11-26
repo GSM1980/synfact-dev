@@ -1,6 +1,11 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | Internal routing uses existing flag bytes, bits 0..6 = subscriber indices.
-| Bit 7 means legacy full-list traversal (also the pre-init fail-open state).
+| Core 2.6.1 (modules.c): a negative byte (0x80) is the full-list traversal
+| (also the pre-init fail-open state). A positive byte only says someone is
+| interested: the dispatcher takes the subscribers from the operation's word in
+| core_native_routes, one bit per list entry up to 32, which sits 88 bytes
+| before the bytes. This encoder still shares bit 7 past the seventh entry;
+| modules.c then rewrites such bytes from the words.
 | TYPE track bytes 18/19 keep their original layout and semantics.
 | Entirely resident: never put application-time functions in .boot.
 .section .run,"ax"
@@ -28,13 +33,12 @@ native_route_callback:
  moveq #-1,%d2
  moveq #0,%d1
  lea core_native_masks,%a4
- moveq #3,%d7
 native_route_lookup:
  cmp.l (%a4),%d0
  beq.s native_route_found
  lea 12(%a4),%a4
- subq.l #1,%d7
- bpl.s native_route_lookup
+ cmpa.l #core_native_masks_end,%a4
+ bcs.s native_route_lookup
  bra.s native_route_type
 native_route_found:
  move.l 4(%a4),%d2
@@ -134,7 +138,9 @@ core_event_native:
  beq.s native_dispatch_open
  cmpi.l #19,%d2
  beq.s native_dispatch_open
- move.l %d0,%d2
+ | Core 2.6.1: the subscribers from the word (core_native_routes, 88 bytes
+ | before the bytes), the same one instruction as the byte copy it replaces.
+ move.l -88(%a0,%d2.l*4),%d2
  bra.s native_dispatch_loop
 native_dispatch_open:
  move.l (%a2)+,%d0
