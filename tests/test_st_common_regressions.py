@@ -156,6 +156,10 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
     cases['safe-storage']=['tests/test_core_st_safe_storage.c','mods/core-st/storage.c']
     cases['smz-boot']=['tests/test_core_st_smz.c','mods/core-st/smz.c']
     cases['trial-boot']=['tests/test_core_st_trial_boot.c','mods/core-st/smz.c','mods/core-st/storage.c']
+    # Factory erase (core 2.10.0): /mod-status words 27/28 and the /mods-stage request,
+    # through the production route, completion and storage; also the /mods route test.
+    cases['factory-erase']=['tests/test_core_st_factory_erase.c','mods/core-st/storage.c','mods/core-st/factory-erase.c']
+    cases['mods-route']=['tests/test_core_st_files.c','mods/core-st/storage.c','mods/core-st/factory-erase.c']
     cases['trig-pages']=['tests/test_st_trig_pages.c']
     has_recorder='recorder_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']
     if 'poly_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:cases['poly']=['tests/test_st_poly.c']

@@ -35,6 +35,9 @@ never authorize formatting. A single valid copy is enough to mount; conflicting
 valid copies with the same sequence, or CRC-valid inconsistent extents, are errors.
 Boot continues normally if storage initialization fails; `core_hzfs_status`
 reports the result to other mods. It does not show a new boot dialog.
+Core 2.10.0's factory erase blanks both entire catalogue windows on request,
+leaving exactly the state a later core initializes as an empty library
+([STORAGE.md](STORAGE.md), "Factory erase").
 
 ## Stock sample protection
 

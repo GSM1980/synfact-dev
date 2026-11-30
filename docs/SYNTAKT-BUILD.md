@@ -67,8 +67,9 @@ rest of the file (the second option keeps GCC from turning loops into `memset`
 and `memcpy` calls, which the freestanding core does not have).
 
 - Files: `sample-pool.c`, `hzfs.c`, `files.c`, `smz.c`, `storage.c`,
-  `machine-boot.c`, `high-storage.c`, `boot-preimages.c`, `preferences.c`.
-  The latter is a storage transaction; its public encoder/task entry
+  `machine-boot.c`, `high-storage.c`, `boot-preimages.c`, `preferences.c`,
+  `factory-erase.c` (2.10: the factory erase, a storage transaction).
+  `preferences.c` is a storage transaction; its public encoder/task entry
   `core_preferences` is `CORE_HOT`, its bounded sector/CRC helpers are cold.
 - A function of those files that a tick, a draw, a key, an encoder or a native
   path calls is marked `CORE_HOT` (`__attribute__((optimize("O3")))`) and keeps

@@ -3,6 +3,7 @@
 
 python -m elekloader.sdk.syntakt.mods put out/samplers.smz4 --yes-write-device
 python -m elekloader.sdk.syntakt.mods get --out out/readback.smz4
+python -m elekloader.sdk.syntakt.mods erase --yes-erase-device   # before the official OS
 """
 import argparse
 from pathlib import Path
@@ -11,6 +12,26 @@ import struct
 from .data_rpc import DataClient, MidiTransport
 from .smz import CONTRACT
 SLOT_CAP=8*1024*1024-1024
+# Factory erase (core 2.10.0, mods/core-st/factory-erase.h): /mod-status word 27
+# bit 0 says the core accepts it, word 28 says what is stored (bit 31: read failed).
+ERASE_MAGIC=b'SYNFACT-ERASE-01'
+ERASE_BANKS,ERASE_SAMPLES,ERASE_IO=1,2,0x80000000
+ERASE_PARTS={ERASE_BANKS:'mods banks and their settings',ERASE_SAMPLES:'sample library (samples, wavetables, folders)'}
+
+
+def erase_request(parts):
+    """The 20-byte /mods-stage object that asks the core to blank `parts`."""
+    if not parts or parts&~(ERASE_BANKS|ERASE_SAMPLES):raise ValueError('erase parts must be 1..3')
+    return ERASE_MAGIC+struct.pack('>I',parts)
+
+
+def erase_state(status):
+    """(supported, stored parts) from a /mod-status body."""
+    if len(status)!=128 or struct.unpack_from('>I',status)[0]!=0x454c5331:
+        raise RuntimeError('the installed core does not report safe mods status')
+    features,stored=struct.unpack_from('>2I',status,108)
+    if stored&ERASE_IO:raise RuntimeError('the unit could not read its storage; nothing was erased')
+    return bool(features&1),stored
 
 
 def main(argv=None):
@@ -22,6 +43,10 @@ def main(argv=None):
     put.add_argument('--yes-write-device',action='store_true')
     get=sub.add_parser('get');get.add_argument('--out',required=True)
     sub.add_parser('status')
+    erase=sub.add_parser('erase',help='blank the banks and/or the sample library before installing the official OS')
+    erase.add_argument('--banks',action='store_true',help='only the mods banks and their settings')
+    erase.add_argument('--samples',action='store_true',help='only the sample library')
+    erase.add_argument('--yes-erase-device',action='store_true')
     a=p.parse_args(argv)
     if not 64<=a.block<=8192:p.error('block must be 64..8192 bytes')
     if a.cmd=='put':
@@ -33,6 +58,8 @@ def main(argv=None):
     elif a.cmd=='get':
         destination=Path(a.out)
         if destination.exists():p.error('output already exists')
+    elif a.cmd=='erase' and not a.yes_erase_device:
+        p.error('this erases the stored banks and sample library; pass --yes-erase-device')
     transport=MidiTransport(a.port)
     try:
         client=DataClient(transport,block=a.block)
@@ -45,6 +72,19 @@ def main(argv=None):
             client.write('/mods-stage',body)
             if client.read('/mods-stage')!=body:raise RuntimeError('/mods-stage readback differs')
             print(f'/mods-stage: {len(body)} bytes uploaded and readback verified. Restart to activate; a healthy startup keeps the bank automatically.')
+        elif a.cmd=='erase':
+            supported,stored=erase_state(client.read('/mod-status'))
+            if not supported:raise RuntimeError('the installed core cannot erase; install core 2.10.0 or later first')
+            wanted=(ERASE_BANKS if a.banks else 0)|(ERASE_SAMPLES if a.samples else 0) or ERASE_BANKS|ERASE_SAMPLES
+            parts=wanted&stored
+            if not parts:
+                print('Nothing to erase: no banks, settings or sample library are stored.');return 0
+            client.write('/mods-stage',erase_request(parts))
+            _,left=erase_state(client.read('/mod-status'))
+            if left&parts:raise RuntimeError('the unit still reports stored data after erasing')
+            for bit,label in ERASE_PARTS.items():
+                if parts&bit:print(f'Erased: {label}.')
+            print('Now install the official Elektron OS.')
         elif a.cmd=='get':
             body=client.read('/mods')
             with destination.open('xb') as f:f.write(body)
@@ -71,6 +111,10 @@ def main(argv=None):
                 if len(values)>22:print(f'Core contract: {values[22]:08X}')
                 if len(values)>25 and values[23]:print(f'Automatic startup check in progress: slot {values[24]}, generation {values[25]}')
                 if len(values)>26 and values[26]:print('Previous candidate was rolled back; the previous bank or stock machines are active.')
+                if len(values)>28 and values[27]&1:
+                    stored=values[28]
+                    print('Stored: '+('unreadable' if stored&ERASE_IO else
+                          ', '.join(label for bit,label in ERASE_PARTS.items() if stored&bit) or 'nothing'))
     finally:transport.close()
     return 0
 

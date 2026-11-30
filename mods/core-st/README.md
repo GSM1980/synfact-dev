@@ -1,4 +1,18 @@
-# Syntakt core 2.9.3
+# Syntakt core 2.10.0
+
+**Factory erase.** The official Elektron OS never reads the eMMC areas
+Synfact owns, so installing it leaves the banks, module settings and sample
+library in place for a later Synfact install to find. `/mod-status` now
+reports what is stored (word 28: bit 0 banks or their settings, bit 1 an
+HZFS library) and that the core accepts the erase (word 27, bit 0). A
+20-byte `/mods-stage` request blanks the requested parts and reads them back
+before its close succeeds: the slot metadata, preference sectors and legacy
+record, and both entire HZFS catalogue windows. Stock slots, projects and
+sounds are untouched. See [STORAGE.md](STORAGE.md), "Factory erase";
+`python -m elekloader.sdk.syntakt.mods erase --yes-erase-device` sends it.
+No firmware site, hook or saved format changes.
+
+## Core 2.9.3
 
 Host API 23 lets MSKIP offer its controller modulation cache to POLY. POLY
 publishes the shared slave mask when the pattern or group changes. The native

@@ -189,6 +189,13 @@ receiver. `tests/test_core_st_trial_boot.c` (the regressions' `trial-boot`)
 checks the loader's side: MAIN's part in a block of its own, the AUDIO section
 intact in the file until the release, and the whole file kept when that block
 cannot be allocated.
+Core 2.10.0: `tests/test_core_st_factory_erase.c` (the regressions'
+`factory-erase`) runs the `/mods` route, the stage completion and the slot
+storage on a sparse card: `/mod-status` words 27/28, malformed requests that
+erase nothing, banks only, samples only, both, a failed write or readback that
+fails the close, and a card without the HZFS windows. `mods-route` runs
+`tests/test_core_st_files.c`, the route and staging test, with them.
+`tests/test_st_mods_cli.py` covers the `erase` command.
 Core 2.2: `tests/test_st_pool_service.c` (the regressions' `pool-service`) maps the
 pool's new addresses and checks that the AUDIO companion installs the service at
 `4404ff50`, publishes its descriptors and writes the channel table into the ABI

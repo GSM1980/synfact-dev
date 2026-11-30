@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "2.9.3",
+  "version": "2.10.0",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -17,6 +17,7 @@
     "storage.c",
     "boot-preimages.c",
     "files.c",
+    "factory-erase.c",
     "smz.c",
     "machines.c",
     "machine-hooks.s",
