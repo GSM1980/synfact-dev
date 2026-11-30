@@ -632,7 +632,9 @@ OS 1.42 native Kit new/encode/decode are `400b3384`, `400a78f4`, `400a78a0`;
 native memcpy is `4011613c`. Core 2.4 owns their task-side notifications.
 The two FX VCA gains are D1/D3 at `400905b6`; native clamp/stores continue
 through `400905da`, writing hardware context +70/+72 (decimal). The fixed FX
-ADC pair is `80003c50/80003cd0`, 32 signed Q31 frames each. `ST_EV_FX_CV`
+ADC pair is `80003c50/80003cd0`, 32 signed Q31 frames each, between the IN
+pair (`80003b50/80003bd0`) and the digital tracks (`80003d50`); the Recorder's
+FX TRK source (1.4.3) records it. `ST_EV_FX_CV`
 modifies only the two gains. Native MOVCLR leaves ACC0/1 empty at this site;
 callbacks may use them and must preserve ACC2/3. This is not the MAIN mix.
 
@@ -670,6 +672,34 @@ callback, initializes MACSR A0h and ACC0..3, then enters that continuation.
 The cfbench test compares the codec frame against the complete original
 mixer and checks USB MAIN against an independent numeric oracle. These are
 controlled interpreter fixtures, not physical audio or DMA timing tests.
+
+### MAIN DDR: the native heap and the retired sample blob (OS 1.42)
+
+The native heap (`fw_malloc` `401036d0`, `fw_free` `401038d6`, the core's
+`host->storage->alloc`) is a binary buddy allocator. Its control block at
+`402d5324` holds {1, arena `444e48c0`, end-bit map, free-list heads
+`454e48c0`, 20, `100000h` units}: 16 MiB in 16-byte units, orders 0 to 20,
+one free list per order, an end bit per unit for `free`. A request is rounded up to the
+next power of two of units, with no header: `400000h` bytes take an order-18
+block, `400001h` an order-19 one (8 MiB). Free blocks hold {checksum, previous,
+next} and their size in units in their last word. This was measured by running
+the stock 1.42 `malloc`/`free` on a synthetic arena in Unicorn (with `FF1`
+emulated, which Unicorn lacks). There, one 64-byte block in each 8 MiB half
+leaves 16.00 MiB free with 4 MiB as the largest block, and a 5,760,000-byte
+request fails.
+
+Stock OS 1.42 built all 64 stock samples into one aggregate at `4584f2c5`
+(uncached `4d84f2c5`, getter `40082a48`, builder `40082334`, called only from
+`4008287a`) and sent it to AUDIO from `40082f90`, reading `4d84f2c1` and
+`4d84f2c5` (`40082fb6`, `40082fe0`). Core 2.0.1 replaces that call and those
+reads (`core_pool_blob`, `core_pool_count`, `core_pool_map`), so no stock MAIN
+code writes `4584f2c0..4784f2c0` any more. A 16-word ring at `4d84f280`
+(`40003c90`, index & 15) ends just below it. `tools/study_st_main_high_ram.py`
+checks these facts and lists every value in the area that the reached code
+names. All of them are explained (coefficients, ASCII, a float), with none
+left over. `<syntakt/high-ram.h>` gives the area's windows to their owners.
+The resident core keeps `46000000..46010000`. Not shown: that no computed
+address or DMA reaches the area. No probe has filled the whole area on the unit.
 
 ## 10. Not recorded in this repository
 

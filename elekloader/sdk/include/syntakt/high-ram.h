@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * MAIN DDR that the stock sample blob used to fill, and which module owns
+ * each window. Stock OS 1.42 built all 64 stock samples into one aggregate at
+ * 4584f2c5 (uncached alias 4d84f2c5) before sending it to AUDIO. Core 2.0.1
+ * streams those samples instead (docs/STOCK-SAMPLE-CORE-OVERLAP.md): it
+ * replaces the only call of the native builder (4008287a) and the sender's
+ * two blob reads (40082fb6, 40082fce), so no stock MAIN code writes
+ * [4584f2c0,4784f2c0) any more. The 64 KiB resident core sits inside it at
+ * 46000000 (devices/syntakt.py) and is not part of any window.
+ *
+ * Fixed windows, no allocator: a large buffer from the native heap needs a
+ * free, aligned power-of-two block (its buddy allocator rounds 5.76 MB up to
+ * 8 MiB, half of its 16 MiB), which a full bank leaves fragmented. Each
+ * window belongs to one module; a new owner takes unowned space and adds its
+ * window here. Use the cached addresses below, not the 4dxxxxxx alias.
+ * DDR is not cleared at boot: contents are undefined until the owner writes.
+ * Evidence: static (tools/study_st_main_high_ram.py, tests/test_units.py);
+ * the unit has not run a probe that fills the whole area.
+ */
+#ifndef ELEKLOADER_ST_HIGH_RAM_H
+#define ELEKLOADER_ST_HIGH_RAM_H
+#define ST_HIGH_RAM 0x4584f2c0u              /* the retired blob's first byte */
+#define ST_HIGH_RAM_RECORDER 0x45850000u     /* Recorder's take: 60 s mono or 30 s
+                                              * stereo PCM16, 5,760,000 bytes, up to ... */
+#define ST_HIGH_RAM_RECORDER_END 0x45dce400u /* ... here. Unowned up to ... */
+#define ST_HIGH_RAM_CORE 0x46000000u         /* ... the resident core (64 KiB), then */
+#define ST_HIGH_RAM_UPPER 0x46010000u        /* unowned (25.2 MB) up to ... */
+#define ST_HIGH_RAM_END 0x4784f2c0u          /* ... the retired blob's end */
+#endif

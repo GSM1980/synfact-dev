@@ -656,6 +656,18 @@ MAIN SRAM never misses in cache, which an audio-IRQ module pays for in DDR.
 kernel and bank, the chorus's state, per-block C code and kernels); each owner checks only its
 own window at init and falls back to DDR, so bank order does not matter.
 
+A large buffer does not come from the native heap. `host->storage->alloc` is
+the stock buddy allocator: 16 MiB, each request rounded up to an aligned power
+of two. A request over 4 MiB needs a whole free 8 MiB half, which a full bank
+leaves fragmented: the Recorder's 5.76 MB take failed with NO MEMORY until
+1.4.3. Keep heap requests to 1 MiB or less. For more,
+`<syntakt/high-ram.h>` lists fixed windows of MAIN DDR in the sample blob
+the core no longer builds (`4584f2c0..4784f2c0`, without the resident core),
+and their owners. Take unowned space, add your window to the header, and keep
+`tests/test_units.py` (`test_high_ram_windows_stay_in_the_retired_blob`)
+passing. The evidence is static (`tools/study_st_main_high_ram.py`); the DDR
+is not cleared at boot.
+
 Zeros in the stock image are not free memory by themselves: a table can end
 in zeros that the stock code reads. The AUDIO companion's window was the zero
 tail of the base-width filter's pole table, and BASE made artifacts until core

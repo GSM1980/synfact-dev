@@ -355,6 +355,7 @@ Each header says at its top what it is for.
 | `trig-pages.h` | pages a module adds to the native TRIG view |
 | `sound-meta.h` | Sound metadata and note acceptance (host API 10) |
 | `sram.h` | the MAIN SRAM windows that the stock boot leaves zero, and their owners |
+| `high-ram.h` | the MAIN DDR windows in the stock sample blob the core no longer builds, and their owners |
 
 ## 10. Checklist before a pull request
 

@@ -13,6 +13,16 @@ loading any other optional module. Invalid/absent preferences keep the
 existing defaults. An unsaved recording/trim buffer remains a working take;
 use SAVE to keep its audio file.
 
+Recorder **1.4.3**: FX TRK source, slower knobs (both below), and the take
+no longer comes from the native heap. Its
+5,760,000 bytes (60 s mono, 30 s stereo) live in a fixed window of MAIN DDR,
+`45850000..45dce400`, in the stock sample blob the core no longer builds
+(`<syntakt/high-ram.h>`). The heap's buddy allocator rounded the take up to
+a whole free 8 MiB half of its 16 MiB. With a full bank no half was free, so
+the recorder showed NO MEMORY and did not record, whatever the total free
+memory. It also returns those 8 MiB to the heap. Same controls, file format
+and core (2.9).
+
 Current desktop target: **Syntakt OS 1.42 / core 2.9**. Rebuild this mod in a
 new bank; older hardware measurements below refer to the previous OS. See
 [the port notes](../../docs/OS142-PORT.md).
@@ -68,9 +78,18 @@ the recorder opens on the second release, after the native release processing.
 | FUNC+NO before confirming trim | Discard take |
 | NO outside confirmed trim | Close; the take remains in RAM |
 
+Knobs (1.4.3) count encoder travel instead of moving a value per raw step:
+16 raw steps per choice for RLEN, SRC, MON, POST FX, STEREO and the trim
+zoom (B/D), as the SP machines' discrete controls; 4 per THR unit and per
+trim pixel (A/C). Turning back, turning another knob or pressing any key drops
+the partial travel. The raw delta has no acceleration: a fast turn moves at
+most eight values per event. The distances are a first choice to be checked
+on the instrument.
+
 Capture is PCM16 at 48 kHz: mono up to 60 seconds, or STEREO up to 30 seconds
 in the same buffer (interleaved L, R). Mono sources are IN L/R/L+R, MAIN
-L/R/L+R, and TRK 1..12. STEREO offers IN LR, MAIN LR and TRK 1..12 (the single
+L/R/L+R, TRK 1..12 and FX TRK. STEREO offers IN LR, MAIN LR, TRK 1..12 and
+FX TRK (the single
 sides are hidden; switching to STEREO turns a single side into its pair). A
 track in STEREO is recorded as heard: each side with the mixer's level x pan
 gains of every block (so an LFO on PAN is recorded), a stereo sampler track
@@ -80,7 +99,14 @@ returns. The threshold takes the louder side; normalization uses one gain for
 both sides; the editor, its loupe and the trimmed overview draw L above R;
 audition and the input monitor play each side on its own side. A stereo take
 is saved interleaved with the HZFS stereo flag (core 1.8), so the pool and the
-samplers play it in stereo. Monitor affects external inputs only. PLAY/STOP
+samplers play it in stereo. FX TRK (1.4.3, after TRK12) records the FX
+track's analog output as its ADC pair returns it to MAIN (`80003c50` L,
+`80003cd0` R; docs/MACHINE-REFERENCE.md): mono takes (L+R)/2, STEREO each side.
+It is what the FX block puts out: the tracks routed to it, through its analog
+DRIVE and filter (whether before or after its AMP VCA is not recorded; COMP's
+detector reads the same pair). POST FX
+adds the delay and reverb returns as for IN. Monitor affects external inputs
+only (never MAIN, TRK or FX TRK). PLAY/STOP
 continue through the native transport; a take that fills its set number of
 steps, or ending capture with YES, stops a playing sequencer (native STOP
 `4008c288`) before normalizing.

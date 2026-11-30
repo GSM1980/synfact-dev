@@ -230,3 +230,12 @@ The 2.0.1 package passes 92 common regression checks (only the optional
 historical FM comparison is skipped), 217 release preimages/protected-section
 checks and 13 storage tests. Resident use is **65116 / 65536 bytes**, with
 **420 bytes free**. Core and bank AUDIO remain byte-identical to the streamed prototype.
+
+## Reusing the retired blob
+
+With the builder's only call replaced, the blob's MAIN area
+(`4584f2c0..4784f2c0`, without the resident core at `46000000`) has no stock
+writer left. `<syntakt/high-ram.h>` gives it out in fixed windows. The
+Recorder's 5.76 MB take is the first (Recorder 1.4.3). The evidence and its
+limits are in [MACHINE-REFERENCE.md](MACHINE-REFERENCE.md), "MAIN DDR: the
+native heap and the retired sample blob".

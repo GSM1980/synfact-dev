@@ -26,6 +26,7 @@ static void seq_stop_mock(void);
 #define REC_NATIVE
 #define MALLOC alloc_mock
 #define FREE free_mock
+#define REC_PCM ((short *)ST_HIGH_RAM_RECORDER) /* mapped by main() */
 static int read_mock(T,T,void *),write_mock(T,T,const void *);static T sectors_mock(void);
 #define MMC_READ read_mock
 #define MMC_WRITE write_mock
@@ -81,7 +82,7 @@ static void top(B *view,B *opaque)
 {*(void **)(nodes[0]+8)=opaque;*(void **)(nodes[1]+8)=view;*(void **)(manager()+0x1c)=nodes[0];*(void **)(manager()+0x18)=nodes[1];}
 static void *alloc_mock(T n)
 {
-    T i;void *p;assert(!in_irq && !irq_depth && n && n<=0x800000u);
+    T i;void *p;assert(!in_irq && !irq_depth && n && n<=ST_HZ_WINDOW); /* the take is not heap */
     for(i=0;i<64 && allocs[i];i++){}assert(i<64);
     p=VirtualAlloc((void *)(0x47000000u+i*0x800000u),n,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
     assert(p);allocs[i]=p;alloc_calls++;return p;
@@ -174,25 +175,38 @@ static void gesture(void)
     assert(!key_event(5,1));top(browser,browser);assert(!key_event(5,16));
     sam_clock+=16000;assert(key_event(5,1) && !sam_view);assert(key_event(5,9) && !sam_view);
     assert(key_event(5,16) && sam_view && sam_foreground() && manager_keys==1 && sam_report[0]==1);
-    assert(!sam_sound_pending && !sam_sound_release && sam_pcm && !irq_depth);
+    assert(!sam_sound_pending && !sam_sound_release && sam_pcm==(short *)ST_HIGH_RAM_RECORDER && !irq_depth);
     assert(sam_iface_table[2+2]==native_table[2+2] && sam_iface_table[2+11]==native_table[2+11]);
     assert(sam_iface_table[2+4]==native_table[2+4]); /* shared complete-view DRAW */
     assert(key_event(5,1) && key_event(5,16));
     assert(!key_event(10,1)); /* PLAY retains native transport */
     sam_state=SAM_EMPTY;sam_source=5;sam_post=0;sam_mon=0;
-    assert(encoder_event(7,1) && sam_source==6);assert(encoder_event(7,-999) && !sam_source);
-    assert(encoder_event(5,-1) && sam_rlen==7);assert(encoder_event(5,99) && sam_rlen==8);
-    assert(encoder_event(8,1) && sam_mon==1);assert(encoder_event(2,1) && sam_post==1); /* B: POST FX */
-    top(base_view,sam_view);T old=sam_thr;assert(!encoder_event(6,1) && sam_thr==old);top(sam_view,sam_view);
-    sam_state=SAM_ARMED;old=sam_rlen;assert(encoder_event(5,-1) && sam_rlen==old);
-    assert(encoder_event(8,-1) && !sam_mon);sam_state=SAM_EMPTY;
+    /* 1.4.3: 16 raw steps per choice, 4 per THR unit; partial travel waits. */
+    assert(encoder_event(7,15) && sam_source==5);assert(encoder_event(7,1) && sam_source==6);
+    assert(encoder_event(7,-999) && !sam_source); /* a batch moves at most eight */
+    assert(encoder_event(7,8) && encoder_event(7,-8) && encoder_event(7,8) && !sam_source); /* reversal drops travel */
+    assert(!key_event(10,1) && encoder_event(7,8) && !key_event(10,1) && encoder_event(7,8) && !sam_source); /* so does a key */
+    assert(encoder_event(7,8) && sam_source==1 && encoder_event(7,-16) && !sam_source);
+    assert(encoder_event(5,8) && encoder_event(6,8) && encoder_event(5,8) && sam_rlen==8); /* and another knob */
+    T thr=sam_thr;assert(encoder_event(6,3) && sam_thr==thr);assert(encoder_event(6,1) && sam_thr==thr+1);
+    assert(encoder_event(6,-8) && sam_thr==thr-1);
+    assert(encoder_event(5,-16) && sam_rlen==7);assert(encoder_event(5,99) && sam_rlen==8);
+    assert(encoder_event(8,16) && sam_mon==1);assert(encoder_event(2,16) && sam_post==1); /* B: POST FX */
+    top(base_view,sam_view);T old=sam_thr;assert(!encoder_event(6,4) && sam_thr==old);top(sam_view,sam_view);
+    sam_state=SAM_ARMED;old=sam_rlen;assert(encoder_event(5,-16) && sam_rlen==old);
+    assert(encoder_event(8,-16) && !sam_mon);sam_state=SAM_EMPTY;
+    /* FX TRK follows TRK12 and is the last source. */
+    sam_source=17;assert(encoder_event(7,16) && sam_source==SAM_SOURCE_FX);
+    assert(encoder_event(7,16) && sam_source==SAM_SOURCE_FX && !strcmp(sam_source_name(sam_source,0),"FX TRK"));
 }
 static void buses(void)
 {
     int *in=(int *)0x80003b50u,*tracks=(int *)0x80003d50u,*analog=(int *)0x80003950u,*usb=(int *)0x80004760u;
+    int *fx=(int *)SAM_FX_ADC; /* FX TRK: the FX track's ADC pair, L then R */
     int *delay=(int *)0x8000dcd0u,*reverb=(int *)0x8000ddd0u;
     for(T i=0;i<32;i++){
         in[i]=(int)(i-16)*65536;in[32+i]=(31-(int)i)*65536;
+        fx[i]=(int)(3*i+1000)*65536;fx[32+i]=-(int)(5*i+2000)*65536;
         for(T t=0;t<8;t++)tracks[t*32+i]=(int)(t*123+i-400)*65536;
         for(T t=0;t<4;t++)analog[t*32+i]=(int)(t*173+i-300)*65536;
         usb[20*i]=(int)(i-20)*65536;usb[20*i+1]=(15-(int)i)*65536;
@@ -218,7 +232,7 @@ static void capture(void)
 {
     short expected[64];int mix[64];T frame,state,peak,clock,pcm_peak,reads=io_reads,writes=io_writes,alloc=alloc_calls;
     buses();
-    for(T source=0;source<18;source++)for(T post=0;post<2;post++)for(T mode=1;mode<=2;mode++){
+    for(T source=0;source<SAM_SOURCES;source++)for(T post=0;post<2;post++)for(T mode=1;mode<=2;mode++){
         prepare(source,post,mode,0,27,0x70000);in_irq=1;sampler_base_tick();in_irq=0;
         memcpy(expected,sam_pcm,sizeof(expected));memcpy(mix,MAIN_BUS,sizeof(mix));
         frame=sam_frames;state=sam_state;peak=sam_peak;clock=sam_clock;pcm_peak=sam_pcm_peak;
@@ -227,6 +241,10 @@ static void capture(void)
         assert(sam_frames==frame && sam_state==state && sam_peak==peak && sam_clock==clock && sam_pcm_peak==pcm_peak);
     }
     prepare(5,0,SAM_RECORDING,0,32,0);audio();assert(sam_frames==32 && sam_state==SAM_NORMALIZING);
+    /* FX TRK: mono is (L+R)/2 of the FX ADC pair; MON never plays it. */
+    prepare(SAM_SOURCE_FX,0,SAM_RECORDING,0,32,0);audio();assert(sam_frames==32 && sam_state==SAM_NORMALIZING);
+    for(T i=0;i<32;i++)assert(sam_pcm[i]==(short)((((int)(3*i+1000)*65536>>1)+(-(int)(5*i+2000)*65536>>1))>>16));
+    for(T i=0;i<64;i++)assert(!MAIN_BUS[i]);
     prepare(0,0,SAM_RECORDING,SAM_MAX_FRAMES-4,SAM_MAX_FRAMES,0);audio();assert(sam_frames==SAM_MAX_FRAMES && sam_state==SAM_NORMALIZING);
     prepare(0,0,SAM_EMPTY,0,32,0);sam_mon=0;headroom_meter_phase=23;T skip=headroom_ui_meter_skipped_blocks;
     audio();audio();assert(headroom_ui_meter_skipped_blocks==skip+1); /* prime, then sampled */
@@ -294,8 +312,9 @@ static void editor_save(void)
 {
     T n=1000;sam_frames=n;sam_state=SAM_READY;sam_wave_ready=1;sam_trim_valid=0;sam_trim_init();
     for(T i=0;i<n;i++)sam_pcm[i]=(short)((int)i*30-15000);
-    assert(encoder_event(1,5) && encoder_event(3,-5));assert(sam_trim_start>0 && sam_trim_end<n && sam_trim_start<sam_trim_end);
-    T first=sam_trim_start,last=sam_trim_end;assert(encoder_event(2,8) && encoder_event(2,8));assert(sam_zoom[0]==16);
+    assert(encoder_event(1,3) && !sam_trim_start && encoder_event(1,17)); /* 4 raw steps a pixel */
+    assert(encoder_event(3,-20));assert(sam_trim_start>0 && sam_trim_end<n && sam_trim_start<sam_trim_end);
+    T first=sam_trim_start,last=sam_trim_end;assert(encoder_event(2,128) && encoder_event(2,128));assert(sam_zoom[0]==16);
     sam_audition();assert(sam_play_pos==first && sam_play_length==last);
     sam_state=SAM_READY;sam_enabled=1;T p=sam_play_pos;audio();assert(sam_play_pos==p+32);
     memset(pixels,0,sizeof(pixels));recorder_draw(sam_view,pixels,0);assert(sam_report[2] && pixels[16*128]);
@@ -385,11 +404,13 @@ static void stereo(void)
     /* A toggles STEREO; the mono sides become their pair; SRC skips them. */
     top(base_view,base_view);sampler_open(manager());sam_state=SAM_EMPTY;sam_frames=0;
     sam_stereo=0;sam_post=0;sam_source=0;
-    assert(encoder_event(1,1) && sam_stereo==1 && sam_source==2 && !sam_post);
-    sam_source=2;assert(encoder_event(7,1) && sam_source==5);assert(encoder_event(7,1) && sam_source==6);
-    assert(encoder_event(7,-2) && sam_source==2);assert(encoder_event(7,-1) && sam_source==2);
-    sam_stereo=0;sam_source=4;assert(encoder_event(1,1) && sam_stereo && sam_source==5);
-    assert(encoder_event(1,-1) && !sam_stereo && sam_source==5);
+    assert(encoder_event(1,16) && sam_stereo==1 && sam_source==2 && !sam_post);
+    sam_source=2;assert(encoder_event(7,16) && sam_source==5);assert(encoder_event(7,16) && sam_source==6);
+    assert(encoder_event(7,-32) && sam_source==2);assert(encoder_event(7,-16) && sam_source==2);
+    sam_source=17;assert(encoder_event(7,16) && sam_source==SAM_SOURCE_FX && sam_source_ok(sam_source,1));
+    sam_source=2;
+    sam_stereo=0;sam_source=4;assert(encoder_event(1,16) && sam_stereo && sam_source==5);
+    assert(encoder_event(1,-16) && !sam_stereo && sam_source==5);
     /* A stereo take is limited to 30 s (the same buffer) and keeps its mode. */
     sam_stereo=1;sam_rlen=8;sam_start(0);assert(sam_take_stereo && sam_limit==SAM_STEREO_FRAMES);
     sam_stereo=0;assert(sam_take_stereo);sam_clear();sam_stereo=1;
@@ -400,6 +421,11 @@ static void stereo(void)
     /* MON plays each input on its own side of the preview bus. */
     prepare(2,0,SAM_EMPTY,0,1000,0);sam_take_stereo=1;sam_frames=0;
     in_irq=1;sampler_base_tick();in_irq=0;assert(MAIN_BUS[0]!=MAIN_BUS[1] || MAIN_BUS[2]!=MAIN_BUS[3]);
+    /* FX TRK, stereo: the FX ADC pair, each side its own; MON stays silent. */
+    prepare(SAM_SOURCE_FX,0,SAM_RECORDING,0,1000,0);sam_take_stereo=1;
+    in_irq=1;sampler_base_tick();in_irq=0;assert(sam_frames==32);
+    for(i=0;i<32;i++){assert(sam_pcm[2*i]==(short)(3*(int)i+1000) && sam_pcm[2*i+1]==(short)-(5*(int)i+2000));}
+    for(i=0;i<64;i++)assert(!MAIN_BUS[i]);
     /* MAIN LR, PRE: each USB main slot with its own correction. */
     prepare(5,0,SAM_RECORDING,0,1000,0);sam_take_stereo=1;
     in_irq=1;headroom_tick();in_irq=0;assert(sam_frames==32);
@@ -458,12 +484,14 @@ static void stereo(void)
 int main(void)
 {
     assert(VirtualAlloc((void *)0x80000000u,0x20000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    assert(VirtualAlloc((void *)ST_HIGH_RAM_RECORDER,ST_HIGH_RAM_RECORDER_END-ST_HIGH_RAM_RECORDER,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
     disk=calloc(1,disk_bytes);assert(disk);
     struct st_machine_ui_api ui={0};struct st_smz_api api={2,&ui};
     assert(initialize(&api));ui.version=5;ui.host=&services;assert(initialize(&api));ui.version=6;assert(!initialize(&api));
     assert(recorder_module.count==7 && core_hzfs_ensure(&storage)==1);
     gesture();capture();normalize();step_stop();editor_save();folder_save();storage_arbitration();stereo();assert(!irq_depth);
     for(T i=0;i<64;i++)if(allocs[i])free_mock(allocs[i]);free(disk);VirtualFree((void *)0x80000000u,0,MEM_RELEASE);
-    puts("PASS: SOUND double tap/native release; shared key/encoder/draw/tick/mix; 72 capture differentials; 56 normalization cases; trim/zoom; step-length sequencer STOP; preview bus level; naming/assignment; real HZFS save/CRC/verify/errors; slots 1-64 protected; no IRQ allocation/IO; STEREO controls/capture/normalize/audition/save");
+    VirtualFree((void *)ST_HIGH_RAM_RECORDER,0,MEM_RELEASE);
+    puts("PASS: SOUND double tap/native release; shared key/encoder/draw/tick/mix; knob travel (16 a choice, 4 a THR unit or trim pixel); 76 capture differentials incl. FX TRK; 56 normalization cases; trim/zoom; step-length sequencer STOP; preview bus level; naming/assignment; real HZFS save/CRC/verify/errors; slots 1-64 protected; take in its high-RAM window; no IRQ allocation/IO; STEREO controls/capture/normalize/audition/save");
     return 0;
 }

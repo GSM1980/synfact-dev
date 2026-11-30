@@ -130,8 +130,9 @@ static void manual_stop_limits(void)
 int main(void)
 {
     assert(VirtualAlloc((void *)0x80000000u,0x20000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    assert(VirtualAlloc((void *)ST_HIGH_RAM_RECORDER,ST_HIGH_RAM_RECORDER_END-ST_HIGH_RAM_RECORDER,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
     host=&services;gesture();T cases=0;
-    for(T channels=1;channels<=2;channels++)for(T source=0;source<18;source++) {
+    for(T channels=1;channels<=2;channels++)for(T source=0;source<SAM_SOURCES;source++) {
         if(!sam_source_ok(source,channels==2))continue;
         idle_take(source,channels,SAM_NORMALIZING,0);
         idle_take(source,channels,SAM_READY,0);

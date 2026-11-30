@@ -5,6 +5,7 @@
 #include <syntakt/modules.h>
 #include <syntakt/host.h>
 #include <syntakt/mix.h>
+#include <syntakt/high-ram.h>
 typedef st_u32 u32;typedef int s32;typedef unsigned short u16;typedef unsigned char u8;
 #define DATA
 static const struct st_machine_host_api *host;
@@ -36,6 +37,7 @@ extern u32 recorder_irq_lock(void);extern void recorder_irq_unlock(u32);
 #define WAVE_PIXEL ((void (*)(void *,s32,s32,u32))0x400f7304u)
 #define WAVE_TEXT ((void (*)(void *,void *,s32,s32,u32,const char *,...))0x400f8bd0u)
 #define MAIN_BUS ((s32 *)ST_PREVIEW_BUS)
+#define REC_PCM ((short *)ST_HIGH_RAM_RECORDER)
 #endif
 #include "native.h"
 #define WORKING_PROJECT ((u8 *)0x40653514u)
@@ -49,7 +51,7 @@ extern u32 recorder_irq_lock(void);extern void recorder_irq_unlock(u32);
 #define HZ_MAX_LEN ST_HZ_WINDOW
 #define HZ_DATA_FIRST ST_HZ_DATA
 #define SAMPLER_SOURCES {"IN L","IN R","IN L+R","MAIN L","MAIN R","MAIN L+R",\
-    "TRK1","TRK2","TRK3","TRK4","TRK5","TRK6","TRK7","TRK8","TRK9","TRK10","TRK11","TRK12"}
+    "TRK1","TRK2","TRK3","TRK4","TRK5","TRK6","TRK7","TRK8","TRK9","TRK10","TRK11","TRK12","FX TRK"}
 /* Short fixed captions observed by Synfact sampling_resources; no donor
  * firmware or resource extractor is needed by this module's normal build. */
 #define SAMPLER_LABELS {"RECORDER","Fn+YES: REC","YES: ARM","(E)RLEN","(F)THR","(G)SRC","(H)MON"}
@@ -109,12 +111,14 @@ static void recorder_prime(void)
     recorder_irq_unlock(sr);headroom_meter_phase=23;
 }
 static void recorder_resume(void)
-{recorder_prime();sam_peak=sam_peak_r=0;sam_last_source=18;}
+{recorder_prime();sam_peak=sam_peak_r=0;sam_last_source=SAM_SOURCE_NONE;}
 static void recorder_draw(void *view,void *bitmap,u32 unused)
 {(void)unused;if(view==sam_view && sam_view)sampler_draw(view,bitmap);}
 static int recorder_key(void *brain,void *event)
 {
-    int taken=sampler_pre_event(brain,event);
+    int taken;
+    if(sam_foreground())sam_knob_reset(); /* any key drops partial knob travel */
+    taken=sampler_pre_event(brain,event);
     if(taken || be32((u8 *)event+12)==11)return taken; /* native STOP, also while SAVING */
     return sam_foreground() && sam_tail_is_recorder()?sampler_key(sam_view,event):0;
 }

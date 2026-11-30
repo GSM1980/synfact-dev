@@ -1,5 +1,5 @@
 /* RAM recorder: 60 s mono or 30 s stereo PCM16 (interleaved L, R) in one
- * buffer, allocation only on the UI thread.
+ * fixed buffer (<syntakt/high-ram.h>); other allocation only on the UI thread.
  * Included after syn_wave.c; audition uses Sample Manager's mixer primitive.
  * MAIN fx3_mix is already called every 32 frames at 48 kHz. */
 static const char *sam_sources[]=SAMPLER_SOURCES;
@@ -8,7 +8,13 @@ static u8 *sam_view DATA=0,*sam_manager DATA=0;
 static u32 sam_iface_table[19] DATA={0};
 static volatile u32 sam_source DATA=5; /* MAIN L+R: PLAY gives an immediate test. */
 static volatile u32 sam_enabled DATA=0,sam_peak DATA=0,sam_clock DATA=0;
-static u32 sam_last_source DATA=18,sam_rlen DATA=8,sam_thr DATA=14;
+/* 1.4.3: FX TRK (18), the FX track's analog output as its ADC pair returns
+ * it to MAIN: L at SAM_FX_ADC, R 32 words later, like IN L/R at 80003b50. */
+#define SAM_SOURCE_FX 18u
+#define SAM_SOURCES 19u
+#define SAM_SOURCE_NONE 0xffu /* sam_last_source: no meter yet */
+#define SAM_FX_ADC 0x80003c50u
+static u32 sam_last_source DATA=SAM_SOURCE_NONE,sam_rlen DATA=8,sam_thr DATA=14;
 static volatile u32 sam_mon DATA=0;
 static volatile u32 sam_post DATA=0,sam_take_post DATA=0; /*  POST FX, encoder B */
 /* STEREO, encoder A. A take keeps the mode it was started in (sam_take_stereo):
@@ -31,7 +37,7 @@ void recorder_preferences(u32 write)
     u32 v[6]={sam_source,sam_rlen,sam_thr,sam_mon,sam_post,sam_stereo};
     if(!host || host->version<20 || !host->persistence)return;
     if(host->persistence->preferences(ST_PREF_RECORDER,v,6,write)!=1 || write)return;
-    if(v[0]>17 || v[1]>8 || v[2]>127 || v[3]>1 || v[4]>1 || v[5]>1 || !sam_source_ok(v[0],v[5]))return;
+    if(v[0]>=SAM_SOURCES || v[1]>8 || v[2]>127 || v[3]>1 || v[4]>1 || v[5]>1 || !sam_source_ok(v[0],v[5]))return;
     sam_source=v[0];sam_rlen=v[1];sam_thr=v[2];sam_mon=v[3];sam_post=v[4];sam_stereo=v[5];
 }
 #define SAM_NORM_PEAK 29204u /* nearest PCM16 magnitude to -1 dBFS */
@@ -87,11 +93,14 @@ void sampler_suspend(void)
         sam_state=sam_frames?SAM_NORMALIZING:SAM_EMPTY;
     else sam_state=state;
 }
+/* 1.4.3: the take has its own window of MAIN DDR (<syntakt/high-ram.h>).
+ * From the native heap, 5,760,000 bytes need a free, aligned 8 MiB buddy
+ * block, half the heap, which a full bank leaves fragmented (NO MEMORY). */
+_Static_assert(ST_HIGH_RAM_RECORDER_END-ST_HIGH_RAM_RECORDER>=2u*SAM_MAX_FRAMES,
+               "the Recorder's window holds 60 s mono / 30 s stereo");
 static u32 sam_prepare(void)
 {
-    if(sam_pcm)return 1;
-    sam_pcm=MALLOC(2u*SAM_MAX_FRAMES);
-    if(!heap_ok(sam_pcm)){sam_pcm=0;sam_hint=1;return 0;}
+    if(!sam_pcm)sam_pcm=REC_PCM;
     sam_hint=0;return 1;
 }
 static void sam_clear(void)
@@ -156,7 +165,7 @@ void sampler_playback_mix(void)
 /* SRC as shown: in STEREO the pairs read IN LR and MAIN LR. */
 static const char *sam_source_name(u32 source,u32 stereo)
 {
-    if(source>=18)source=0;
+    if(source>=SAM_SOURCES)source=0;
     if(stereo && source==2)return "IN LR";
     if(stereo && source==5)return "MAIN LR";
     return sam_sources[source];
@@ -273,14 +282,14 @@ static s32 sam_clip(s32 x){return x>32767?32767:x< -32768?-32768:x;}
 static void sampler_stereo_tick(u32 source,u32 post,u32 state)
 {
     const volatile s32 *del=(const volatile s32 *)0x8000dcd0u,*rev=(const volatile s32 *)0x8000ddd0u;
-    const volatile s32 *in=(const volatile s32 *)0x80003b50u,*track=0;
+    const volatile s32 *in=(const volatile s32 *)(source==SAM_SOURCE_FX?SAM_FX_ADC:0x80003b50u),*track=0;
     s32 out[2][32],d[32],g[2]={0,0},gd[2]={0,0},gr[2]={0,0},x,acc;u32 i,b,direct,fx,has_d=0;
     __asm__("" : "+r"(del),"+r"(rev),"+r"(in)); /* see sam_returns */
     if(source>=6 && source<14) {
         track=(const volatile s32 *)(0x80003d50u+(source-6)*128u);
         for(b=0;b<2;b++)g[b]=sam_gain(b?0x8000e160u:0x8000e188u,b?0x8000e110u:0x8000e138u,source-6);
         has_d=st_stereo_track_d && st_stereo_track_d(source-6,d);
-    } else if(source>=14) {
+    } else if(source>=14 && source<SAM_SOURCE_FX) {
         track=(const volatile s32 *)(0x80003950u+(source-14)*128u);
         for(b=0;b<2;b++)g[b]=((const volatile s32 *)(b?0x8000e0d0u:0x8000e0f0u))[source-14]>>16;
     }
@@ -295,8 +304,8 @@ static void sampler_stereo_tick(u32 source,u32 post,u32 state)
             acc+=(g[b]*x)>>3;x=-(acc>>12);
         } else x=(in[i+32*b]>>16)-(acc>>12);
         out[b][i]=(s32)((u32)sam_clip(x)<<16);
-        /* MON: external inputs only, each on its own side. */
-        if(b==1 && sam_mon && !track && ((state==SAM_EMPTY && !sam_frames) || state==SAM_ARMED || state==SAM_RECORDING)) {
+        /* MON: external inputs only, each on its own side (not FX TRK). */
+        if(b==1 && sam_mon && source<3 && ((state==SAM_EMPTY && !sam_frames) || state==SAM_ARMED || state==SAM_RECORDING)) {
             preview_mix_side(2*i,out[0][i]>>5);preview_mix_side(2*i+1,out[1][i]>>5);
         }
     }
@@ -313,7 +322,7 @@ static void sampler_base_tick(void)
     s32 value,pcm_value,acc,gt[2],gd[2],gr[2];
     __asm__("" : "+r"(del),"+r"(rev)); /* see sam_returns */
     sam_clock+=32;
-    if(!sam_enabled || source>=18) return;
+    if(!sam_enabled || source>=SAM_SOURCES) return;
     if(state==SAM_ARMED || state==SAM_RECORDING){source=sam_take_source;post=sam_take_post;}
     if((state==SAM_ARMED || state==SAM_RECORDING)?sam_take_stereo:sam_stereo) {
         if(source<3 || source>=6)sampler_stereo_tick(source,post,state);
@@ -334,6 +343,9 @@ static void sampler_base_tick(void)
         i=source;
         if(i==1) left+=32;
         else if(i==2) right=left+32;
+    } else if(source==SAM_SOURCE_FX) {
+        /* Mono FX TRK is (L+R)/2, as IN L+R. POST adds the returns as for IN. */
+        left=(const volatile s32 *)SAM_FX_ADC;right=left+32;
     } else if(source<6) {
         /* Native USB main pair, completed by 4008fb88/4008fb92 in the
          * previous block. ADC decoding only replaces slots 10..15/18..19,
@@ -459,8 +471,8 @@ static void sam_adjust(u32 field,s32 delta)
         value=(s32)sam_source;step=delta>0?1:-1;
         for(;delta;delta-=step) {
             s32 next=value+step;
-            while(next>=0 && next<=17 && !sam_source_ok((u32)next,sam_stereo))next+=step;
-            if(next<0 || next>17)break;
+            while(next>=0 && next<(s32)SAM_SOURCES && !sam_source_ok((u32)next,sam_stereo))next+=step;
+            if(next<0 || next>=(s32)SAM_SOURCES)break;
             value=next;
         }
         sam_source=(u32)value;sam_peak=sam_peak_r=0;sam_hint=0;
@@ -481,16 +493,40 @@ static void sam_adjust(u32 field,s32 delta)
     if(field<4)sam_focus=field; /* STEREO (A) and POST FX (B) are not arrow-key fields */
     recorder_preferences(1);sam_report[4]++;sam_redraw();
 }
+/* 1.4.3: the delta at +16 is raw encoder travel, without acceleration (the
+ * SP machines' SP_INPUT_DELTA(event,1,1) reads the same word). One value per
+ * raw step was too sensitive. Count travel instead: SAM_STEPS_LIST raw steps
+ * per choice (RLEN, SRC, MON, POST FX, STEREO, trim zoom), as the SP
+ * machines' discrete controls (samplers 0.10), and SAM_STEPS_FINE per THR
+ * unit or trim pixel. Reversing, another knob or any key drops the partial
+ * travel; a batch counts its whole distance, at most eight values. */
+#define SAM_STEPS_LIST 16
+#define SAM_STEPS_FINE 4
+static u32 sam_knob DATA=0;
+static s32 sam_knob_travel DATA=0;
+static void sam_knob_reset(void){sam_knob=0;sam_knob_travel=0;}
+static s32 sam_knob_steps(u32 knob,s32 delta,s32 per)
+{
+    s32 total;
+    if(knob!=sam_knob || (delta<0 && sam_knob_travel>0) || (delta>0 && sam_knob_travel<0))sam_knob_travel=0;
+    sam_knob=knob;
+    if(delta>8*per)delta=8*per;else if(delta< -8*per)delta= -8*per;
+    total=sam_knob_travel+delta;sam_knob_travel=total%per;
+    return total/per;
+}
 u32 sampler_encoder(u8 *iface,const u8 *ev)
 {
-    u32 encoder=be32(ev+12);
+    u32 encoder=be32(ev+12);s32 delta=(s32)be32(ev+16);
     if(!sam_foreground() || iface!=sam_view+4) return 0;
     /* Native EncoderEvent: ids 1..8 = A..H, signed delta at +16. */
     if(sam_state==SAM_READY && sam_wave_ready) {
-        if(!sam_trimmed && !sam_save_phase && encoder>=1 && encoder<=4)sam_trim_adjust(encoder-1,(s32)be32(ev+16));
-    } else if(encoder>=5 && encoder<=8) sam_adjust(encoder-5,(s32)be32(ev+16));
-    else if(encoder==1) sam_adjust(5,(s32)be32(ev+16));   /* A: STEREO */
-    else if(encoder==2) sam_adjust(4,(s32)be32(ev+16));   /* B: POST FX */
+        /* A/C move a trim point (fine), B/D zoom (a list). */
+        if(!sam_trimmed && !sam_save_phase && encoder>=1 && encoder<=4)
+            sam_trim_adjust(encoder-1,sam_knob_steps(16+encoder,delta,encoder&1?SAM_STEPS_FINE:SAM_STEPS_LIST));
+    } else if(encoder>=5 && encoder<=8)
+        sam_adjust(encoder-5,sam_knob_steps(encoder,delta,encoder==6?SAM_STEPS_FINE:SAM_STEPS_LIST));
+    else if(encoder==1) sam_adjust(5,sam_knob_steps(encoder,delta,SAM_STEPS_LIST));   /* A: STEREO */
+    else if(encoder==2) sam_adjust(4,sam_knob_steps(encoder,delta,SAM_STEPS_LIST));   /* B: POST FX */
     return encoder>=1 && encoder<=9;
 }
 static u32 sampler_key_base(u8 *iface,const u8 *ev)
@@ -656,7 +692,7 @@ void sampler_open(u8 *manager)
     sam_iface_table[2]=(u32)sampler_dispose;
     /* Complete-view ev_draw paints this view; keep its stock draw method. */
     *(u32 **)view=sam_iface_table+2;
-    sam_view=view;sam_manager=manager;sam_peak=sam_peak_r=0;sam_hint=0;sam_last_source=18;
+    sam_view=view;sam_manager=manager;sam_peak=sam_peak_r=0;sam_hint=0;sam_last_source=SAM_SOURCE_NONE;sam_knob_reset();
     sampler_suspend();sam_keys_down=0;sam_no_clear=0;sam_prepare();
     pair[0]=view;pair[1]=root;
     UI_PUSH(manager,pair,0);UI_DROP(pair+1);

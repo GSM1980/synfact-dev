@@ -221,6 +221,17 @@ The native receiver writes each MAIN page at `4004f750 + index * 2048` with a
 the unit, and how deep the AUDIO stack goes, is checked by
 `tools/probes/high-memory-probe-st`.
 
+MAIN has free DDR of its own: the stock sample blob that core 2.0.1 stopped
+building (`4584f2c0..4784f2c0`, around the resident core at `46000000`). No
+stock MAIN code writes it while the core replaces the builder's call
+(`4008287a`) and the sender's blob reads (`40082fb6`, `40082fce`): keep those
+three sites. `<syntakt/high-ram.h>` gives the area out in fixed windows, one
+owner each, with no allocator and no core code. The Recorder's take (1.4.3)
+is the first. The native heap cannot serve such buffers: it is a 16 MiB buddy
+allocator, and anything over 4 MiB needs a whole free 8 MiB half.
+Evidence and limits: [MACHINE-REFERENCE.md](../../docs/MACHINE-REFERENCE.md),
+"MAIN DDR: the native heap and the retired sample blob".
+
 Core **2.1.2** initializes the shared parameter registry for banks containing
 only modules, with zero machines. LFO3 alone or with ARP receives its labels,
 ranges and editor metadata. The empty registry includes valid directory/lane

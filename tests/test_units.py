@@ -1262,6 +1262,29 @@ def test_internal_smz_services_are_explicit_acyclic_and_included_once():
         else:raise AssertionError('accepted an escaping service path')
 
 
+def test_high_ram_windows_stay_in_the_retired_blob():
+    """<syntakt/high-ram.h>: windows inside the blob the core streams, clear
+    of the resident core, and the core still replaces every stock blob path."""
+    import re
+    root = os.path.dirname(HERE)
+    text = open(os.path.join(root, 'elekloader/sdk/include/syntakt/high-ram.h'), encoding='utf-8').read()
+    v = {k: int(n, 16) for k, n in re.findall(r'#define ST_HIGH_RAM(\w*) (0x[0-9a-f]+)u', text)}
+    from elekloader.devices.syntakt import DEVICE
+    core = DEVICE.ddr
+    assert (v[''], v['_END']) == (0x4584f2c0, 0x4784f2c0)
+    assert (v['_CORE'], v['_UPPER']) == core
+    assert v[''] <= v['_RECORDER'] < v['_RECORDER_END'] <= v['_CORE'] and not v['_RECORDER'] & 0xffff
+    assert v['_RECORDER_END'] - v['_RECORDER'] == 2 * 60 * 48000
+    sites = {int(s['addr'], 16): s.get('target') for s in
+             json.load(open(os.path.join(root, 'mods/core-st/mod.json')))['sites'] if 'addr' in s}
+    assert sites.get(0x4008287a) == 'core_pool_blob'      # the builder's only call
+    assert sites.get(0x40082fb6) == 'core_pool_count'     # the sender's blob reads
+    assert sites.get(0x40082fce) == 'core_pool_map'
+    rec = os.path.join(root, 'mods/recorder-st')
+    assert '#define REC_PCM ((short *)ST_HIGH_RAM_RECORDER)' in open(os.path.join(rec, 'main.c')).read()
+    assert 'MALLOC(2u*SAM_MAX_FRAMES)' not in open(os.path.join(rec, 'recorder.c')).read()
+
+
 if __name__ == '__main__':
     import traceback
     ok = failed = 0

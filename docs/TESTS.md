@@ -198,6 +198,15 @@ Samplers 1.6.2: `tests/test_st_cursor_publish.c` (the regressions'
 record through that directory at both service places (`4404ff50`, and
 `42100750` before core 2.2), ignores a record left at the old fixed address,
 and publishes nothing without the directory, the record or a matching table.
+High RAM (Recorder 1.4.3): `tests/test_units.py`
+(`test_high_ram_windows_stay_in_the_retired_blob`, no firmware) checks that
+`<syntakt/high-ram.h>`'s windows stay in the retired blob and clear of the
+resident core. It also checks that the core still replaces the builder's call and the
+sender's blob reads, and that the Recorder takes its window rather than the heap.
+`tools/study_st_main_high_ram.py --stock "$SYNTAKT_STOCK"` walks the stock
+MAIN code and fails on any value in the area it cannot explain (static only).
+The recorder host tests (`recorder`, `recorder-post-take`) map that window at
+its own address.
 MD KIT 0.3 / SY MnM 0.8.2: `tests/test_st_kit_sound.c` (the regressions'
 `kit-sound`) maps the playing-Kit pointer and the 128 live Kits and checks
 `<syntakt/kit.h>`: a track's machine at `+a2` and values at `+14 + 2 * slot`,
@@ -408,6 +417,10 @@ Recorder 1.4 adds 108 early manual STOP cases across all nine lengths,
 mono/stereo, transport states and STOP/FUNC+STOP. They check reduced-mode
 eligibility before the next UI tick, unchanged PCM/length, one native STOP
 only, repeat/release handling and normalization/PLAY gating.
+Recorder 1.4.3's host test also checks FX TRK (mono (L+R)/2 and stereo L/R
+of the FX ADC pair, no monitor, after TRK12, in the capture differentials)
+and the knobs' travel: 16 raw steps per choice, 4 per THR unit or trim pixel,
+partial travel dropped on reversal, another knob or a key, batches capped.
 See [RECORDER-CAPTURE-CPU.md](RECORDER-CAPTURE-CPU.md).
 
 ## Digi Mono

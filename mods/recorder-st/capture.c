@@ -218,7 +218,7 @@ void headroom_tick(void)
         node=*(u8 **)(manager+0x1c);
         if(view[0x30] || !node || node==manager+0x14 || *(u8 **)(node+8)!=view)sam_enabled=0;
     }
-    if(!sam_enabled || source>=18) {sam_clock+=32;headroom_meter_phase=23;return;}
+    if(!sam_enabled || source>=SAM_SOURCES) {sam_clock+=32;headroom_meter_phase=23;return;}
     /* NORMALIZING and READY own a closed take. Audition mixes independently
      * in sampler_playback_mix; input meters/monitor/returns have no consumer.
      * Keep the clock for screen/play-cursor cadence, including wraparound. */
