@@ -1,8 +1,46 @@
 {
   "id": "core",
   "title": "core",
-  "latest": "2.8.0",
+  "latest": "2.9.3",
   "entries": [
+    {
+      "version": "2.9.3",
+      "date": "2026-11-28",
+      "commits": [
+        {
+          "sha": "f72a95c",
+          "date": "2026-11-30",
+          "subject": "Recorder 1.4.3: take in fixed high RAM, FX TRK source, slower knobs"
+        },
+        {
+          "sha": "68bac0d",
+          "date": "2026-11-28",
+          "subject": "Keep Modulation Skip active in POLY M.MOD"
+        }
+      ]
+    },
+    {
+      "version": "2.9.2",
+      "date": "2026-11-28",
+      "commits": [
+        {
+          "sha": "75d6b9f",
+          "date": "2026-11-28",
+          "subject": "Fix Syntakt POLY voice routing and add unison"
+        }
+      ]
+    },
+    {
+      "version": "2.9.0",
+      "date": "2026-11-25",
+      "commits": [
+        {
+          "sha": "9abee6e",
+          "date": "2026-11-25",
+          "subject": "Make Syntakt module settings persist independently"
+        }
+      ]
+    },
     {
       "version": "2.8.0",
       "date": "2026-11-25",
@@ -16,6 +54,11 @@
           "sha": "dda3415",
           "date": "2026-11-25",
           "subject": "SP WAVETBL: the machine's name and menu place"
+        },
+        {
+          "sha": "782b676",
+          "date": "2026-11-25",
+          "subject": "Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1"
         }
       ]
     },

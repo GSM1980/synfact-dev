@@ -1,9 +1,18 @@
 # Changelog: ARP experiment
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.10.8.
+Generated from git history by `tools/changelog.py`. Latest version: 1.11.1.
+
+## 1.11.1 (2026-11-28)
+
+- Fix Syntakt POLY voice routing and add unison (`75d6b9f`, 2026-11-28)
+
+## 1.11.0 (2026-11-25)
+
+- Make Syntakt module settings persist independently (`9abee6e`, 2026-11-25)
 
 ## 1.10.8 (2026-11-23)
 
+- Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1 (`782b676`, 2026-11-25)
 - Changelogs: SP 1.6.2, Playhead 1.3.0, MD KIT 0.3, SY MnM 0.8.2, COMP 1.1.0 (`debf769`, 2026-11-24)
 - Core 2.6.1: 32 modules; LFO3 provider, quick save, SP p-lock list, ARP fixes (`a7a19a5`, 2026-11-23)
 - Changelogs: core 2.6.1, ARP 1.10.8, LFO3 1.3.4, SP 1.6.1, MD KIT 0.2, SY MnM 0.8.1, System info 1.1.3 (`ebab6b4`, 2026-11-23)

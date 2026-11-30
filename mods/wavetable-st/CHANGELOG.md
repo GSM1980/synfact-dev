@@ -9,3 +9,4 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.1.0.
 - SP WAVETBL: the machine's name and menu place (`dda3415`, 2026-11-25)
 - SP WAVETBL: SLOT out of page randomize and reload (`fe7ebb9`, 2026-11-25)
 - SP WAVETBL: SYN+NO sets the page's defaults, SLOT kept (`dc51254`, 2026-11-25)
+- Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1 (`782b676`, 2026-11-25)

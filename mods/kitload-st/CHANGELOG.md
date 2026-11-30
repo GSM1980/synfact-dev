@@ -1,14 +1,28 @@
 # Changelog: Kit bank
 
-Generated from git history by `tools/changelog.py`. Latest version: 0.2.5.
+Generated from git history by `tools/changelog.py`. Latest version: 0.3.1.
+
+## 0.3.1 (2026-11-26)
+
+- kitload-st 0.3.1: version and README for the arrow fix Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01XXxBEEmGe97ZrHt79RzcVC (`eb2d6c8`, 2026-11-26)
+
+## 0.3.0 (2026-11-25)
+
+- KIT BANK: read the LEFT/RIGHT amount from the third argument (`a5aefb6`, 2026-11-26)
+- kitload-st 0.3.0: name the kit on SAVE; an icon for the KIT BANK row (`f253a91`, 2026-11-25)
+- kitload-st 0.3.0: LOAD at once, without a confirmation (`adf194a`, 2026-11-25)
+- kitload-st: README: KIT DATA restores the project's saved kit (`66ea6d4`, 2026-11-25)
+- kitload-st 0.3.0: tried on a unit (`54796e5`, 2026-11-25)
 
 ## 0.2.5 (2026-11-24)
 
 - docs(kitload): clarify bank activation and write confirmations (`bfb6ed7`, 2026-11-25)
+- Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1 (`782b676`, 2026-11-25)
 - kitload-st 0.2.5: create the bank with PROJECT's own copy/paste/rename (`65d58da`, 2026-11-24)
 
 ## 0.2.4 (2026-11-24)
 
+- Make Syntakt module settings persist independently (`9abee6e`, 2026-11-25)
 - kitload-st 0.2.4: confirm LOAD/SAVE in the OS's own confirmation box (`074d36b`, 2026-11-24)
 
 ## 0.2.3 (2026-11-24)

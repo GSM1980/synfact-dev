@@ -1,10 +1,15 @@
 # Changelog: Sample Manager
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.1.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.2.
+
+## 1.3.2 (2026-11-25)
+
+- Sort Sample Manager folders and samples alphabetically (`b03ab1c`, 2026-11-25)
 
 ## 1.3.1 (2026-11-25)
 
 - SY WAVETABLE 0.1.0 and core 2.8.0: wavetables, tempo, displays (`9692d6f`, 2026-11-25)
+- Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1 (`782b676`, 2026-11-25)
 
 ## 1.3.0 (2026-11-19)
 

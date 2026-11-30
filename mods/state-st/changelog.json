@@ -1,0 +1,19 @@
+{
+  "id": "state-st",
+  "title": "Core parameter storage",
+  "latest": "1.0.0",
+  "entries": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-25",
+      "commits": [
+        {
+          "sha": "9abee6e",
+          "date": "2026-11-25",
+          "subject": "Make Syntakt module settings persist independently"
+        }
+      ]
+    }
+  ],
+  "slug": "state-st"
+}

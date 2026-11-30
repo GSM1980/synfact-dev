@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.1.1.
 ## 0.1.1 (2026-11-26)
 
 - ICACHE LOCK 0.1.1 avoids clicks during cache refill (`979006e`, 2026-11-26)
+- Update the ICACHE LOCK 0.1.1 changelog (`8b4c67c`, 2026-11-26)
 
 ## 0.1 (2026-11-19)
 

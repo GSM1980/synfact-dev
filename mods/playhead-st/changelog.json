@@ -1,12 +1,28 @@
 {
   "id": "playhead-st",
   "title": "Playhead: reverse, pendulum, random, walk, anchor, stutter, fold, walk+",
-  "latest": "1.3.0",
+  "latest": "1.3.1",
   "entries": [
+    {
+      "version": "1.3.1",
+      "date": "2026-11-25",
+      "commits": [
+        {
+          "sha": "9abee6e",
+          "date": "2026-11-25",
+          "subject": "Make Syntakt module settings persist independently"
+        }
+      ]
+    },
     {
       "version": "1.3.0",
       "date": "2026-11-24",
       "commits": [
+        {
+          "sha": "782b676",
+          "date": "2026-11-25",
+          "subject": "Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1"
+        },
         {
           "sha": "70f4868",
           "date": "2026-11-24",

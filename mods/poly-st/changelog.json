@@ -1,12 +1,39 @@
 {
   "id": "poly-st",
   "title": "POLY",
-  "latest": "1.7",
+  "latest": "1.10.2",
   "entries": [
+    {
+      "version": "1.10.2",
+      "date": "2026-11-28",
+      "commits": [
+        {
+          "sha": "68bac0d",
+          "date": "2026-11-28",
+          "subject": "Keep Modulation Skip active in POLY M.MOD"
+        }
+      ]
+    },
+    {
+      "version": "1.10.1",
+      "date": "2026-11-28",
+      "commits": [
+        {
+          "sha": "75d6b9f",
+          "date": "2026-11-28",
+          "subject": "Fix Syntakt POLY voice routing and add unison"
+        }
+      ]
+    },
     {
       "version": "1.7",
       "date": "2026-11-18",
       "commits": [
+        {
+          "sha": "782b676",
+          "date": "2026-11-25",
+          "subject": "Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1"
+        },
         {
           "sha": "debf769",
           "date": "2026-11-24",

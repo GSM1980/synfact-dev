@@ -1,11 +1,25 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.8.0.
+Generated from git history by `tools/changelog.py`. Latest version: 2.9.3.
+
+## 2.9.3 (2026-11-28)
+
+- Recorder 1.4.3: take in fixed high RAM, FX TRK source, slower knobs (`f72a95c`, 2026-11-30)
+- Keep Modulation Skip active in POLY M.MOD (`68bac0d`, 2026-11-28)
+
+## 2.9.2 (2026-11-28)
+
+- Fix Syntakt POLY voice routing and add unison (`75d6b9f`, 2026-11-28)
+
+## 2.9.0 (2026-11-25)
+
+- Make Syntakt module settings persist independently (`9abee6e`, 2026-11-25)
 
 ## 2.8.0 (2026-11-25)
 
 - SY WAVETABLE 0.1.0 and core 2.8.0: wavetables, tempo, displays (`9692d6f`, 2026-11-25)
 - SP WAVETBL: the machine's name and menu place (`dda3415`, 2026-11-25)
+- Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1 (`782b676`, 2026-11-25)
 
 ## 2.7.0 (2026-11-23)
 

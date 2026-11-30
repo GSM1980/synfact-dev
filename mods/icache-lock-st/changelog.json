@@ -11,6 +11,11 @@
           "sha": "979006e",
           "date": "2026-11-26",
           "subject": "ICACHE LOCK 0.1.1 avoids clicks during cache refill"
+        },
+        {
+          "sha": "8b4c67c",
+          "date": "2026-11-26",
+          "subject": "Update the ICACHE LOCK 0.1.1 changelog"
         }
       ]
     },

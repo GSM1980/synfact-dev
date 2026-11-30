@@ -5,7 +5,7 @@
       "slug": "arp-st",
       "id": "arp-st",
       "title": "ARP experiment",
-      "latest": "1.10.8",
+      "latest": "1.11.1",
       "path": "mods/arp-st"
     },
     {
@@ -19,14 +19,14 @@
       "slug": "comp-st",
       "id": "comp-st",
       "title": "Compressor",
-      "latest": "1.1.0",
+      "latest": "1.1.2",
       "path": "mods/comp-st"
     },
     {
       "slug": "core-st",
       "id": "core",
       "title": "core",
-      "latest": "2.8.0",
+      "latest": "2.9.3",
       "path": "mods/core-st"
     },
     {
@@ -54,14 +54,14 @@
       "slug": "kitload-st",
       "id": "kitload-st",
       "title": "Kit bank",
-      "latest": "0.2.5",
+      "latest": "0.3.1",
       "path": "mods/kitload-st"
     },
     {
       "slug": "lfo3-st",
       "id": "lfo3-st",
       "title": "Third LFO",
-      "latest": "1.3.4",
+      "latest": "2.0.0",
       "path": "mods/lfo3-st"
     },
     {
@@ -89,35 +89,35 @@
       "slug": "modulation-skip-st",
       "id": "modulation-skip-st",
       "title": "Skip unchanged modulation per track",
-      "latest": "1.2.5",
+      "latest": "1.2.6",
       "path": "mods/modulation-skip-st"
     },
     {
       "slug": "playhead-st",
       "id": "playhead-st",
       "title": "Playhead: reverse, pendulum, random, walk, anchor, stutter, fold, walk+",
-      "latest": "1.3.0",
+      "latest": "1.3.1",
       "path": "mods/playhead-st"
     },
     {
       "slug": "poly-st",
       "id": "poly-st",
       "title": "POLY",
-      "latest": "1.7",
+      "latest": "1.10.2",
       "path": "mods/poly-st"
     },
     {
       "slug": "recorder-st",
       "id": "recorder-st",
       "title": "Audio Recorder",
-      "latest": "1.4.1",
+      "latest": "1.4.3",
       "path": "mods/recorder-st"
     },
     {
       "slug": "sample-manager-st",
       "id": "sample-manager-st",
       "title": "Sample Manager",
-      "latest": "1.3.1",
+      "latest": "1.3.2",
       "path": "mods/sample-manager-st"
     },
     {
@@ -126,6 +126,13 @@
       "title": "SP sample machines",
       "latest": "1.6.2",
       "path": "mods/samplers-st"
+    },
+    {
+      "slug": "state-st",
+      "id": "state-st",
+      "title": "Core parameter storage",
+      "latest": "1.0.0",
+      "path": "mods/state-st"
     },
     {
       "slug": "system-info-smz-st",
