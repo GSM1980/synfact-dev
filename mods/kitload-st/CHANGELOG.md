@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.3.1.
 
 ## 0.3.1 (2026-11-26)
 
+- Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
 - kitload-st 0.3.1: version and README for the arrow fix Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01XXxBEEmGe97ZrHt79RzcVC (`eb2d6c8`, 2026-11-26)
 
 ## 0.3.0 (2026-11-25)

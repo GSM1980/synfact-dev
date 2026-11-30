@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.1.1.
 
 ## 0.1.1 (2026-11-26)
 
+- Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
 - ICACHE LOCK 0.1.1 avoids clicks during cache refill (`979006e`, 2026-11-26)
 - Update the ICACHE LOCK 0.1.1 changelog (`8b4c67c`, 2026-11-26)
 

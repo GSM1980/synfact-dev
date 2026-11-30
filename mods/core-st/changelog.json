@@ -1,8 +1,19 @@
 {
   "id": "core",
   "title": "core",
-  "latest": "2.9.3",
+  "latest": "2.10.0",
   "entries": [
+    {
+      "version": "2.10.0",
+      "date": "2026-11-30",
+      "commits": [
+        {
+          "sha": "ffaa122",
+          "date": "2026-11-30",
+          "subject": "Core 2.10.0: factory erase of the banks and the sample library"
+        }
+      ]
+    },
     {
       "version": "2.9.3",
       "date": "2026-11-28",
@@ -11,6 +22,11 @@
           "sha": "f72a95c",
           "date": "2026-11-30",
           "subject": "Recorder 1.4.3: take in fixed high RAM, FX TRK source, slower knobs"
+        },
+        {
+          "sha": "0ff0c6e",
+          "date": "2026-11-30",
+          "subject": "Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st"
         },
         {
           "sha": "68bac0d",

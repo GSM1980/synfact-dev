@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.3.1.
 
 ## 1.3.1 (2026-11-25)
 
+- Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
 - Make Syntakt module settings persist independently (`9abee6e`, 2026-11-25)
 
 ## 1.3.0 (2026-11-24)

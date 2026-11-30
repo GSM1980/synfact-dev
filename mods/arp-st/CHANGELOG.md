@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.11.1.
 
 ## 1.11.1 (2026-11-28)
 
+- Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
 - Fix Syntakt POLY voice routing and add unison (`75d6b9f`, 2026-11-28)
 
 ## 1.11.0 (2026-11-25)
