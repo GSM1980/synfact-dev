@@ -1,0 +1,450 @@
+--- a/elekloader/devices/syntakt.py
++++ b/elekloader/devices/syntakt.py
+@@ -49,6 +49,7 @@
+                     (0x40000ac6, 0x40000acc),
+                     (0x40000b04, 0x40000b0a),
+                     (0x40001016, 0x40001020),
++                    (0x4000106a, 0x40001070),  # isolated I-cache A/B idle trampoline
+                     # base-width filter: the two low-pass pole lookups
+                     (0x40002364, 0x4000236c), (0x400023e8, 0x400023f0),
+                     (0x400043b2, 0x400043b6),
+--- a/elekloader/sdk/syntakt/audio.py
++++ b/elekloader/sdk/syntakt/audio.py
+@@ -57,7 +57,7 @@
+         result[symbol.name]={'bytes':symbol.size,'instructions':audit(section.data[at:end],symbol.value)}
+     return result
+ 
+-def build(stock,dev,out,meter=False):
++def build(stock,dev,out,meter=False,cache_foreground=None):
+     out=Path(out);out.mkdir(parents=True,exist_ok=True)
+     prefix=os.environ.get('ELEKLOADER_CROSS',dev.toolchain['prefix'])
+     objects=[];audits={}
+@@ -79,12 +79,13 @@
+     script=out/'audio.ld'
+     script.write_text('SECTIONS { .text 0x40040860 : { *(.text) *(.rodata*) *(.data*) '
+         'BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) } '
+-        '.upper 0x%x : { *(.text.upper) } '
++        ' .upper 0x%x : { *(.text.upper) *(.cache.upper.data) } '
+         '/DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n'%UPPER[0])
+     exe=out/'audio.elf';raw=out/'audio-code.bin';raw_upper=out/'audio-upper.bin'
+     sdk.run([prefix+'ld','-T',str(script),'-e','audio_machine_boot',
+         '--defsym=audio_machine_types=0x40040e00','--defsym=audio_machine_updates=0x40040e50',
+-        '--defsym=audio_machine_renders=0x40040ec0','-o',str(exe),*objects])
++        '--defsym=audio_machine_renders=0x40040ec0',
++        '--defsym=audio_cache_foreground=%#x'%cache_foreground,'-o',str(exe),*objects])
+     e=elf.Elf.load(exe)
+     audits['linked_functions']=audit_functions(e,'.text',CAVE)
+     if e.section('.upper'):audits['linked_functions'].update(audit_functions(e,'.upper',UPPER[0]))
+@@ -123,6 +124,8 @@
+     for at,old,new in scheduler:patch(at,bytes.fromhex(old),new)
+     patch(0x40001016,bytes.fromhex('4ebafcee4eb940001860'),jsr('audio_machine_boot')+b'\x4e\x71'*2)
+     patch(0x40000b04,bytes.fromhex('4ab940040050'),jsr('audio_machine_exit'))
++    patch(0x4000106a,bytes.fromhex('2141018060fe'),
++          bytes.fromhex('4ef9')+struct.pack('>I',symbols['audio_cache_enter_idle']))
+     # Chain end (core 1.8): after AMP, before the track DMA (move.l 4004f6e0,d0).
+     patch(CHAIN_END,bytes.fromhex('20394004f6e0'),jsr('audio_chain_end'))
+     # Chain multimode (core 2.5): lea 400019d6,a4 -> movea.l (40040f3c).l,a4.
+--- a/elekloader/sdk/syntakt/build.py
++++ b/elekloader/sdk/syntakt/build.py
+@@ -81,7 +81,7 @@
+         if opcode&0xf1ff!=0x41f9 or target!=linked.map['ev_'+name]:
+             raise ValueError('SMZ event operand is not a core RAM absolute LEA')
+         event_operands[name]={'instruction':hex(address),'list':hex(target)}
+-    audio,ainfo=audio_build(stock,dev,out/'audio',a.system_info)
++    audio,ainfo=audio_build(stock,dev,out/'audio',a.system_info,pool_report['symbols']['audio_cache_idle'])
+     main_bin=out/'main.bin';audio_bin=out/'audio.bin'
+     main_bin.write_bytes(linked.image);audio_bin.write_bytes(audio)
+     output=out/('Syntakt_OS1.42_Elekloader_Core'+mods[0].version+('_SystemInfo' if a.system_info else '')+'_EXPERIMENTAL.syx')
+--- a/elekloader/sdk/syntakt/pool_audio.py
++++ b/elekloader/sdk/syntakt/pool_audio.py
+@@ -22,15 +22,20 @@
+     obj=out/'pool.o'
+     sdk.run([prefix+'gcc',*DEVICE.toolchain['cflags'],'-fno-jump-tables','-c',str(source),'-o',str(obj)])
+     e=elf.Elf.load(obj);audit(e.section('.text').data)
++    cache=obj.with_name('audio-cache-job.o')
++    sdk.run([prefix+'as',*DEVICE.toolchain['asflags'],'-o',str(cache),str(source.with_name('audio-cache-job.s'))])
++    audit(elf.Elf.load(cache).section('.text').data)
+     script=out/'pool.ld'
+     script.write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) '
+         'BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) . = ALIGN(4); } '
+         '/DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n'%(BASE+64))
+     exe=out/'pool.elf';binary=out/'pool.bin'
+-    sdk.run([prefix+'ld','-T',str(script),'-e','audio_pool_receive','-o',str(exe),str(obj)])
++    sdk.run([prefix+'ld','-T',str(script),'-e','audio_pool_receive','-o',str(exe),str(obj),str(cache)])
+     sdk.run([prefix+'objcopy','-O','binary','-j','.image',str(exe),str(binary)])
+     e=elf.Elf.load(exe);symbols={s.name:s.value for s in e.symbols if s.name}
+     linked_audits=audit_functions(e,'.image',BASE+64)
++    if not BASE+64 <= symbols['audio_cache_idle'] < CHANNELS:
++        raise ValueError('AUDIO cache worker is outside the validated pool service')
+     code=binary.read_bytes()
+     if len(code)>CHANNELS-BASE-64:raise ValueError('generic AUDIO pool core exceeds its owned code page')
+     image=bytearray(4096)
+--- a/mods/core-st/audio-machines.c
++++ b/mods/core-st/audio-machines.c
+@@ -18,7 +18,8 @@
+  * machine only after one was accepted for the type now on that track: an
+  * unreceived row is no default (FM ratio offsets 0 silence the carrier). */
+ static u32 *extended;
+-static u32 pool_ready,accepted;
++u32 pool_ready;
++static u32 accepted __attribute__((section(".cache.upper.data")))=0;
+ /* Core 2.2: the pool service at sample store page 8001, past AUDIO's own page
+  * 8000 (docs/AUDIO-MEMORY-MAP.md); its tables as sdk/syntakt/pool_audio.py builds it. */
+ #define POOL_BASE 0x4404ff50u
+@@ -62,7 +63,7 @@
+ {
+     u32 tag=FRAME_TAG,t,j,type,sum,words[12],n,mask;
+     const volatile u32 *bank,*r;
+-    if(pool_ready && *(const volatile u32 *)0x800u==0x45505331u)
++    if(pool_ready)
+         ((void (*)(void))pool_ready)();
+     if(!extended || !tag || tag==accepted)return;
+     bank=PARAM_BANK(tag);
+--- a/mods/core-st/audio-machines.s
++++ b/mods/core-st/audio-machines.s
+@@ -29,11 +29,21 @@
+         jsr (%a0)
+         move.l 0x4004f6e0,%d0
+         rts
++        .globl audio_cache_enter_idle,audio_cache_no_pool
++audio_cache_enter_idle:
++        move.l %d1,384(%a0)            | displaced native vector publication
++        tst.l pool_ready               | only enter the validated pool page
++        beq.s audio_cache_no_pool
++        jmp audio_cache_foreground
++audio_cache_no_pool:
++        bra.s audio_cache_no_pool
++        .text
+ audio_machine_flush:
+         movea.l 4(%sp),%a0
+         move.l 8(%sp),%d0
++        moveq #16,%d1
+ 1:      cpushl %dc,(%a0)
+-        lea 16(%a0),%a0
+-        subi.l #16,%d0
++        adda.l %d1,%a0
++        sub.l %d1,%d0
+         bgt.s 1b
+         rts
+--- a/mods/core-st/audio-pool.c
++++ b/mods/core-st/audio-pool.c
+@@ -29,6 +29,7 @@
+ #define STOCK_TABLE ((const u32 *)0x4404f754u)
+ #endif
+ #define MAGIC 0x45505331u
++#include "audio-cache-ab.c"
+ static u32 last,answer,start,extent,received;
+ /* Core 2.8: 16 records; record 8 + t is track t's second (a second
+  * oscillator's position, SP WAVETBL). Query 6 answers all 64 words. */
+@@ -61,6 +62,7 @@
+ void audio_pool_receive(void)
+ {
+     u32 seq,cmd,dst,len,sum,i,p,frames,n,ch,k;
++    if(WIN[0]==0x48543133u){audio_cache_receive();return;}
+     if(WIN[0]!=MAGIC)return;
+     seq=WIN[1]>>16;cmd=WIN[1]&65535u;if(!seq)return;
+     if(seq==last){ack(seq,answer);return;}
+--- /dev/null
++++ b/mods/core-st/audio-cache-ab.c
+@@ -0,0 +1,45 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* Experimental System Info command 7. Run the cache change in AUDIO idle. */
++#include "audio-cache-tags.h"
++#define CACHE_MAGIC 0x48543133u
++#define CACHE_COMMAND 7u
++#define CACHE_BANK ((const volatile u32 *)0x4204f750u)
++volatile u32 cache_seq;
++static volatile u32 cache_target,cache_epoch;
++static u32 cache_enabled;
++extern void audio_cache_prefill(void),audio_cache_unlock(void);
++
++static __attribute__((noinline)) int cache_request_matches(u32 seq,u32 target)
++{
++    u32 command=(seq<<16)|CACHE_COMMAND;
++    return seq && target<=1u && WIN[0]==CACHE_MAGIC && WIN[1]==command &&
++           WIN[2]==target && WIN[3]==0 && WIN[4]==CACHE_MAGIC+command+target;
++}
++static void audio_cache_receive(void)
++{
++    u32 command=WIN[1],seq=command>>16,target=WIN[2];
++    if((command&65535u)!=CACHE_COMMAND || !cache_request_matches(seq,target))return;
++    if(WIN[6]>>16==seq)return;
++    cache_epoch++;
++    cache_target=target;
++    cache_seq=seq;
++}
++void audio_cache_work(void)
++{
++    u32 seq=cache_seq,target=cache_target,epoch=cache_epoch,status=1;
++    if(!seq || !cache_request_matches(seq,target) || WIN[6]>>16==seq){cache_seq=0;return;}
++    if(target && (CACHE_BANK[0]!=0x534d4133u ||
++       CACHE_BANK[2]!=CACHE_BANK_SIZE || CACHE_BANK[3]!=CACHE_BANK_CHECKSUM))status=2;
++    else if(!target && cache_enabled){audio_cache_unlock();cache_enabled=0;}
++    else if(target && !cache_enabled){
++        audio_cache_prefill();
++        if(epoch!=cache_epoch || !cache_request_matches(seq,target)){
++            audio_cache_unlock();status=3;
++        }else cache_enabled=1;
++    }
++    cache_seq=0;
++    if(cache_request_matches(seq,target)){
++        WIN[7]=cache_enabled;
++        WIN[6]=(seq<<16)|status;
++    }
++}
+--- /dev/null
++++ b/mods/core-st/audio-cache-job.s
+@@ -0,0 +1,74 @@
++| SPDX-License-Identifier: GPL-2.0-or-later
++| ColdFire MCF5441x RM 6.4.5. The foreground loop leaves AUDIO interrupts enabled.
++        .text
++        .globl audio_cache_idle,audio_cache_idle_spin,audio_cache_prefill,audio_cache_unlock
++        .type audio_cache_idle,@function
++audio_cache_idle:
++        tst.l cache_seq
++        beq.s audio_cache_idle_spin
++        jsr audio_cache_work
++audio_cache_idle_spin:
++        bra.s audio_cache_idle
++        .size audio_cache_idle,.-audio_cache_idle
++        .type audio_cache_unlock,@function
++audio_cache_unlock:
++        move.l #0xa408e000,%d0
++        movec %d0,%cacr
++        nop
++        rts
++        .size audio_cache_unlock,.-audio_cache_unlock
++        .p2alignw 4,0x4e71
++        .type audio_cache_prefill,@function
++audio_cache_prefill:
++        lea -24(%sp),%sp
++        movem.l %d2-%d6/%a2,(%sp)
++        lea audio_cache_indices,%a1
++        lea audio_cache_tags,%a2
++        move.l #0x40000000,%d2
++        moveq #11,%d3
++        lea warm,%a0
++        move.l %a0,%d4
++        andi.l #0x7f0,%d4
++        lea warm_end-1,%a0
++        move.l %a0,%d5
++        sub.l %d4,%d5
++        andi.l #0x7f0,%d5
++        nop
++        move.l #0xa40ce100,%d0         | invalidate I and branch, leave D intact
++        movec %d0,%cacr
++warm:   moveq #0,%d1
++2:      move.l %d1,%d6                | reserve the sets used by this loader
++        sub.l %d4,%d6
++        andi.l #0x7f0,%d6
++        cmp.l %d5,%d6
++        bls.s 3f
++        moveq #0,%d0
++        move.b (%a1)+,%d0
++        move.w (%a2,%d0.l*2),%d0
++        lsl.l %d3,%d0
++        add.l %d2,%d0
++        add.l %d1,%d0
++        movea.l %d0,%a0
++        .word 0xf428                  | INTOUCH (%a0)
++        moveq #0,%d0
++        move.b (%a1)+,%d0
++        move.w (%a2,%d0.l*2),%d0
++        lsl.l %d3,%d0
++        add.l %d2,%d0
++        add.l %d1,%d0
++        movea.l %d0,%a0
++        .word 0xf428
++        bra.s 4f
++3:      addq.l #2,%a1
++4:      moveq #16,%d0
++        add.l %d0,%d1
++        cmpi.l #0x800,%d1
++        bne.s 2b
++        move.l #0xa408e800,%d0
++        movec %d0,%cacr
++        nop
++warm_end:
++        movem.l (%sp),%d2-%d6/%a2
++        lea 24(%sp),%sp
++        rts
++        .size audio_cache_prefill,.-audio_cache_prefill
+--- /dev/null
++++ b/mods/core-st/audio-cache-tags.h
+@@ -0,0 +1,27 @@
++/* Fixed for the measured bank; never enable this table on a different AUDIO image. */
++#define CACHE_BANK_SIZE 0x0018e4c0u
++#define CACHE_BANK_CHECKSUM 0x300ce8c4u
++const u16 audio_cache_tags[]={
++    0x0001,0x0002,0x0003,0x0004,0x0006,0x0007,0x0008,0x0009,
++    0x000d,0x0013,0x0081,0x40aa,0x40ab,0x40ac,0x40ad,0x40ae,
++    0x40af,0x40b0,0x40b2,0x40b3,0x40b4,0x40c6,0x40c9,0x40d0,
++    0x40d2,0x4111,0x4112,
++};
++const unsigned char audio_cache_indices[256]={
++    20,14,20,14,14,20,14,16,14,20,20,14,20,9,14,16,
++    16,14,16,9,14,20,20,14,14,20,14,12,12,14,12,14,
++    14,12,14,9,1,14,14,19,12,14,14,12,8,9,12,14,
++    12,14,14,8,14,9,12,14,14,9,20,14,20,14,14,7,
++    7,12,7,20,12,20,20,12,20,12,12,20,13,20,20,13,
++    20,14,20,0,21,2,17,21,20,14,14,26,14,2,14,2,
++    14,26,14,26,14,19,19,3,19,3,19,3,19,3,19,1,
++    19,2,19,21,19,6,6,19,6,18,18,6,6,18,6,18,
++    18,19,18,19,1,18,18,1,6,8,6,18,6,8,6,8,
++    6,8,6,8,6,14,6,26,6,5,6,5,24,19,19,13,
++    13,5,19,10,19,13,19,13,5,13,3,13,3,13,5,13,
++    13,23,3,24,6,24,6,5,5,7,5,6,5,6,5,6,
++    6,7,7,13,19,13,19,13,19,3,19,3,3,4,3,4,
++    3,4,19,13,13,11,4,5,13,4,13,11,13,11,13,18,
++    13,19,13,19,13,19,13,15,13,15,13,18,13,15,22,15,
++    15,17,15,22,13,22,13,14,13,10,13,25,13,25,19,13,
++};
+--- a/mods/core-st/mod.json
++++ b/mods/core-st/mod.json
+@@ -1,6 +1,6 @@
+ {
+   "id": "core",
+-  "version": "2.9.3",
++  "version": "2.9.3-icab",
+   "license": "GPL-2.0-or-later",
+   "title": "core",
+   "category": "Framework",
+--- a/mods/system-info-smz-st/main.c
++++ b/mods/system-info-smz-st/main.c
+@@ -5,6 +5,7 @@
+ #include <syntakt/host.h>
+ static const struct st_machine_host_api *si_host;
+ #define ST_SYSTEM_INFO_MODULE 1
++#define ST_AUDIO_CACHE_AB 1
+ #define core_clock_snapshot si_host->clock_snapshot
+ #define core_additem si_host->additem
+ #define core_pool_busy si_host->pool_busy
+--- a/mods/system-info-smz-st/mod.json
++++ b/mods/system-info-smz-st/mod.json
+@@ -1,5 +1,5 @@
+ {
+-  "id": "system-info-smz-st", "version": "1.1.3", "title": "System info",
++  "id": "system-info-smz-st", "version": "1.1.3-icab", "title": "System info",
+   "device": "syntakt", "os": "1.42", "license": "GPL-2.0-or-later",
+   "sources": ["main.c", "menu.s"],
+   "smz_module": {"descriptor": "system_info_module"}
+--- a/mods/system-info-st/system_info.c
++++ b/mods/system-info-st/system_info.c
+@@ -42,6 +42,51 @@
+ static u32 values[4]={UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN};
+ static char line[25]="CPU M --% CPU A --%";
+ static u32 list_open,cursor,top,list_dirty,swallowed;
++#ifdef ST_AUDIO_CACHE_AB
++#define CACHE_COMMAND 7u
++#define CACHE_TRANSPORT (*(const volatile u32 *)0x43bd83bcu)
++#define CACHE_TRANSPORT_PENDING (*(const volatile u32 *)0x43bd8424u)
++static u32 cache_stopped(void)
++{
++    return (CACHE_TRANSPORT|CACHE_TRANSPORT_PENDING)==0;
++}
++static u32 cache_state,cache_goal,cache_wait,cache_seq,cache_timeout,cache_status;
++static void cache_switch(void)
++{
++    if(cache_seq || cache_wait)return;
++    if(!cache_stopped()){cache_status=4;list_dirty=1;return;}
++    cache_goal=!cache_state;cache_wait=1;cache_status=5;list_dirty=1;
++}
++static u32 cache_tick(void)
++{
++    if(cache_seq){
++        u32 ack=WIN[6];
++        if(core_pool_query_owner[0]!=2 || ++cache_timeout>=90){
++            cache_seq=0;cache_status=6;list_dirty=1;
++            if(core_pool_query_owner[0]==2){
++                if(WIN[0]==QUERY_MAGIC && (WIN[1]&65535u)==CACHE_COMMAND)WIN[0]=0;
++                core_pool_query_owner[0]=0;
++            }
++        }else if(WIN[0]==QUERY_MAGIC && WIN[1]==(cache_seq<<16|CACHE_COMMAND) &&
++                 ack>>16==cache_seq){
++            cache_state=WIN[7]!=0;cache_status=(ack&65535u)==1?0:ack&65535u;
++            WIN[0]=0;core_pool_query_owner[0]=0;cache_seq=0;list_dirty=1;
++        }
++        return 1;
++    }
++    if(!cache_wait)return 0;
++    if(!cache_stopped()){cache_wait=0;cache_status=4;list_dirty=1;return 0;}
++    if(core_pool_busy[0] || core_pool_query_owner[0])return 0;
++    core_pool_query_owner[0]=2;
++    seq=(seq+1u)&65535u;if(!seq)seq=1;
++    cache_seq=seq;cache_wait=0;cache_timeout=0;
++    WIN[0]=0;WIN[6]=0;WIN[1]=seq<<16|CACHE_COMMAND;
++    WIN[2]=cache_goal;WIN[3]=0;WIN[4]=QUERY_MAGIC+WIN[1]+cache_goal;
++    __asm__ volatile("":::"memory");
++    WIN[0]=QUERY_MAGIC;
++    return 1;
++}
++#endif
+ 
+ const char *si_label_text(void) {return enabled?"SYSTEM INFO: ON":"SYSTEM INFO: OFF";}
+ struct capture {void *data;u32 unused,manager,invoke;};
+@@ -169,7 +214,14 @@
+     if(p)for(;p[0] && n<48;p+=40)n++;
+     return n;
+ }
+-static u32 rows(void){return 1+list_count(SI_CORE_INFO)+list_count(SI_BANK_INFO);}
++static u32 rows(void)
++{
++#ifdef ST_AUDIO_CACHE_AB
++    return 2+list_count(SI_CORE_INFO)+list_count(SI_BANK_INFO);
++#else
++    return 1+list_count(SI_CORE_INFO)+list_count(SI_BANK_INFO);
++#endif
++}
+ static const u8 *list_entry(u32 index)
+ {
+     const u8 *core=SI_CORE_INFO,*bank=SI_BANK_INFO;u32 n=list_count(core);
+@@ -184,6 +236,21 @@
+ {
+     char *p=out;const u8 *e;u32 i;
+     if(!row){p=word(p,"METERS ");p=word(p,enabled?"ON":"OFF");*p=0;return;}
++#ifdef ST_AUDIO_CACHE_AB
++    if(row==1){
++        p=word(p,"I-CACHE ");
++        switch(cache_status){
++        case 2:p=word(p,"WRONG BANK");break;
++        case 3:p=word(p,"RETRY");break;
++        case 4:p=word(p,"STOP FIRST");break;
++        case 5:p=word(p,"WAIT");break;
++        case 6:p=word(p,"NO RESPONSE");break;
++        default:p=word(p,cache_state?"ON":"OFF");break;
++        }
++        *p=0;return;
++    }
++    --row;
++#endif
+     e=list_entry(row-1);
+     if(!e){*out=0;return;}
+     for(i=0;i<24 && e[i];i++)*p++=upper((char)e[i]);
+@@ -211,7 +278,16 @@
+         return list_open?1:0;
+     }
+     if(!list_open)return 0;
+-    if(key==KEY_YES){if(!cursor)set_enabled(!enabled);list_dirty=1;}
++    if(key==KEY_YES){
++#ifdef ST_AUDIO_CACHE_AB
++        if((flags&2u) || cursor==1){
++            if(!(flags&8u))cache_switch();
++            return 1;
++        }
++        if(cache_wait || cache_seq)return 1;
++#endif
++        if(!cursor)set_enabled(!enabled);list_dirty=1;
++    }
+     else if(key==KEY_NO){list_open=0;swallowed=KEY_NO;header_dirty=1;list_dirty=1;}
+     else if(key==KEY_UP)move(-1);
+     else if(key==KEY_DOWN)move(1);
+@@ -230,6 +306,9 @@
+ {
+     u32 force=header_dirty,refresh=force;
+     if(list_dirty){list_dirty=0;((u8 *)ctrl)[0x20]=1;}
++#ifdef ST_AUDIO_CACHE_AB
++    if(cache_tick())return;
++#endif
+     if(!enabled){
+         if(core_pool_query_owner[0]==2){core_pool_query_owner[0]=0;pending=0;}
+         if(force){header_dirty=0;((u8 *)ctrl)[0x20]=1;}
