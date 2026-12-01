@@ -423,11 +423,18 @@ class PolyEncoderMachine(ViewMachine):
             self.notified+=1;self.ret();return
         return super().code(u,pc,n,ctx)
 
-    def turn_unison(self,delta,pressed=False):
-        self.u.mem_write(EV+12,struct.pack('>IiB',4,delta,pressed))
+    def turn_unison(self,delta,pressed=False,knob=4):
+        # Encoder 4 is D (UNISON), 6 is F (SPREAD while UNISON is on).
+        self.u.mem_write(EV+12,struct.pack('>IiB',knob,delta,pressed))
         assert self.call('poly_ui_encoder',PARAM,EV)==1
         assert self.read(SHEADER+0x21,7)==self.read(SEQ+0x21381,7)
-        return self.read(self.sym['poly_unison']+self.track,1)[0]
+        code=self.read(self.sym['poly_unison']+self.track,1)[0]
+        return 2*((code-1)//7+1) if code else 0
+
+    def turn_spread(self,delta):
+        self.turn_unison(delta,knob=6)
+        code=self.read(self.sym['poly_unison']+self.track,1)[0]
+        return (code-1)%7 if code else None
 
 
 def poly_unison_encoder(core,bank):
@@ -437,17 +444,26 @@ def poly_unison_encoder(core,bank):
         m.u.mem_write(SHEADER+0x21,m.read(SEQ+0x21381,7))
         m.track=track;m.pages([base,3,3]);m.w(PARAM+0x90,2)
         before=m.notified
+        # POLY 1.11: UNISON moves in 2-cent steps, 25 of them.
         assert m.turn_unison(8)==0 and m.notified==before
-        assert m.turn_unison(8)==1 and m.notified==before+1
-        assert [m.turn_unison(16) for _ in range(49)]==list(range(2,51))
-        assert m.turn_unison(16)==50 and m.notified==before+50
-        assert m.turn_unison(-8)==50 and m.turn_unison(-8)==49
-        assert [m.turn_unison(-16) for _ in range(49)]==list(range(48,-1,-1))
-        assert m.turn_unison(32,pressed=True)==2
-        assert m.turn_unison(12)==2 and m.turn_unison(-4)==2 and m.turn_unison(-12)==1
+        assert m.turn_unison(8)==2 and m.notified==before+1
+        assert [m.turn_unison(16) for _ in range(24)]==list(range(4,51,2))
+        assert m.turn_unison(16)==50 and m.notified==before+25
+        assert m.turn_unison(-8)==50 and m.turn_unison(-8)==48
+        assert [m.turn_unison(-16) for _ in range(24)]==list(range(46,-1,-2))
+        assert m.turn_unison(32,pressed=True)==4
+        assert m.turn_unison(12)==4 and m.turn_unison(-4)==4 and m.turn_unison(-12)==2
         assert m.turn_unison(-0x80000000)==0 and m.turn_unison(0x7fffffff)==50
         assert m.turn_unison(-0x80000000)==0
         assert m.turn_unison(12)==0
+        # F is SPREAD (0..6) only while UNISON is on; it survives OFF and on.
+        assert m.turn_unison(4)==2
+        assert m.turn_spread(8)==0 and m.turn_spread(8)==1
+        assert [m.turn_spread(16) for _ in range(5)]==[2,3,4,5,6]
+        assert m.turn_spread(16)==6 and m.turn_spread(-0x80000000)==0
+        assert m.turn_spread(0x7fffffff)==6 and m.turn_unison(0)==2
+        assert m.turn_unison(-0x80000000)==0 and m.turn_unison(16)==2 and m.turn_spread(0)==6
+        assert m.turn_unison(-0x80000000)==0
 
 
 class ChordViewMachine(LockViewMachine):

@@ -442,6 +442,23 @@ Most of what is left is native and at its floor: the multimode's three
 per-frame EMAC loops (about 2700 a track), base-width (about 330 a track)
 and the AMP envelope (about 380 a track). Not yet measured on the unit.
 
+### PAN on MAIN: the working rows (OS 1.42)
+
+Read from the stock MAIN code for POLY 1.11's SPREAD:
+
+- Each block, `400a4a7e` calls `400979ca`, which rebuilds the whole working
+  block at `0x80006348` (the parameter area, `0x754` bytes: a header and 13
+  rows of 142 bytes from `+1Ch`) from the smoothed parameters at
+  `0x800021b0`. Then come modulation (`40097b74`), the LFOs (`4011942a`) and
+  the publication point the core observes as `ST_NATIVE_PUBLISH` (`400a4b56`).
+  A value written into a row after modulation lasts one block only.
+- PAN is row word `2Fh` (`working + 1Ch + 8Eh·t + 5Eh`), signed 16 bits:
+  `100h` hard left, `4000h` centre, `7F00h` hard right (Q8, like the other
+  parameters; modulation can leave it up to `7FFFh`). The mixer (`4008f242`, called at `400a5046`)
+  walks the same block from `working + 8Eh·t`, so its record's `+122` is this
+  word, and passes it to the pan law `400a1792`, which subtracts `100h` and
+  clamps to `0..7E00h` before computing the left and right gains.
+
 ### Units and limits
 
 - Pitch Q16, parameters Q8, playback cursor Q12. Write the unit in every function.

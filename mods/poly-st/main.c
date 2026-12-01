@@ -55,6 +55,8 @@ void poly_native_interest(void)
     if(poly_grouped()){
         mask|=POLY_NATIVE_GROUPED;
         if(poly_shared_mask)mask|=POLY_NATIVE_SHARED;
+        /* 1.11: UNISON SPREAD writes the voices' PAN after publication. */
+        if(poly_pan_mask)mask|=1u<<ST_NATIVE_PUBLISH;
         if(poly_host->version>=21)mask|=(1u<<ST_NATIVE_RELATION_MASK)|(1u<<ST_NATIVE_RELATION_EVENT);
         /* New voices already own a native Sound/type; no TYPE dispatcher. */
     }
@@ -96,7 +98,9 @@ static int poly_native(u32 op,const u32 *a,u32 *result)
         poly_relation_event((u32 *)a[0]);break;
     case ST_NATIVE_IMMEDIATE:*result=poly_preview_locked((u32 *)a[0]);return 1;
     case ST_NATIVE_PUBLISH:
-        if(poly_shared_mask)poly_publish_entry((u8 *)a[0],poly_post_map,poly_publish_span);return 0;
+        if(poly_shared_mask)poly_publish_entry((u8 *)a[0],poly_post_map,poly_publish_span);
+        if(poly_pan_mask)poly_pan_apply((u8 *)a[0]);
+        return 0;
     case ST_NATIVE_TYPE:
         v=a[0]-0x80002f50u;if(v>=8 || poly_owner_map[v]>=v)return 0;
         *result=poly_effective_type((const volatile u8 *)a[0]);return 1;

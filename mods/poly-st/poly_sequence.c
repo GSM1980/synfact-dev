@@ -38,7 +38,7 @@ static s32 poly_chord_note(const volatile u8 *sequence,u32 track,u32 step,u32 vo
 {
     u32 raw=255;
     s32 note;
-    if(poly_unison_spread(track))return root<=(track<8?127u:84u)?(s32)root:-1;
+    if(poly_unison_code(track))return root<=(track<8?127u:84u)?(s32)root:-1;
     if(step<64)raw=sequence[track*0x499u+0x2c0u+voice*0x40u+step];
     if(raw==255)raw=sequence[track*0x499u+0x3c5u+voice];
     if(root>127)return -1;

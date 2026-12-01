@@ -57,7 +57,7 @@ u32 poly_prepare(const u32 *source,const volatile u8 *sequence,u32 step,
     track=source[2];root=source[6];
     if(track>=12 || root>127 || step>=64 || voices<2 || voices>4 ||
        track+voices>(track<8?8u:11u) || (track>=8 && voices>(track==8?3u:track==9?2u:0u)))return 0;
-    unison=poly_unison_spread(track);
+    unison=poly_unison_code(track);
     for(i=0;i<voices;i++) {
         if(i==0 || unison)note=(s32)root;
         else {

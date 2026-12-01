@@ -98,8 +98,9 @@ static T zero_mock(void *v,T pos){(void)v;(void)pos;return 0;}
 static T get_mock(void *v,T id,B *locked){assert(v==view);*locked=0;return id==0x15 || id==0x14?60:68;}
 static void text_mock(void *ctx,void *font,int x,int y,T flags,const char *fmt,const char *s)
 {(void)ctx;(void)font;(void)x;(void)y;(void)flags;(void)fmt;strcat(labels,s);strcat(labels,";");draws++;}
+static T keys;   /* white keys of the TRIG page keyboard (rows 7..23) */
 static void shape_mock(void *ctx,int x,int y,int xx,int yy,T color)
-{(void)ctx;(void)x;(void)y;(void)xx;(void)yy;(void)color;draws++;}
+{(void)ctx;(void)x;(void)xx;(void)color;draws++;if(y==7 && yy==23)keys++;}
 static void toggle_mock(void *v,T on,void *ctx,int x,int y,T flag)
 {(void)v;(void)on;(void)ctx;(void)x;(void)y;(void)flag;draws++;}
 static void tail_mock(void *v,void *ctx,T a){(void)v;(void)ctx;(void)a;}
@@ -139,7 +140,8 @@ static const struct st_machine_host_api services={.version=2,.native_original=or
 static T test_groups;
 static int test_pitch[12];
 static void unison_scope(void (*fn)(void),T mask,T offsets){(void)fn;(void)mask;(void)offsets;}
-static void unison_interest(void (*fn)(void),T mask){(void)fn;(void)mask;}
+static T test_interest;
+static void unison_interest(void (*fn)(void),T mask){(void)fn;test_interest=mask;}
 static void unison_groups(T mask,const int *offsets)
 {
     test_groups=mask;
@@ -203,23 +205,105 @@ static void play_codec(void)
     printf("PASS: %u ranked PLAY/topology records, legacy round trips and CRC corruption\n",poly_counts[8]);
 }
 
+/* Digital ranks of n tracks for tag Bh: no OFF preferences, 2*176 codes a group. */
+static unsigned long long spread_count(T n)
+{
+    unsigned long long c[9]={1};T k,w;
+    for(k=1;k<=n;k++){c[k]=c[k-1];for(w=2;w<=4 && w<=k;w++)c[k]+=c[k-w]*2*UNISON_VALUES;}
+    return c[n];
+}
+static void put_rank(B *raw,unsigned long long rank)
+{
+    raw[0]=(B)(0xb0|(rank>>40));raw[1]=(B)(rank>>32);raw[2]=(B)(rank>>24);
+    raw[3]=(B)(rank>>16);raw[4]=(B)(rank>>8);raw[5]=(B)rank;raw[6]=(B)poly_unison_crc(raw);
+}
+static T random_state=0x9e3779b9u;
+static T next_random(void){random_state=random_state*1664525u+1013904223u;return random_state>>8;}
+/* Every disjoint digital topology of tracks at..7 (states 0 or 3..5). */
+static T topologies(B *states,T at,B (*out)[12],T count)
+{
+    T w;
+    if(at>=8){memcpy(out[count],states,12);return count+1;}
+    states[at]=0;count=topologies(states,at+1,out,count);
+    for(w=2;w<=4 && at+w<=8;w++) {
+        states[at]=(B)(w+1);
+        count=topologies(states,at+w,out,count);
+        states[at]=0;
+    }
+    return count;
+}
 static void unison_codec(void)
 {
-    B raw[7],legacy[7],decoded[12],modes[10],spreads[10],values[10]={0};
-    B states[12]={3,2,3,2,3,2,3,2,0,3},expected_modes[10]={1,0,1,0,1,0,1,0,0,1};
-    T value,t,bit;
+    static B shapes[256][12];
+    B raw[7],again[7],legacy[7],decoded[12],modes[10],codes[10],values[10]={0},expected[12];
+    B states[12]={3,2,3,2,3,2,3,2,0,3},expected_modes[10]={1,0,1,0,1,0,1,0,0,1},base[12]={0};
+    T value,t,bit,n,shape,analog,count,cases=0;
+    unsigned long long total;
+    assert(spread_count(8)==16580839617ull && spread_count(8)*UNISON_ANALOG<(1ull<<44));
+    for(n=0;n<8;n++)assert(spread_count(n)==poly_spread_counts[n]);
+    /* Without UNISON the older encodings, with the OFF preferences, remain. */
     poly_encode(legacy,states,expected_modes);
     poly_encode_settings(raw,states,expected_modes,values);
     assert(!memcmp(raw,legacy,7));
+    /* Ah (1.10, cents 0..50) still loads: each value becomes the 2-cent step
+     * at or above it with SPREAD OFF, and the OFF preferences are kept. */
     for(value=1;value<=50;value++) {
         for(t=0;t<10;t++)if(states[t]>=3)values[t]=(B)(1+(value+t-1)%50);
-        poly_encode_settings(raw,states,expected_modes,values);
-        assert(poly_decode_settings(raw,decoded,modes,spreads));
-        assert(!memcmp(decoded,states,12) && !memcmp(modes,expected_modes,10) && !memcmp(spreads,values,10));
+        poly_encode_unison_v1(legacy,states,expected_modes,values);
+        assert((legacy[0]&0xf0)==0xa0 && poly_decode_settings(legacy,decoded,modes,codes));
+        assert(!memcmp(decoded,states,12) && !memcmp(modes,expected_modes,10));
+        for(t=0;t<10;t++) {
+            T cents=values[t]+(values[t]&1);
+            assert(states[t]<3 || (poly_unison_cents(codes[t])==cents && !poly_unison_width(codes[t])));
+        }
+        /* Saved again it is Bh, without the OFF preferences. */
+        poly_encode_settings(raw,decoded,modes,codes);
+        assert((raw[0]&0xf0)==0xb0 && poly_decode_settings(raw,expected,modes,values));
+        for(t=0;t<12;t++)assert(expected[t]==(states[t]>=3?states[t]:0));
+        assert(!memcmp(values,codes,10));
         for(bit=0;bit<56;bit++){
+            legacy[bit/8]^=(B)(1u<<(bit%8));assert(!valid(legacy));legacy[bit/8]^=(B)(1u<<(bit%8));
             raw[bit/8]^=(B)(1u<<(bit%8));assert(!valid(raw));raw[bit/8]^=(B)(1u<<(bit%8));
         }
+        memset(values,0,sizeof values);
     }
+    /* Bh: every digital topology with every analog shape, both modes and the
+     * first, last and random codes of each group, round trips exactly. */
+    count=topologies(base,0,shapes,0);assert(count==108);
+    for(shape=0;shape<count;shape++)for(analog=0;analog<7;analog++)for(n=0;n<24;n++) {
+        memcpy(states,shapes[shape],12);memset(expected_modes,0,10);memset(values,0,10);
+        if(analog)states[analog<=4?8:9]=(B)(analog<=4?(analog<=2?3:4):3);
+        for(t=0;t<10;t++)if(states[t]>=3) {
+            expected_modes[t]=(B)(next_random()&1);
+            values[t]=(B)(n==0?1:n==1?POLY_UNISON_MAX:next_random()%(POLY_UNISON_MAX+1));
+        }
+        if(analog){t=analog<=4?8:9;expected_modes[t]=(B)((analog+1)&1);}
+        for(t=0,value=0;t<10;t++)if(states[t]>=3)value|=values[t];
+        poly_encode_settings(raw,states,expected_modes,values);
+        if(!value){assert((raw[0]&0xf0)!=0xb0);continue;}
+        assert((raw[0]&0xf0)==0xb0);
+        assert(poly_decode_settings(raw,decoded,modes,codes));
+        assert(!memcmp(decoded,states,12) && !memcmp(modes,expected_modes,10) && !memcmp(codes,values,10));
+        poly_encode_settings(again,decoded,modes,codes);assert(!memcmp(again,raw,7));
+        cases++;
+    }
+    /* The rank's ends: the largest decodes, one more is out of the domain;
+     * a record without any UNISON is not Bh's. */
+    total=spread_count(8)*UNISON_ANALOG;
+    put_rank(raw,total-1);assert(poly_decode_settings(raw,decoded,modes,codes));
+    poly_encode_settings(again,decoded,modes,codes);assert(!memcmp(again,raw,7));
+    put_rank(raw,total);assert(!valid(raw));
+    put_rank(raw,(1ull<<44)-1);assert(!valid(raw));
+    put_rank(raw,0);assert(!valid(raw));
+    /* Random ranks: valid ones re-encode to the same bytes. */
+    for(n=0;n<200000;n++) {
+        unsigned long long rank=(((unsigned long long)next_random()<<24)^next_random())%total;
+        put_rank(raw,rank);
+        if(!poly_decode_settings(raw,decoded,modes,codes))continue;
+        poly_encode_settings(again,decoded,modes,codes);assert(!memcmp(again,raw,7));
+        cases++;
+    }
+    printf("PASS: %u UNISON/SPREAD records (Bh) round trip; Ah loads as 2-cent steps; rank ends and CRC corruption\n",cases);
 }
 
 static void play_modes(void)
@@ -604,20 +688,59 @@ static void ui(void)
     evt[1]=3;assert(poly_ui_encoder(view,evt) && poly_modes[0]==0); /* D is empty */
     evt[2]=(T)-1;assert(poly_ui_encoder(view,evt) && poly_modes[0]==0);
     poly_host=&services22;
-    labels[0]=0;assert(poly_ui_draw(view,0) && strstr(labels,"UNISON;OFF;"));
-    evt[2]=8;assert(poly_ui_encoder(view,evt) && !poly_unison_spread(0));
-    assert(poly_ui_encoder(view,evt) && poly_unison_spread(0)==1);
-    labels[0]=0;assert(poly_ui_draw(view,0) && strstr(labels,"UNISON;1c;"));
-    evt[2]=16;for(i=2;i<=50;i++)assert(poly_ui_encoder(view,evt) && poly_unison_spread(0)==i);
+    keys=0;labels[0]=0;assert(poly_ui_draw(view,0) && strstr(labels,"UNISON;OFF;") && !strstr(labels,"SPREAD;") && keys);
+    evt[2]=8;assert(poly_ui_encoder(view,evt) && !poly_unison_code(0));
+    assert(poly_ui_encoder(view,evt) && poly_unison_cents(poly_unison_code(0))==2);
+    /* 1.11: UNISON hides the keyboard and shows SPREAD on F. */
+    keys=0;labels[0]=0;assert(poly_ui_draw(view,0) && strstr(labels,"UNISON;2c;") && strstr(labels,"SPREAD;OFF;") && !keys);
+    evt[2]=16;for(i=2;i<=25;i++)assert(poly_ui_encoder(view,evt) && poly_unison_cents(poly_unison_code(0))==2*i);
+    assert(poly_ui_encoder(view,evt) && poly_unison_cents(poly_unison_code(0))==50);
     labels[0]=0;assert(poly_ui_draw(view,0) && strstr(labels,"UNISON;50c;"));
     assert(test_groups==7 && test_pitch[0]==-16384 && test_pitch[1]==0 && test_pitch[2]==16384);
+    assert(!poly_pan_mask);
     assert(!poly_ui_control(view,5) && !poly_ui_control(view,6) && !poly_ui_control(view,7));
-    assert(!memcmp(header+0x21,SEQ+0x21381,7));
+    assert(!memcmp(header+0x21,SEQ+0x21381,7) && (SEQ[0x21381]&0xf0)==0xb0);
+    /* F: SPREAD in sixths of a full side; G/H stay inert. */
     evt[1]=7;assert(poly_ui_encoder(view,evt));
-    evt[1]=3;evt[2]=(T)-8;assert(poly_ui_encoder(view,evt) && poly_unison_spread(0)==50);
-    assert(poly_ui_encoder(view,evt) && poly_unison_spread(0)==49);
-    evt[2]=(T)-16;for(i=49;i>0;i--)assert(poly_ui_encoder(view,evt) && poly_unison_spread(0)==i-1);
+    evt[1]=5;evt[2]=8;assert(poly_ui_encoder(view,evt) && !poly_unison_width(poly_unison_code(0)));
+    assert(poly_ui_encoder(view,evt) && poly_unison_width(poly_unison_code(0))==1);
+    assert(poly_pan_mask==5 && poly_pan_offset[0]==-0xa80 && !poly_pan_offset[1] && poly_pan_offset[2]==0xa80);
+    labels[0]=0;assert(poly_ui_draw(view,0) && strstr(labels,"SPREAD;17;"));
+    evt[2]=16;for(i=2;i<=6;i++)assert(poly_ui_encoder(view,evt) && poly_unison_width(poly_unison_code(0))==i);
+    assert(poly_ui_encoder(view,evt) && poly_unison_width(poly_unison_code(0))==6);
+    assert(poly_unison_cents(poly_unison_code(0))==50 && test_pitch[2]==16384);
+    labels[0]=0;assert(poly_ui_draw(view,0) && strstr(labels,"SPREAD;100;") && strstr(labels,"UNISON;50c;"));
+    assert(poly_pan_offset[0]==-0x3f00 && !poly_pan_offset[1] && poly_pan_offset[2]==0x3f00);
+    assert(!memcmp(header+0x21,SEQ+0x21381,7) && valid(SEQ+0x21381));
+    {
+        /* M.MOD publishes the master's row first, then SPREAD moves the outer
+         * voices; P.MOD keeps each voice's own row and still subscribes. */
+        static B working[0x754+13*0x7c];T result,pub[1]={(T)working};
+#define PAN(t) ((short *)(working+28+142*(t)+94))
+        memset(working,0x11,sizeof working);
+        *PAN(0)=0x5000;
+        assert(!poly_native(ST_NATIVE_PUBLISH,pub,&result));
+        assert(*PAN(0)==0x1100 && *PAN(1)==0x5000);
+        assert(*PAN(2)==0x7f00 && *PAN(3)==0x1111);
+        evt[1]=2;evt[2]=(T)-1;assert(poly_ui_encoder(view,evt) && poly_modes[0]==1 && !poly_shared_mask);
+        assert(test_interest&(1u<<ST_NATIVE_PUBLISH));
+        for(i=0;i<3;i++)*PAN(i)=(short)(0x4000+0x100*i);
+        assert(!poly_native(ST_NATIVE_PUBLISH,pub,&result));
+        assert(*PAN(0)==0x100 && *PAN(1)==0x4100);
+        assert(*PAN(2)==0x7f00);
+        evt[2]=1;assert(poly_ui_encoder(view,evt) && poly_modes[0]==0);
+    }
+    /* UNISON down to OFF: no pan, the keyboard returns, F is NOT2 again. */
+    evt[1]=3;evt[2]=(T)-8;assert(poly_ui_encoder(view,evt) && poly_unison_cents(poly_unison_code(0))==50);
+    assert(poly_ui_encoder(view,evt) && poly_unison_cents(poly_unison_code(0))==48);
+    evt[2]=(T)-16;for(i=24;i>0;i--)assert(poly_ui_encoder(view,evt) && poly_unison_cents(poly_unison_code(0))==2*(i-1));
+    assert(!poly_unison_code(0) && !poly_pan_mask);
     assert(test_groups==7 && !test_pitch[0] && poly_ui_control(view,5)==0x1e);
+    keys=0;labels[0]=0;assert(poly_ui_draw(view,0) && !strstr(labels,"SPREAD;") && keys);
+    evt[1]=5;evt[2]=16;assert(!poly_ui_encoder(view,evt) && !poly_unison_code(0));
+    /* UNISON on again brings back the SPREAD it had. */
+    evt[1]=3;assert(poly_ui_encoder(view,evt) && poly_unison_code(0)==poly_unison_make(2,6));
+    evt[2]=(T)-16;assert(poly_ui_encoder(view,evt) && !poly_unison_code(0));
     poly_host=&services;
     assert(*(T *)(KIT+0x2a+0x10a)==0x12345678 && *(T *)(KIT+0x2a+0x10e)==0x87654321);
     evt[2]=1;

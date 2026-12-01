@@ -1,6 +1,8 @@
-# POLY for Syntakt (1.10.2)
+# POLY for Syntakt (1.11.0)
 
-Desktop OS 1.42 version **1.10.2**.
+Desktop OS 1.42 version **1.11.0**.
+POLY 1.11 adds SPREAD to UNISON: the stacked voices spread across the
+stereo field, and UNISON moves in 2-cent steps (below). Core 2.9.2 or later.
 Core 2.9.3 and Modulation Skip 1.2.6 let M.MOD skip controller modulation when
 the inputs are unchanged. M.MOD still shares the master's effective values.
 The native fallback advances the pitch cursor past skipped voices, preserving
@@ -85,15 +87,33 @@ LFO FREE/TRG/HLD/ONE/HLF keep their native behavior. Independent FREE oscillator
 can have equal phase. Stereo position follows the Sound and its modulation.
 Use staggered note-ons and TRG to hear independent PAN trajectories.
 
-UNISON starts at OFF. Values `1c` through `50c` stack the selected VOICES on
-one note using the Sound's native note priority. The value is the distance in
-cents between the lowest and highest voices. Voices are evenly spaced around
-NOTE, so `50c` places the two outer voices 25 cents below and above it. The
-UI hides the chord intervals while UNISON is active and restores them at OFF.
-It is saved per POLY group with the pattern. Pitch offsets are calculated on
-configuration changes and applied only at the native note pitch write.
-The UNISON encoder accumulates raw travel for one-cent changes across the
-whole range, including the steps from OFF to `1c` and back.
+UNISON starts at OFF. Values `2c` through `50c`, in 2-cent steps, stack the
+selected VOICES on one note using the Sound's native note priority. The value
+is the distance in cents between the lowest and highest voices. Voices are
+evenly spaced around NOTE, so `50c` places the two outer voices 25 cents below
+and above it. Pitch offsets are calculated on configuration changes and
+applied only at the native note pitch write. The UNISON encoder accumulates
+raw travel for one step at a time across the whole range, including the steps
+from OFF to `2c` and back.
+
+While UNISON is on, the bottom row shows NOTE (E) and **SPREAD** (F); the
+keyboard and the chord intervals return at OFF. SPREAD places the voices
+across the stereo field around the Sound's PAN: `OFF`, then `17`, `33`, `50`,
+`67`, `83` and `100`, the outer voices' distance from PAN in percent of a full
+side (`100` puts them hard left and right of a centred Sound).
+
+| VOICES | Positions, from the lowest-pitched voice |
+|---|---|
+| 2 | left, right |
+| 3 | left, centre (the Sound's PAN), right |
+| 4 | left, right third, left third, right: each side gets one outer and one inner detune |
+
+PAN, its LFO and other modulation keep working on top of SPREAD; a voice
+pushed past a side stays at that side. SPREAD works in M.MOD and P.MOD, on
+digital and analog groups. It is applied on MAIN after modulation, to each
+voice's PAN before the mixer reads it (no AUDIO work). Turning UNISON OFF
+keeps the last SPREAD for when it is turned on again in the same session.
+UNISON and SPREAD are saved per POLY group with the pattern.
 
 Core 2.9.1 republishes the master's Sound to the group's voices after Load
 Sound to Track and Sound Setup edits. Each voice retains its own saved Sound
@@ -151,8 +171,14 @@ for that pattern. Version 0.8 also reads the verified analog PQ flag records
 (`58h/59h/5ch/5eh`) and stores combined independent-digital + analog groups as
 PS (`53h`). POLY 1.9 uses PT (`54h`) to store analog P.MOD, with the same
 payload and checksum as PS. Older banks reject PT and disable POLY for the
-pattern. See [FORMAT](../../docs/FORMAT.md). Pattern copy, reset, undo and save
-use the native backing and notifications.
+pattern. POLY 1.10 stored UNISON in an `Ah` record. POLY 1.11 writes a `Bh`
+record whenever a group has UNISON on: each group's UNISON step and SPREAD, and
+no OFF voice-count preferences, so a track whose POLY is OFF shows VOICES 2
+when it is turned on again in such a pattern. Patterns without UNISON keep the
+older records and their preferences. `Ah` records still load, each detune
+rounded up to the next 2-cent step with SPREAD OFF. POLY 1.10 and older reject
+`Bh` and disable POLY for that pattern. See [FORMAT](../../docs/FORMAT.md).
+Pattern copy, reset, undo and save use the native backing and notifications.
 This record does not overlap the project's sample-pool record.
 
 ## Integration and performance

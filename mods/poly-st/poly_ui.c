@@ -16,10 +16,11 @@
 #define UI_TOGGLE POLY_CALL(0x400703dau,void (*)(void *,u32,void *,s32,s32,u32))
 static u32 poly_layout_view DATA=0;
 static u32 poly_trig_layout[11] DATA={0};
-static struct {u8 *view;u32 track,sequence;s32 rest;} poly_unison_turn;
+static struct {u8 *view;u32 track,sequence,position;s32 rest;} poly_unison_turn;
 /*  page, as the native MIDI TRIG page (40041076..40041530): positions
  * 0..3 are the top row (encoders A..D), 4..7 the bottom row (E..H).
- * Top: POLY, VOICES, MOD, UNISON. Bottom: NOTE, then NOT2/NOT3/NOT4 for chords.
+ * Top: POLY, VOICES, MOD, UNISON. Bottom: NOTE, then NOT2/NOT3/NOT4 for chords,
+ * or SPREAD in place of NOT2 and the keyboard while UNISON is on.
  * POLY OFF leaves only POLY: the other controls are neither drawn nor edited. */
 static const u32 poly_control_ids[9]={0,0,0,0,0x15,0x1e,0x1f,0x20,10};
 static const u32 poly_analog_ids[9]={0,0,0,0,0x14,0x1e,0x1f,0x20,10};
@@ -102,7 +103,7 @@ static const u32 *poly_ui_ids(u8 *view)
     u32 track;
     if(!poly_ui_on(view))return poly_off_ids;
     track=poly_ui_track(view);
-    if(poly_unison_spread(track))return track<8?poly_unison_ids:poly_analog_unison_ids;
+    if(poly_unison_code(track))return track<8?poly_unison_ids:poly_analog_unison_ids;
     return track<8?poly_control_ids:poly_analog_ids;
 }
 
@@ -141,7 +142,7 @@ void poly_ui_action_end(u32 previous){poly_layout_view=previous;}
 /* UI owns the PatternSettings backing record; the sequencer owns its mirror.
  * Notify through the same virtual method as native settings setters, so later
  * updateMirror/save operations retain the POLY record. */
-static u32 poly_ui_settings_write(u8 *view,u32 track,u32 enabled,u32 voices,u32 mode,u32 spread)
+static u32 poly_ui_settings_write(u8 *view,u32 track,u32 enabled,u32 voices,u32 mode,u32 code)
 {
     u32 app=*(u32 *)(view+0x68),pattern,i;
     u8 *model,*header;
@@ -152,8 +153,8 @@ static u32 poly_ui_settings_write(u8 *view,u32 track,u32 enabled,u32 voices,u32 
     model=(u8 *)(pattern+0x2cu);
     header=((u8 *(*)(void *))(*(u32 **)model)[0x28/4])(model);
     if(!header)return 0;
-    if(spread<=POLY_UNISON_MAX) {
-        if(!poly_spread_write(track,spread))return 0;
+    if(code<=POLY_UNISON_MAX) {
+        if(!poly_unison_write(track,poly_unison_cents(code),poly_unison_width(code)))return 0;
     }else if(mode<2) {
         if(!poly_mode_write(track,mode))return 0;
     }else if(!poly_record_write(track,enabled,voices))return 0;
@@ -168,20 +169,21 @@ u32 poly_ui_record_write(u8 *view,u32 track,u32 enabled,u32 voices)
 {return poly_ui_settings_write(view,track,enabled,voices,4,~0u);}
 
 /* Use the same unaccelerated travel as the sampler's discrete controls.
- * The Sound parameter increment returns native units, not cents. */
+ * The Sound parameter increment returns native units, not steps. D (UNISON)
+ * and F (SPREAD) each accumulate their own raw travel. */
 #define POLY_UNISON_TRAVEL 16
-static void poly_ui_unison_encoder(u8 *view,void *event,u32 track)
+static s32 poly_ui_steps(u8 *view,void *event,u32 track,u32 position,s32 current,s32 last)
 {
     u32 sequence=poly_seq_config.sequence;
-    s32 current=(s32)poly_unison_spread(track),next;
     s32 delta=POLY_CALL(0x400f6866u,s32 (*)(void *,u32,u32))(event,1,1);
-    const s32 limit=POLY_UNISON_MAX*POLY_UNISON_TRAVEL;
-    s32 low= -current*POLY_UNISON_TRAVEL,high=limit+low;
-    if(!delta)return;
-    if(view!=poly_unison_turn.view || track!=poly_unison_turn.track ||
+    const s32 limit=last*POLY_UNISON_TRAVEL;
+    s32 low= -current*POLY_UNISON_TRAVEL,high=limit+low,next;
+    if(!delta)return current;
+    if(view!=poly_unison_turn.view || track!=poly_unison_turn.track || position!=poly_unison_turn.position ||
        sequence!=poly_unison_turn.sequence || (delta<0)!=(poly_unison_turn.rest<0))
         poly_unison_turn.rest=0;
-    poly_unison_turn.view=view;poly_unison_turn.track=track;poly_unison_turn.sequence=sequence;
+    poly_unison_turn.view=view;poly_unison_turn.track=track;
+    poly_unison_turn.position=position;poly_unison_turn.sequence=sequence;
     if(delta>limit)delta=limit;
     if(delta< -limit)delta= -limit;
     delta+=poly_unison_turn.rest;
@@ -189,7 +191,27 @@ static void poly_ui_unison_encoder(u8 *view,void *event,u32 track)
     if(delta>high)delta=high;
     next=current+delta/POLY_UNISON_TRAVEL;
     poly_unison_turn.rest=delta%POLY_UNISON_TRAVEL;
-    if(next!=current && poly_ui_settings_write(view,track,1,poly_seq_config.states[track]-1,4,(u32)next))
+    return next;
+}
+
+/* SPREAD set before UNISON goes OFF returns when UNISON is turned on again. */
+static u8 poly_ui_width[POLY_MODE_TRACKS] DATA={0};
+static void poly_ui_unison_encoder(u8 *view,void *event,u32 track,u32 position)
+{
+    u32 code=poly_unison_code(track),width=code?poly_unison_width(code):poly_ui_width[track];
+    s32 current,next;
+    if(position==3) {
+        current=(s32)poly_unison_cents(code)/2;
+        next=poly_ui_steps(view,event,track,position,current,POLY_UNISON_STEPS);
+        if(code && !next)poly_ui_width[track]=(u8)width;
+        next=(s32)poly_unison_make(2u*(u32)next,width);
+    }else {
+        current=(s32)width;
+        next=poly_ui_steps(view,event,track,position,current,POLY_SPREAD_VALUES-1);
+        poly_ui_width[track]=(u8)next;
+        next=(s32)poly_unison_make(poly_unison_cents(code),(u32)next);
+    }
+    if((u32)next!=code && poly_ui_settings_write(view,track,1,poly_seq_config.states[track]-1,4,(u32)next))
         POLY_CALL(0x400ffe22u,void (*)(void *))(view);
 }
 
@@ -204,15 +226,16 @@ u32 poly_ui_encoder(u8 *view,void *event)
     if(!POLY_CALL(0x400f67ceu,u32 (*)(void *,u32))(event,0xfffffffdu))return 0;
     position=POLY_CALL(0x400f67f6u,u32 (*)(void *))(event);
     if(position>7)return 0;
-    /* Hidden controls are inert; NOTE and NOT2..NOT4 use the native editor. */
-    if(position!=3)poly_unison_turn.rest=0;
+    /* Hidden controls are inert; NOTE and NOT2..NOT4 use the native editor.
+     * With UNISON on, F is SPREAD and G/H are empty. */
     if(position && !poly_ui_on(view)){poly_unison_turn.rest=0;return 1;}
     track=poly_ui_track(view);
-    if(position>=4)return position>=5 && poly_unison_spread(track);
-    if(position==3) {
-        if(poly_has_unison_api())poly_ui_unison_encoder(view,event,track);
+    if(position==3 || (position==5 && poly_unison_code(track))) {
+        if(poly_has_unison_api())poly_ui_unison_encoder(view,event,track,position);
         return 1;
     }
+    poly_unison_turn.rest=0;
+    if(position>=4)return position>=5 && poly_unison_code(track);
     policy=POLY_CALL(0x4007ba2au,u32 (*)(u32))(0x13);
     for(i=0;i<7;i++)increment[i]=((u32 *)*(u32 *)(policy+16))[i];
     delta=POLY_CALL(0x400f6866u,s32 (*)(void *,u32,u32))(event,*(u32 *)(policy+4),*(u32 *)(policy+8));
@@ -317,9 +340,11 @@ static void poly_ui_widget(u8 *view,void *ctx,u32 position,u32 id,u32 value,u8 l
         (view,ctx,x,y,id,value,state,locked,turning,hide);
 }
 
+/* SPREAD in percent of a full side, without the sign the font may lack. */
+static const char *const poly_spread_labels[POLY_SPREAD_VALUES]={"OFF","17","33","50","67","83","100"};
 u32 poly_ui_draw(u8 *view,void *ctx)
 {
-    u32 i,track,state,voices,on=0,id,value,notes[4],spread;
+    u32 i,track,state,voices,on=0,id,value,notes[4],code,cents;
     u8 locked;
     char number[4];
     /* : UI-loop point after the native live recorder (any view). */
@@ -350,13 +375,14 @@ u32 poly_ui_draw(u8 *view,void *ctx)
         UI_TEXT(ctx,(void *)0x443db230u,85,27,2,"%s","MOD");
         UI_TEXT(ctx,(void *)0x443db230u,85,39,2,"%s",
             poly_modes[track]?"P.MOD":"M.MOD");
-        spread=poly_unison_spread(track);
+        code=poly_unison_code(track);
         if(poly_has_unison_api()) {
             const char *label="OFF";
-            if(spread) {
+            cents=poly_unison_cents(code);
+            if(code) {
                 i=0;
-                if(spread>=10)number[i++]=(char)('0'+spread/10);
-                number[i++]=(char)('0'+spread%10);
+                if(cents>=10)number[i++]=(char)('0'+cents/10);
+                number[i++]=(char)('0'+cents%10);
                 number[i++]='c';number[i]=0;
                 label=number;
             }
@@ -365,15 +391,18 @@ u32 poly_ui_draw(u8 *view,void *ctx)
         }else {
             POLY_CALL(0x400f8f70u,void (*)(void *,void *,s32,s32,u32))(ctx,(void *)0x444e00b4u,103,34,0);
         }
-        /* E: NOTE; F..H: NOT2..NOT4 labels, then the keyboard over F..H. */
-        for(i=0;i<(spread?1u:4u);i++) {
+        /* E: NOTE; F..H: NOT2..NOT4 labels, then the keyboard over F..H.
+         * UNISON: NOTE and F: SPREAD, the outer voices' width, no keyboard. */
+        for(i=0;i<(code?1u:4u);i++) {
             id=i?0x1du+i:(track<8?0x15u:0x14u);locked=0;
             value=UI_GET(view,id,&locked);
             notes[i]=value;
             poly_ui_widget(view,ctx,4+i,id,value,locked,i?1:0);
         }
-        if(spread)for(i=1;i<4;i++)notes[i]=0;
-        poly_ui_keyboard(ctx,notes,spread?1u:voices);
+        if(code) {
+            UI_TEXT(ctx,(void *)0x443db230u,59,0,2,"%s","SPREAD");
+            UI_TEXT(ctx,(void *)0x443db230u,59,12,2,"%s",poly_spread_labels[poly_unison_width(code)]);
+        }else poly_ui_keyboard(ctx,notes,voices);
     }
     ((void (*)(void *,void *,u32))(*(u32 **)(view))[0xb8/4])(view,ctx,0);
     /* Every TRIG page counts, ARP's included (syntakt/trig-pages.h). */

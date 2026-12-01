@@ -101,12 +101,24 @@ static void poly_encode(u8 *p,const u8 *states,const u8 *modes)
     crc=poly_crc(p);p[5]=(u8)(crc>>8);p[6]=(u8)crc;
 }
 
-/* The stock pattern writer saves exactly 40 header bytes. Re-rank digital
- * configurations into 35 bits and the analog group into nine, so all values
- * fit the existing seven-byte record with a four-bit tag and CRC-8. */
+/* The stock pattern writer saves exactly 40 header bytes, so every encoding
+ * below fits the existing seven-byte record: a four-bit tag, a rank and CRC-8.
+ * POLY 1.10 (tag Ah) ranks digital configurations into 35 bits and the analog
+ * group into nine, with each group's UNISON detune in cents (0..50) and the
+ * OFF voice preferences. POLY 1.11 (tag Bh) drops the OFF preferences and
+ * stores one code per group, UNISON in 2-cent steps with its SPREAD
+ * (poly_pattern.c); digital and analog share one 44-bit rank. Ah stays
+ * readable. Configuration-only code: word products and word divisions, no
+ * compiler runtime calls. */
 typedef unsigned long long poly_rank_t;
+#define UNISON_V1_VALUES 51u
 #define UNISON_VALUES (POLY_UNISON_MAX+1u)
+#define UNISON_ANALOG (1u+6u*UNISON_VALUES)
 static const u32 poly_unison_counts[8]={1,3,315,2781,110241,1479141,41591637,686252169};
+/* Digital ranks of n tracks without OFF preferences:
+ * c(n)=c(n-1)+2*176*(c(n-2)+c(n-3)+c(n-4)); c(8)=16580839617, times 1057
+ * analog codes is below 2^44. */
+static const u32 poly_spread_counts[8]={1,1,353,1057,126017,622689,45476993,309393569};
 
 static u32 poly_unison_crc(const volatile u8 *p)
 {
@@ -137,23 +149,40 @@ static u32 poly_unison_take(poly_rank_t *rank,u32 unit,u32 size)
     return low;
 }
 
-static u32 poly_decode_settings(const volatile u8 *p,u8 *states,u8 *modes,u8 *values)
+/* A rank below 2^48 times or divided by a 16-bit value, a word at a time. */
+static poly_rank_t poly_rank_scale(poly_rank_t rank,u32 factor)
+{
+    u32 high=(u32)(rank>>32),low=(u32)rank;
+    return ((poly_rank_t)(high*factor)<<32)+((poly_rank_t)((low>>16)*factor)<<16)+(low&65535u)*factor;
+}
+
+static u32 poly_rank_divide(poly_rank_t *rank,u32 divisor)
+{
+    u32 low=(u32)*rank,part=(u32)(*rank>>32),q2,q1,q0;
+    q2=part/divisor;part=((part%divisor)<<16)|(low>>16);
+    q1=part/divisor;part=((part%divisor)<<16)|(low&65535u);
+    q0=part/divisor;
+    *rank=((poly_rank_t)q2<<32)+(q1<<16)+q0;
+    return part%divisor;
+}
+
+/* Ah's detune in cents becomes the nearest 2-cent step at or above it. */
+static u32 poly_unison_v1_code(u32 cents)
+{return cents?1u+((cents+1u)/2u-1u)*POLY_SPREAD_VALUES:0;}
+
+static u32 poly_decode_unison_v1(const volatile u8 *p,u8 *states,u8 *modes,u8 *values)
 {
     poly_rank_t rank,block;
     u32 i,n,w,j,unit,size,code,analog,active=0;
-    for(i=0;i<POLY_MODE_TRACKS;i++)values[i]=0;
-    if((p[0]&0xf0u)!=0xa0u)return poly_decode(p,states,modes);
     if(p[6]!=poly_unison_crc(p))return 0;
-    for(i=0;i<12;i++)states[i]=0;
-    for(i=0;i<POLY_MODE_TRACKS;i++)modes[i]=0;
     analog=((u32)(p[0]&8u)<<5)|p[5];
-    if(analog>6*UNISON_VALUES)return 0;
+    if(analog>6*UNISON_V1_VALUES)return 0;
     if(analog) {
-        analog--;code=analog/UNISON_VALUES;
+        analog--;code=analog/UNISON_V1_VALUES;
         i=code>=4?9u:8u;
         states[i]=code==2 || code==3?4:3;
         modes[i]=(u8)(code&1u);
-        values[i]=(u8)(analog%UNISON_VALUES);active=values[i];
+        values[i]=(u8)(analog%UNISON_V1_VALUES);active=values[i];
     }
     rank=((poly_rank_t)(p[0]&7u)<<32)|((u32)p[1]<<24)|((u32)p[2]<<16)|((u32)p[3]<<8)|p[4];
     i=0;
@@ -165,7 +194,7 @@ static u32 poly_decode_settings(const volatile u8 *p,u8 *states,u8 *modes,u8 *va
         }
         rank-=block;
         for(w=2;w<=4 && w<=n;w++) {
-            unit=poly_unison_counts[n-w];size=2*UNISON_VALUES*poly_pow3[w-1];
+            unit=poly_unison_counts[n-w];size=2*UNISON_V1_VALUES*poly_pow3[w-1];
             block=poly_unison_product(unit,size);
             if(rank>=block){rank-=block;continue;}
             code=poly_unison_take(&rank,unit,size);
@@ -181,14 +210,90 @@ static u32 poly_decode_settings(const volatile u8 *p,u8 *states,u8 *modes,u8 *va
     return rank==0 && active;
 }
 
+static u32 poly_decode_spread(const volatile u8 *p,u8 *states,u8 *modes,u8 *values)
+{
+    poly_rank_t rank,block;
+    u32 i,n,w,unit,code,analog,active=0;
+    if(p[6]!=poly_unison_crc(p))return 0;
+    rank=((poly_rank_t)(((p[0]&15u)<<8)|p[1])<<32)|((u32)p[2]<<24)|((u32)p[3]<<16)|((u32)p[4]<<8)|p[5];
+    analog=poly_rank_divide(&rank,UNISON_ANALOG);
+    if(analog) {
+        analog--;code=analog/UNISON_VALUES;
+        i=code>=4?9u:8u;
+        states[i]=code==2 || code==3?4:3;
+        modes[i]=(u8)(code&1u);
+        values[i]=(u8)(analog%UNISON_VALUES);active=values[i];
+    }
+    i=0;
+    while(i<8) {
+        n=8-i;unit=poly_spread_counts[n-1];
+        if(rank<unit){i++;continue;}
+        rank-=unit;
+        for(w=2;w<=4 && w<=n;w++) {
+            unit=poly_spread_counts[n-w];
+            block=poly_unison_product(unit,2*UNISON_VALUES);
+            if(rank>=block){rank-=block;continue;}
+            code=poly_unison_take(&rank,unit,2*UNISON_VALUES);
+            states[i]=(u8)(w+1);
+            modes[i]=(u8)(code&1u);
+            values[i]=(u8)(code>>1);active|=values[i];
+            break;
+        }
+        if(w>4 || w>n)return 0;
+        i+=w;
+    }
+    return rank==0 && active;
+}
+
+static u32 poly_decode_settings(const volatile u8 *p,u8 *states,u8 *modes,u8 *values)
+{
+    u32 i,tag=p[0]&0xf0u;
+    for(i=0;i<POLY_MODE_TRACKS;i++)values[i]=0;
+    if(tag!=0xa0u && tag!=0xb0u)return poly_decode(p,states,modes);
+    for(i=0;i<12;i++)states[i]=0;
+    for(i=0;i<POLY_MODE_TRACKS;i++)modes[i]=0;
+    if(tag==0xb0u)return poly_decode_spread(p,states,modes,values);
+    if(!poly_decode_unison_v1(p,states,modes,values))return 0;
+    for(i=0;i<POLY_MODE_TRACKS;i++)values[i]=(u8)poly_unison_v1_code(values[i]);
+    return 1;
+}
+
+/* values[] holds each master's UNISON code (0..POLY_UNISON_MAX). Without
+ * UNISON the older encodings keep the OFF voice preferences. */
 static void poly_encode_settings(u8 *p,const u8 *states,const u8 *modes,const u8 *values)
+{
+    poly_rank_t rank=0;
+    u32 i,j,n,w,analog=0,active=0;
+    for(i=0;i<POLY_MODE_TRACKS;i++)if(states[i]>=3)active|=values[i];
+    if(!active){poly_encode(p,states,modes);return;}
+    if(states[8]>=3)analog=1+(2u*(states[8]-3u)+modes[8])*UNISON_VALUES+values[8];
+    if(states[9]>=3)analog=1+(4u+modes[9])*UNISON_VALUES+values[9];
+    i=0;
+    while(i<8) {
+        n=8-i;
+        if(states[i]<3){i++;continue;}
+        w=states[i]-1;
+        rank+=poly_spread_counts[n-1];
+        for(j=2;j<w;j++)rank+=poly_unison_product(poly_spread_counts[n-j],2*UNISON_VALUES);
+        rank+=poly_unison_product(poly_spread_counts[n-w],2u*values[i]+modes[i]);
+        i+=w;
+    }
+    rank=poly_rank_scale(rank,UNISON_ANALOG)+analog;
+    p[0]=(u8)(0xb0u|((u32)(rank>>32)>>8));p[1]=(u8)(rank>>32);
+    p[2]=(u8)(rank>>24);p[3]=(u8)(rank>>16);p[4]=(u8)(rank>>8);p[5]=(u8)rank;
+    p[6]=(u8)poly_unison_crc(p);
+}
+
+#ifdef POLY_HOST_TEST
+/* POLY 1.10's Ah writer, kept for the host tests' legacy records. */
+static void poly_encode_unison_v1(u8 *p,const u8 *states,const u8 *modes,const u8 *values)
 {
     poly_rank_t rank=0;
     u32 i,j,n,w,code,analog=0,active=0;
     for(i=0;i<POLY_MODE_TRACKS;i++)if(states[i]>=3)active|=values[i];
     if(!active){poly_encode(p,states,modes);return;}
-    if(states[8]>=3)analog=1+(2u*(states[8]-3u)+modes[8])*UNISON_VALUES+values[8];
-    if(states[9]>=3)analog=1+(4u+modes[9])*UNISON_VALUES+values[9];
+    if(states[8]>=3)analog=1+(2u*(states[8]-3u)+modes[8])*UNISON_V1_VALUES+values[8];
+    if(states[9]>=3)analog=1+(4u+modes[9])*UNISON_V1_VALUES+values[9];
     i=0;
     while(i<8) {
         n=8-i;
@@ -197,7 +302,7 @@ static void poly_encode_settings(u8 *p,const u8 *states,const u8 *modes,const u8
         }
         w=states[i]-1;
         rank+=poly_unison_product(poly_unison_counts[n-1],3);
-        for(j=2;j<w;j++)rank+=poly_unison_product(poly_unison_counts[n-j],2*UNISON_VALUES*poly_pow3[j-1]);
+        for(j=2;j<w;j++)rank+=poly_unison_product(poly_unison_counts[n-j],2*UNISON_V1_VALUES*poly_pow3[j-1]);
         code=(2u*values[i]+modes[i])*poly_pow3[w-1];
         for(j=1;j<w;j++)code+=states[i+j]*poly_pow3[j-1];
         rank+=poly_unison_product(poly_unison_counts[n-w],code);
@@ -207,6 +312,7 @@ static void poly_encode_settings(u8 *p,const u8 *states,const u8 *modes,const u8
     p[1]=(u8)(rank>>24);p[2]=(u8)(rank>>16);p[3]=(u8)(rank>>8);p[4]=(u8)rank;
     p[5]=(u8)analog;p[6]=(u8)poly_unison_crc(p);
 }
+#endif
 
 static u32 valid(const volatile u8 *p)
 {

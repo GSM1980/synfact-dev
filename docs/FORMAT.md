@@ -472,6 +472,24 @@ include a nonzero UNISON value to use this encoding. All-OFF patterns retain
 the older encodings. Older banks treat the new encoding as an unknown record
 and disable POLY for that pattern.
 
+POLY 1.11 reads `Ah` and writes `Bh` instead whenever any group has UNISON on.
+`Bh` stores one code per group: 0 for UNISON OFF, otherwise
+`1 + (step − 1) × 7 + spread`, where step 1–25 is the detune in 2-cent steps
+(2–50 cents) and spread 0–6 the SPREAD (OFF, then sixths of a full side), so
+176 codes. It keeps no OFF voice preferences: tracks outside a group decode as
+state 0. The low nibble of the first byte and the next five bytes form one
+44-bit rank in big-endian order, `digital × 1057 + analog`; the seventh byte is
+the same CRC-8 over the first six bytes. The digital rank orders, from track 1,
+"no group starts here" first, then groups by width (2, 3, 4), and within a
+width the group's code and modulation mode as `2 × code + mode`; a group's
+slaves add nothing. There are 16,580,839,617 digital ranks. The analog rank
+is 0 for no group, otherwise `1 + (2 × shape + mode) × 176 + code`, shape 0 for
+track 9 with 2 voices, 1 for track 9 with 3 and 2 for track 10 with 2.
+The rank uses 43.995 of the 44 bits; a rank beyond the domain, a bad CRC or a
+record without any UNISON is rejected. An `Ah` detune of `c` cents loads as
+step `⌈c / 2⌉` with SPREAD OFF. POLY 1.10 and older reject `Bh` and disable
+POLY for that pattern.
+
 
 ### Syntakt HZFS v2 folders
 

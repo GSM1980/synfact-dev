@@ -1,13 +1,13 @@
 /*  common state. File-owned heap storage, supplied by the existing plugin
  * image allocation. No fixed SRAM reservation or owning Sound copies. */
 #define DATA __attribute__((section(".data")))
-static u32 poly_unison_spread(unsigned int);
+static u32 poly_unison_code(unsigned int);
 #include "poly_event.c"
 #include "poly_groups.c"
 #include "poly_pattern.c"
 static u8 poly_modes[POLY_MODE_TRACKS],poly_next_modes[POLY_MODE_TRACKS];
 static u8 poly_unison[POLY_MODE_TRACKS] DATA={0},poly_next_unison[POLY_MODE_TRACKS] DATA={0};
-static u32 poly_unison_spread(u32 track){return track<POLY_MODE_TRACKS?poly_unison[track]:0;}
+static u32 poly_unison_code(u32 track){return track<POLY_MODE_TRACKS?poly_unison[track]:0;}
 static void poly_publish_voice_groups(void);
 static void poly_play_maps(const volatile u8 *);
 static void poly_copy_group(u32,u32);
@@ -46,18 +46,56 @@ static u32 preview_depth DATA=0;
 u32 poly_effective_owner(u32 track) {return track<12?poly_owner_map[track]:track;}
 
 static u32 poly_has_unison_api(void){return poly_host && poly_host->version>=22;}
+/* A group's UNISON code (poly_pattern.c): detune in cents between the outer
+ * voices, and SPREAD 0..6, the outer voices' distance from the Sound's PAN in
+ * sixths of a full side. */
+static u32 poly_unison_cents(u32 code){return code?2u*((code-1u)/POLY_SPREAD_VALUES+1u):0;}
+static u32 poly_unison_width(u32 code){return code?(code-1u)%POLY_SPREAD_VALUES:0;}
+static u32 poly_unison_make(u32 cents,u32 width){return cents?1u+(cents/2u-1u)*POLY_SPREAD_VALUES+width:0;}
+
+/* SPREAD: each voice's offset to its working row's PAN (word 2Fh, 100h..7F00h,
+ * centre 4000h), added after modulation and publication on every block. Two
+ * voices go left/right; three keep the middle voice at the Sound's PAN; four
+ * alternate (-3, +1, -1, +3) so each side holds one outer and one inner
+ * detune. Written only in poly_commit, an IRQ-masked section. */
+#define POLY_PAN_SIDE 0x3f00
+static int poly_pan_offset[12] DATA={0};
+u32 poly_pan_mask DATA=0;
+static const signed char poly_pan_steps[3][4]={{-1,1},{-1,0,1},{-3,1,-1,3}};
+
 static void poly_publish_voice_groups(void)
 {
-    int pitch[12]={0};
-    u32 t,v,voices,spread,active=0;
-    if(!poly_has_unison_api())return;
-    for(t=0;t<POLY_MODE_TRACKS;t++)if(poly_seq_config.states[t]>=3 && (spread=poly_unison[t])) {
-        voices=poly_seq_config.states[t]-1;
-        for(v=0;v<voices;v++)
-            pitch[t+v]=((int)(2*v)-(int)(voices-1))*(int)(spread*65536u)/(int)(200*(voices-1));
+    int pitch[12]={0},pan[12]={0};
+    u32 t,v,voices,code,cents,width,active=0,mask=0;
+    if(!poly_has_unison_api()){poly_pan_mask=0;return;}
+    for(t=0;t<POLY_MODE_TRACKS;t++)if(poly_seq_config.states[t]>=3 && (code=poly_unison[t])) {
+        voices=poly_seq_config.states[t]-1;cents=poly_unison_cents(code);width=poly_unison_width(code);
+        for(v=0;v<voices;v++) {
+            pitch[t+v]=((int)(2*v)-(int)(voices-1))*(int)(cents*65536u)/(int)(200*(voices-1));
+            pan[t+v]=poly_pan_steps[voices-2][v]*(int)(width*POLY_PAN_SIDE)/(voices==4?18:6);
+            if(pan[t+v])mask|=1u<<(t+v);
+        }
         active=1;
     }
+    for(t=0;t<12;t++)poly_pan_offset[t]=pan[t];
+    poly_pan_mask=mask;
     poly_host->voice_groups_set(poly_relation_tracks&0xffffu,active?pitch:0);
+}
+
+/* ST_NATIVE_PUBLISH, MAIN audio IRQ: the native rebuilds every working row
+ * from the smoothed parameters each block, so the offset never accumulates.
+ * The mixer's pan law (400a1792) reads the same word. */
+static void poly_pan_apply(u8 *working)
+{
+    u32 mask=poly_pan_mask,t;
+    int value;
+    for(t=0;mask;t++,mask>>=1)if(mask&1u) {
+        short *pan=(short *)(working+0x1cu+t*0x8eu+0x5eu);
+        value=*pan+poly_pan_offset[t];
+        if(value<0x100)value=0x100;
+        if(value>0x7f00)value=0x7f00;
+        *pan=(short)value;
+    }
 }
 
 /* Called at the early MAIN frame boundary and before sequencer construction.
@@ -98,7 +136,7 @@ static u32 poly_sync_locked(void)
     return 1;
 }
 
-static u32 poly_record_settings_locked(u32 track,u32 enabled,u32 voices,u32 mode,u32 spread)
+static u32 poly_record_settings_locked(u32 track,u32 enabled,u32 voices,u32 mode,u32 code)
 {
     u8 states[12],owners[12],raw[POLY_RECORD_SIZE],modes[POLY_MODE_TRACKS],values[POLY_MODE_TRACKS];
     u32 i,midi_bit;
@@ -114,7 +152,7 @@ static u32 poly_record_settings_locked(u32 track,u32 enabled,u32 voices,u32 mode
         for(i=0;i<POLY_MODE_TRACKS;i++)modes[i]=values[i]=0;
     }
     if(mode<2)modes[track]=(u8)mode;
-    if(spread<=POLY_UNISON_MAX)values[track]=(u8)spread;
+    if(code<=POLY_UNISON_MAX)values[track]=(u8)code;
     states[track]=(u8)(voices-2u+(enabled?3u:0u));
     if(!poly_resolve(states,owners))return 0;
     /* Do not silently convert existing MIDI tracks into digital voices. */
@@ -136,9 +174,10 @@ static u32 poly_mode_write(u32 track,u32 mode)
     native_immediate(command);return command[5];
 }
 
-static u32 poly_spread_write(u32 track,u32 spread)
+/* UNIS: cents 0..50 in 2-cent steps, then SPREAD 0..6. */
+static u32 poly_unison_write(u32 track,u32 cents,u32 width)
 {
-    u32 command[6]={0x504f4c59u,0x554e4953u,track,spread,0,0};
+    u32 command[6]={0x504f4c59u,0x554e4953u,track,cents,width,0};
     native_immediate(command);return command[5];
 }
 
@@ -521,7 +560,7 @@ static u32 poly_seq_voices(u32 **batch,u32 count,u32 track,u32 voices,const u32 
         return count;
     }
     live=live_mask[track];
-    if(poly_unison_spread(track)) {
+    if(poly_unison_code(track)) {
         if(live)return 0;
         for(j=0;j<count;j++) {
             batch[j][10]=source[10];
@@ -577,7 +616,7 @@ static u32 poly_relation_route(const u32 *parent,const volatile u8 *kit,u32 stoc
     u32 track,mask=poly_relation_mask(kit,parent[2],stock),physical=mask,previous=0;
     u32 pitch=parent[6],source=parent[2];
     u32 owner=poly_effective_owner(source);
-    if(owner!=source && poly_unison_spread(owner))return 0;
+    if(owner!=source && poly_unison_code(owner))return 0;
     if(mask && parent[3]==2 && (parent[9]&0x81u)==0x81u && source<13 && pitch<128) {
         /* Stock stores one mask per source and pitch. A live retrigger must
          * reuse the same sounding voice so its next Note Off can reach it. */
@@ -591,7 +630,7 @@ static u32 poly_relation_route(const u32 *parent,const volatile u8 *kit,u32 stoc
             u32 available=((1u<<voices)-1u)&~live;
             physical&=~(1u<<track);
             if(available) {
-                if(poly_unison_spread(track)) {
+                if(poly_unison_code(track)) {
                     if(!live)physical|=available<<track;
                     continue;
                 }
@@ -771,7 +810,7 @@ static u32 poly_live_locked(u32 *event)
     }
     if(poly_seq_config.states[track]<3 || note>127)return 0;
     voices=poly_seq_config.states[track]-1u;
-    if(poly_unison_spread(track))return poly_live_unison(event,track,voices,poly_live_from_keys());
+    if(poly_unison_code(track))return poly_live_unison(event,track,voices,poly_live_from_keys());
     if(event[1]==2) {
         u32 voice=poly_live_voice(track,note);
         if(voice<4) {
@@ -809,9 +848,10 @@ u32 poly_preview_locked(u32 *event)
             return 1;
         }
         if(event[1]==0x554e4953u) {
-            if(poly_has_unison_api() && event[2]<POLY_MODE_TRACKS && event[3]<=POLY_UNISON_MAX &&
-               poly_seq_config.states[event[2]]>=3)
-                event[5]=poly_record_settings_locked(event[2],1,poly_seq_config.states[event[2]]-1,4,event[3]);
+            if(poly_has_unison_api() && event[2]<POLY_MODE_TRACKS && event[3]<=POLY_UNISON_CENTS &&
+               !(event[3]&1u) && event[4]<POLY_SPREAD_VALUES && poly_seq_config.states[event[2]]>=3)
+                event[5]=poly_record_settings_locked(event[2],1,poly_seq_config.states[event[2]]-1,4,
+                                                     poly_unison_make(event[3],event[4]));
             return 1;
         }
         if(event[1]==0x414e4c47u) {poly_analog_publish_locked();return 1;}

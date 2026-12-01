@@ -765,8 +765,21 @@ voices, and checks that finite gates can be reused while an infinite first
   `test_st_arp_view_emu.py` with the same bank verifies that stale ARP pages
   disappear on digital and analog POLY masters and slaves in both modes,
   and that independent tracks keep them. It also sends native encoder events
-  through all 51 UNISON values in both directions on digital and analog tracks.
+  through all 26 UNISON values (OFF and 2-cent steps, POLY 1.11) in both
+  directions on digital and analog tracks, and through the seven SPREAD values
+  on knob F, which return after UNISON goes OFF and on again.
   Model notifications and synthesis are fixture boundaries.
+
+`tests/test_st_poly_spread_emu.py --bank BANK.smz4` (POLY 1.11, plain
+Unicorn, no EMAC; run by the common regressions with `--unicorn-python`)
+runs the bank's own `poly_native` publication on a big-endian working block
+for P.MOD, M.MOD, 2/3/4-voice, analog and five-group layouts: each voice's PAN
+word (row word `2Fh`) gets its SPREAD offset, clamped to `100h..7F00h`, after
+the M.MOD copy of the master's row, and nothing else in the block changes.
+`tests/test_st_poly.c` covers the offsets' arithmetic, the subscription, the
+UI (SPREAD on F, no keyboard while UNISON is on) and the `Bh` record: every
+digital topology with each analog shape, the rank's ends, random ranks, `Ah`
+records loading as 2-cent steps, and every single-bit corruption.
   Add `--modulation` with the EMAC-capable Unicorn to compare M.MOD and
   P.MOD on digital, analog and mixed groups against the full native
   modulation path, including deterministic LFO and controller output.

@@ -3,7 +3,12 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 #define POLY_MODE_TRACKS 10
 #define POLY_RECORD_SIZE 7
-#define POLY_UNISON_MAX 50
+/* 1.11: UNISON detune in 2-cent steps (2..50c) and SPREAD 0..6 (OFF..100%)
+ * share one per-group code: 0 = OFF, else 1 + (step-1)*7 + spread. */
+#define POLY_UNISON_CENTS 50
+#define POLY_UNISON_STEPS 25
+#define POLY_SPREAD_VALUES 7
+#define POLY_UNISON_MAX (POLY_UNISON_STEPS*POLY_SPREAD_VALUES)
 extern u32 stock_header_load(u8 *,const u8 *);
 extern void stock_header_reset(u8 *,u32);
 

@@ -340,6 +340,9 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
                 run('SP WAVETBL SYN pages (Unicorn)',[unicorn_python,'-B','tests/test_wavetable_st_page_emu.py',
                     '--stock',os.environ['SYNTAKT_STOCK'],'--bank',out/'synfact-machines.smz4','--out',out/'wavetable-pages'])
             else:skipped.append('SP WAVETBL SYN pages: set SYNTAKT_STOCK')
+        if 'poly_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            run('POLY UNISON SPREAD publication (Unicorn)',[unicorn_python,'-B','tests/test_st_poly_spread_emu.py',
+                '--bank',out/'synfact-machines.smz4'])
         run('module startup after native clearing (Unicorn)',[unicorn_python,'-B','tests/test_st_module_startup_emu.py',
             '--core',out,'--bank',out/'synfact-machines.smz4','--out',out/'module-startup.json'])
         if 'core:core_native_route_fill' in json.loads((out/'verification.json').read_text())['symbols']:
