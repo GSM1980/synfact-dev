@@ -1,8 +1,19 @@
 {
   "id": "poly-st",
   "title": "POLY",
-  "latest": "1.10.2",
+  "latest": "1.11.0",
   "entries": [
+    {
+      "version": "1.11.0",
+      "date": "2026-12-01",
+      "commits": [
+        {
+          "sha": "3a29529",
+          "date": "2026-12-01",
+          "subject": "POLY 1.11.0: UNISON SPREAD, 2-cent detune steps"
+        }
+      ]
+    },
     {
       "version": "1.10.2",
       "date": "2026-11-28",
@@ -11,6 +22,11 @@
           "sha": "0ff0c6e",
           "date": "2026-11-30",
           "subject": "Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st"
+        },
+        {
+          "sha": "86d99b6",
+          "date": "2026-11-30",
+          "subject": "Changelogs: core 2.10.0"
         },
         {
           "sha": "68bac0d",

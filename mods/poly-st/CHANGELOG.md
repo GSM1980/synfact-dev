@@ -1,10 +1,15 @@
 # Changelog: POLY
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.10.2.
+Generated from git history by `tools/changelog.py`. Latest version: 1.11.0.
+
+## 1.11.0 (2026-12-01)
+
+- POLY 1.11.0: UNISON SPREAD, 2-cent detune steps (`3a29529`, 2026-12-01)
 
 ## 1.10.2 (2026-11-28)
 
 - Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
+- Changelogs: core 2.10.0 (`86d99b6`, 2026-11-30)
 - Keep Modulation Skip active in POLY M.MOD (`68bac0d`, 2026-11-28)
 
 ## 1.10.1 (2026-11-28)

@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.10.0.
 ## 2.10.0 (2026-11-30)
 
 - Core 2.10.0: factory erase of the banks and the sample library (`ffaa122`, 2026-11-30)
+- Changelogs: core 2.10.0 (`86d99b6`, 2026-11-30)
 
 ## 2.9.3 (2026-11-28)
 

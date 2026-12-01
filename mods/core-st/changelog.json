@@ -11,6 +11,11 @@
           "sha": "ffaa122",
           "date": "2026-11-30",
           "subject": "Core 2.10.0: factory erase of the banks and the sample library"
+        },
+        {
+          "sha": "86d99b6",
+          "date": "2026-11-30",
+          "subject": "Changelogs: core 2.10.0"
         }
       ]
     },
