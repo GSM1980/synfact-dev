@@ -21,6 +21,11 @@
           "sha": "4a4cc9a",
           "date": "2026-12-01",
           "subject": "Verify MD 0.4 against the validated DSP output"
+        },
+        {
+          "sha": "02509d1",
+          "date": "2026-12-01",
+          "subject": "Record the MD 0.4 verification"
         }
       ]
     },

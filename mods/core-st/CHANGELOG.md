@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.10.1.
 ## 2.10.1 (2026-12-01)
 
 - Core 2.10.1: a missing library sample no longer blocks the pool (`727f607`, 2026-12-01)
+- Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
 
 ## 2.10.0 (2026-11-30)
 

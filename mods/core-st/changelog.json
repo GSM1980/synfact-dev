@@ -11,6 +11,11 @@
           "sha": "727f607",
           "date": "2026-12-01",
           "subject": "Core 2.10.1: a missing library sample no longer blocks the pool"
+        },
+        {
+          "sha": "19d807f",
+          "date": "2026-12-01",
+          "subject": "Changelogs: core 2.10.1"
         }
       ]
     },

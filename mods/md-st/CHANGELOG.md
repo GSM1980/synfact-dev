@@ -7,6 +7,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.4.
 - MD 0.4: sustain eight PI, TRX and EFM voices (`fdf364a`, 2026-12-01)
 - Update the MD 0.4 changelog (`3158535`, 2026-12-01)
 - Verify MD 0.4 against the validated DSP output (`4a4cc9a`, 2026-12-01)
+- Record the MD 0.4 verification (`02509d1`, 2026-12-01)
 
 ## 0.3 (2026-11-24)
 

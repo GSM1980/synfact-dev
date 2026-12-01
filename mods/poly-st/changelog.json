@@ -16,6 +16,11 @@
           "sha": "b15dd37",
           "date": "2026-12-01",
           "subject": "Changelogs: POLY 1.11.0"
+        },
+        {
+          "sha": "19d807f",
+          "date": "2026-12-01",
+          "subject": "Changelogs: core 2.10.1"
         }
       ]
     },
