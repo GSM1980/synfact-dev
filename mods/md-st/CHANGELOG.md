@@ -1,10 +1,15 @@
 # Changelog: MD MACHINEDRUM
 
-Generated from git history by `tools/changelog.py`. Latest version: 0.3.
+Generated from git history by `tools/changelog.py`. Latest version: 0.4.
+
+## 0.4 (2026-12-01)
+
+- MD 0.4: sustain eight PI, TRX and EFM voices (`fdf364a`, 2026-12-01)
 
 ## 0.3 (2026-11-24)
 
 - Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
+- Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
 - Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
 - Changelogs: core 2.10.0 (`86d99b6`, 2026-11-30)
 - Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1 (`782b676`, 2026-11-25)
