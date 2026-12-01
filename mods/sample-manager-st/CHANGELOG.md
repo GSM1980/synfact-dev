@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.3.2.
 
 ## 1.3.2 (2026-11-25)
 
+- Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
 - Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
 - Changelogs: core 2.10.0 (`86d99b6`, 2026-11-30)
 - Sort Sample Manager folders and samples alphabetically (`b03ab1c`, 2026-11-25)

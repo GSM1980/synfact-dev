@@ -8,6 +8,11 @@
       "date": "2026-11-30",
       "commits": [
         {
+          "sha": "b15dd37",
+          "date": "2026-12-01",
+          "subject": "Changelogs: POLY 1.11.0"
+        },
+        {
           "sha": "f72a95c",
           "date": "2026-11-30",
           "subject": "Recorder 1.4.3: take in fixed high RAM, FX TRK source, slower knobs"

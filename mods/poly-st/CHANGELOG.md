@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.11.0.
 ## 1.11.0 (2026-12-01)
 
 - POLY 1.11.0: UNISON SPREAD, 2-cent detune steps (`3a29529`, 2026-12-01)
+- Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
 
 ## 1.10.2 (2026-11-28)
 

@@ -11,6 +11,11 @@
           "sha": "3a29529",
           "date": "2026-12-01",
           "subject": "POLY 1.11.0: UNISON SPREAD, 2-cent detune steps"
+        },
+        {
+          "sha": "b15dd37",
+          "date": "2026-12-01",
+          "subject": "Changelogs: POLY 1.11.0"
         }
       ]
     },
