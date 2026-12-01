@@ -1,4 +1,12 @@
-# Syntakt core 2.10.0
+# Syntakt core 2.10.1
+
+**A missing library sample no longer blocks the pool.** A project slot that
+names a library sample the library no longer holds (for example after a
+factory erase of the library and new uploads) stays empty during a runtime
+load, as it already did at boot, instead of failing every Sample Manager
+load with `AUDIO ERROR`. See [SAMPLE-POOL.md](SAMPLE-POOL.md).
+
+## Core 2.10.0
 
 **Factory erase.** The official Elektron OS never reads the eMMC areas
 Synfact owns, so installing it leaves the banks, module settings and sample

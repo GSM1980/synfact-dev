@@ -301,11 +301,24 @@ static u32 allocate(u32 bytes)
     }while(again);return at;
 }
 struct stream {u8 buffer[992];u32 used,dst,total,done;};
+/* *opened: 0 not tried, 1 open, -1 no library (both catalogue windows
+ * blank), -2 the library could not be read. Returns 1 found, 0 missing,
+ * -1 unreadable. 2.10.1: a library sample the project names but the library
+ * no longer holds (a factory erase, then new uploads, or none) is missing, as
+ * at boot: its slot stays empty and a later sync tries it again. It no longer
+ * fails the whole pool. A read or corruption error still does. */
+static int library_file(struct st_hzfs *fs,int *opened,u32 n,struct st_sample_entry *e)
+{
+    int r;
+    if(!*opened){r=core_hzfs_open(fs,&core_hzfs_native_io);*opened=r==1?1:r==ST_HZ_ABSENT?-1:-2;}
+    if(*opened==-2)return -1;
+    return *opened>0 && find_file(fs,n&0x7fff,e) && e->frames;
+}
 /* Dry-run the same first-fit allocation/order as sync, including holes,
  * aliases and page padding. Refuse before RETIRE/BEGIN can change AUDIO. */
 static int preflight(struct st_hzfs *fs,int *opened)
 {
-    u32 pointer[128],bytes[128],i,j,n,at,end,again;u16 code[128];
+    u32 pointer[128],bytes[128],i,j,n,at,end,again;u16 code[128];int r;
     struct st_sample_entry e;
     for(i=0;i<128;i++){
         code[i]=state->wanted[i]==state->code[i]?state->code[i]:0;
@@ -317,8 +330,7 @@ static int preflight(struct st_hzfs *fs,int *opened)
         if(n<=64){code[i]=n;pointer[i]=state->stock_pointer[n-1];bytes[i]=0;continue;}
         for(j=0;j<128;j++)if(code[j]==n && bytes[j])break;
         if(j<128){code[i]=n;pointer[i]=pointer[j];bytes[i]=bytes[j];continue;}
-        if(!*opened){*opened=core_hzfs_open(fs,&core_hzfs_native_io)==1;if(!*opened)return -1;}
-        if(!find_file(fs,n&0x7fff,&e) || !e.frames)return -1;
+        r=library_file(fs,opened,n,&e);if(r<0)return -1;if(!r)continue;
         if(e.frames>(CORE_POOL_END-CORE_POOL_PCM)/2)return -2;
         n=(2*e.frames+2047)&~2047u;at=CORE_POOL_PCM;
         do{
@@ -351,7 +363,7 @@ static int sink(void *context,u32 at,u32 bytes,void *data)
 int core_pool_sync(void)
 {
     struct st_hzfs fs;struct st_sample_entry e;struct stream stream;
-    u32 i,j,n,frames,pointer,bytes,ordinal=0,ch,first,checksum;u8 payload[4];int opened=0,result=1;
+    u32 i,j,n,frames,pointer,bytes,ordinal=0,ch,first,checksum;u8 payload[4];int opened=0,result=1,found;
     if(!state || !state->boot_finished || state->fault || core_pool_busy || !*(volatile u32 *)0x43bdd824u)return -1;
     if(state->query){volatile u32 *m=(void *)0x10000800u;
         for(i=0;i<200 && m[6]>>16!=state->query;i++)sleep();
@@ -378,8 +390,11 @@ int core_pool_sync(void)
         if(frames){
             wr(payload,pointer);if(send(5,i|slot_bits(ch),frames,payload,4)!=1){result=-1;goto done;}
         }else if(n&CORE_POOL_HZ){
-            if(!opened){opened=core_hzfs_open(&fs,&core_hzfs_native_io)==1;if(!opened){result=-1;goto done;}}
-            if(!find_file(&fs,n&0x7fff,&e) || !e.frames || e.frames>(CORE_POOL_END-CORE_POOL_PCM)/2){result=-1;goto done;}
+            /* Missing (library_file): the slot stays empty, as at boot. */
+            found=library_file(&fs,&opened,n,&e);
+            if(found<0){result=-1;goto done;}
+            if(!found){core_pool_report[3]++;continue;}
+            if(e.frames>(CORE_POOL_END-CORE_POOL_PCM)/2){result=-1;goto done;}
             ch=channels_of(&e);frames=e.frames/kind_count(ch);bytes=(2*e.frames+3)&~3u;pointer=allocate(bytes);
             if(!pointer){result=-2;goto done;}
             core_pool_ui_file(n,++ordinal,bytes);
@@ -394,7 +409,7 @@ int core_pool_sync(void)
         }
         entry(i,frames,pointer,ch);state->code[i]=n;state->first[i]=first;state->file_crc[i]=checksum;
     }
-done:if(opened)core_hzfs_close(&fs);account();core_pool_busy=0;return result;
+done:if(opened>0)core_hzfs_close(&fs);account();core_pool_busy=0;return result;
 }
 CORE_HOT int core_pool_cached_name(u32 code,char *out)
 {

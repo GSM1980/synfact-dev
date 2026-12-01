@@ -158,6 +158,14 @@ allocation happens in the audio interrupt. Insufficient space and transfer
 failures are reported. The previous project record is restored on failure;
 an uncertain receiver timeout quarantines further reuse until reboot.
 
+Core 2.10.1: a runtime load treats a library sample the project names but
+the library no longer holds, or no library at all, as boot does: that slot
+stays empty, keeps its reference in the project and is tried again on the
+next load. Before, such a slot failed every later load with `AUDIO ERROR`,
+whatever was being added or removed; a factory erase of the library followed
+by new uploads left projects in that state. A library that cannot be read
+(an IO or catalogue error) still fails the load.
+
 Core 2.3 dry-runs all requested allocations before sending any retire/load
 command. Page padding, shared sample aliases and fragmentation use the same
 first-fit rules as the transfer. Capacity rejection therefore transfers no

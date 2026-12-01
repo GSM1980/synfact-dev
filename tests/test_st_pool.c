@@ -319,7 +319,7 @@ int main(void)
         for(i=0;i<128;i++)state->wanted[i]=state->code[i];
         state->wanted[66]=0x8002;
         entry(64,(CORE_POOL_END-CORE_POOL_PCM)/2,CORE_POOL_PCM,1);
-        assert(preflight(&fs,&opened)==-2);if(opened)core_hzfs_close(&fs);
+        assert(preflight(&fs,&opened)==-2);if(opened>0)core_hzfs_close(&fs);
         assert(receiver_calls==calls && state->pointer[64]==saved_pointer && !state->frames[66]);
         core_pool_write(PROJECT,state->wanted);assert(core_pool_sync()==-2);
         assert(receiver_calls==calls && state->pointer[64]==saved_pointer && !state->frames[66]);
@@ -327,11 +327,11 @@ int main(void)
         entry(64,(CORE_POOL_END-CORE_POOL_PCM-4096)/2,CORE_POOL_PCM+2048,1);
         entry(65,0,0,1);state->code[65]=0;state->wanted[65]=0;
         entry(0,0,0,1);state->code[0]=0;state->wanted[0]=0;
-        opened=0;assert(preflight(&fs,&opened)==-2);if(opened)core_hzfs_close(&fs);
+        opened=0;assert(preflight(&fs,&opened)==-2);if(opened>0)core_hzfs_close(&fs);
         /* A two-page free tail fits exactly. Removal frees the old extent. */
         entry(64,(CORE_POOL_END-CORE_POOL_PCM-4096)/2,CORE_POOL_PCM,1);
-        opened=0;assert(preflight(&fs,&opened)==1);if(opened)core_hzfs_close(&fs);
-        state->wanted[64]=0;opened=0;assert(preflight(&fs,&opened)==1);if(opened)core_hzfs_close(&fs);
+        opened=0;assert(preflight(&fs,&opened)==1);if(opened>0)core_hzfs_close(&fs);
+        state->wanted[64]=0;opened=0;assert(preflight(&fs,&opened)==1);if(opened>0)core_hzfs_close(&fs);
         /* Two new files: the first fits, the second does not. Neither may
          * reach AUDIO, and the existing large descriptor stays published. */
         entry(64,0,0,1);state->code[64]=0;
@@ -381,6 +381,35 @@ int main(void)
     fail_allocations=1;core_pool_prepare();assert(!state && !boot && core_pool_stock_bytes==256);
     page=core_pool_stock_page(0);for(i=0;i<2048;i++)assert(!page[i]);fail_allocations=0;
     fail_boot=1;core_pool_prepare();assert(!state && !boot);fail_boot=0;reset_state();
+    /* Core 2.10.1: a project can name a library sample that no longer exists
+     * (a factory erase of the library, then new uploads). Boot leaves its slot
+     * empty; a later sync (Sample Manager adding another sample) must too,
+     * instead of failing the whole pool with AUDIO ERROR. The reference stays
+     * in the project. */
+    assert(VirtualAlloc((void *)(CORE_POOL_PCM&~0xffffu),0x20000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE)==(void *)(CORE_POOL_PCM&~0xffffu));
+    memset(PROJECT,0,512);core_pool_read(PROJECT,entries);entries[64]=0xf000;core_pool_write(PROJECT,entries);
+    {u32 missing=core_pool_report[3];
+     core_pool_prepare();for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);core_pool_boot_release();
+     assert(core_pool_report[3]==missing+1 && !state->frames[64] && !state->code[64]);}
+    for(i=0;i<128;i++){receiver_table[2*i]=state->frames[i];receiver_table[2*i+1]=state->pointer[i];receiver_channels[i]=1;}
+    core_pool_read(PROJECT,entries);entries[65]=0x8002;core_pool_write(PROJECT,entries);
+    ui_files=0;ui_files_allowed=1;assert(core_pool_sync()==1);ui_files_allowed=0;
+    assert(ui_files==1 && state->code[65]==0x8002 && state->frames[65]==1100 && receiver_table[130]==1100);
+    assert(!state->frames[64] && !state->code[64] && !receiver_table[128]);
+    core_pool_read(PROJECT,entries);assert(entries[64]==0xf000 && entries[65]==0x8002);
+    /* Removing a slot syncs the same record: it succeeds as well. */
+    entries[65]=0;core_pool_write(PROJECT,entries);assert(core_pool_sync()==1 && !receiver_table[130] && !state->frames[65]);
+    /* A library that cannot be read still refuses the sync, as before. */
+    entries[65]=0x8002;core_pool_write(PROJECT,entries);
+    io_fail=1;assert(core_pool_sync()==-1 && !state->frames[65]);io_fail=0;
+    /* No library at all (both catalogue windows blank, a factory erase):
+     * every library slot is missing; once the library is back, a sync loads it. */
+    {static unsigned char saved[2][0x80000];memcpy(saved,disk,sizeof(saved));memset(disk,0,sizeof(saved));
+     assert(core_pool_sync()==1 && !state->frames[65] && !state->code[65] && !receiver_table[130]);
+     memcpy(disk,saved,sizeof(saved));}
+    ui_files_allowed=1;assert(core_pool_sync()==1);ui_files_allowed=0;
+    assert(state->frames[65]==1100 && receiver_table[130]==1100 && !state->frames[64]);
+    reset_state();assert(VirtualFree((void *)(CORE_POOL_PCM&~0xffffu),0,MEM_RELEASE));
     if(waves)fw_free(waves);if(saved_record)fw_free(saved_record);assert(!live);
     assert(VirtualFree(project_ram,0,MEM_RELEASE));
     assert(VirtualFree((void *)0x10000000u,0,MEM_RELEASE));assert(VirtualFree((void *)0x43bd0000u,0,MEM_RELEASE));
