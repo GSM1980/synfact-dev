@@ -233,8 +233,11 @@ def target(cc, sgdk, work, quick):
     for voice in md_port.VOICES:
         def bench(voice=voice):
             objs = []
+            # OH shares the closed hi-hat kernel, including on the C reference path.
+            shared = (MOD / md_port.voice_source('trx_ch'),) if voice == 'trx_oh' else ()
             for src in (MOD / md_port.voice_source(voice), ROOT / 'tests' / 'md_st_bench.c',
-                        MOD / 'audio' / 'md-runtime.c', MOD / 'audio' / 'md-tables.c', *NATIVE_SUPPORT):
+                        MOD / 'audio' / 'md-runtime.c', MOD / 'audio' / 'md-tables.c',
+                        *shared, *NATIVE_SUPPORT):
                 o = work / ('t-%s-%s.o' % (voice, src.stem))
                 run([tool('gcc')] + cflags + ['-DVOICE=' + voice, '-I', MOD / 'audio', '-I', MOD, '-c', src, '-o', o], env=env)
                 objs.append(o)
