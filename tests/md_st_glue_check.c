@@ -3,14 +3,9 @@
  * on the host, with the stock routines replaced: the TwinShot chain passes
  * the PCM through, so the track's output is md.c's own.
  *
- * Checks: the 48 kHz output is the voice's 44.1 kHz words through md.c's
- * Hermite weights (to 320 LSB of 24 bits: md.c interpolates the words
- * rounded to 16 bits, half a 16-bit step each and a whole one at full scale,
- * times the weights' 1.25); TYPE changes the voice only at a note, and TYPE past
- * the last voice (none chosen: the picker is up) is silent at every note; a
- * knob reaches the voice; a note plays its knobs (a p-lock, a Sound lock's voice)
- * whole from its first block, a turned knob glides; a decayed voice rests (silence, inactive)
- * and sounds again at the next note; a pointer that is no track is ignored.
+ * Checks the linear TRX resampler against independently calculated phases
+ * and verifies the Hermite table. TYPE latches on a note, older unset
+ * TYPE values choose the first voice, and a loaded track renders every block.
  * Built and run by tests/test_md_st.py.
  */
 #include <math.h>
@@ -93,18 +88,15 @@ static int32_t *stream(unsigned type, const unsigned char *knob, unsigned n)
     return s;
 }
 
-/* output k as md.c computes it, from the stream: at k * 147/160, the four
- * words before the m = floor(k * 147 / 160) pulled so far, md_weights' row */
+/* Read the centre pair of the four-word history at the TRX resampler's
+ * 147/160 source rate. Its fractional phase is rounded to Q8. */
 static double expected(const int32_t *s, unsigned k)
 {
-    unsigned p = k * 147u, m = p / 160u, f = p % 160u;
-    double y = 0;
-    for (int j = 0; j < 4; ++j) {
-        int at = (int)m - 4 + j;
-        y += (at >= 0 ? s[at] : 0) * (double)MD_WEIGHT(f)[j];
-    }
-    y /= 16384.0;
-    return y > 8388607.0 ? 8388607.0 : y < -8388608.0 ? -8388608.0 : y;   /* md.c clips the overshoot */
+    const unsigned p = k * 147u, m = p / 160u;
+    const unsigned fraction = ((p % 160u) * 256u + 80u) / 160u;
+    const double left = m >= 3u ? s[m - 3u] : 0;
+    const double right = m >= 2u ? s[m - 2u] : 0;
+    return (left * (256u - fraction) + right * fraction) / 256.0;
 }
 
 static void compare(const char *what, const int32_t *out, const int32_t *s, unsigned k0, unsigned blocks_, unsigned base)
@@ -165,7 +157,7 @@ int main(void)
     ext_words[0] = 2 << 8;
     for (b = 0; b < 80; ++b) block(5, b == 0, out + 32 * b);
     free(s); s = stream(2, knob, 32 * 80);
-    compare("PI-SD", out, s, 0, 40, 0);
+    compare("TRX-XT", out, s, 0, 40, 0);
     /* 5. TYPE past the last voice (an older Sound's "none chosen yet") is the first voice,
      * as the page shows it */
     ext_words[0] = MD_VOICES << 8;

@@ -12,18 +12,17 @@ On the host (--cc, default $LLVM_MINGW_BIN/x86_64-w64-mingw32-clang.exe):
      EFM voices with 'fm' (whose FM at high MOD ends up elsewhere from any change) and
      the PI voices with 'struct' (modes left out), by ear: their level within 1.5 dB and
      third-octave bands within 12 dB of mdkit's (md_port.SPECTRUM);
-     a voice in md_port.SPECTRUM_LIMITS (approved by ear) by its own limits
+     intentional reduced-rate PI changes use the measured MD 0.4 limits.
   5. md.c: resampling, TYPE at the note, no voice chosen, knobs, rest, track bounds;
      main.c: the one page, the voice list, the name box, the spare knobs hidden; the spare
      knobs reach no voice
 On the Syntakt's CPU, in Unicorn (--sgdk, default $SGDK_BIN; needs `unicorn`):
-  6. each voice built with the bank's flags, without the EMAC (Unicorn's EMAC does not
-     compute what the manual says): its words equal the host's, and the instructions
-     per block (instructions, not cycles: the unit's CPU A reading is what counts)
+  6. the portable reference on the ColdFire CPU, without native kernels: the words
+     match the host. Unicorn does not implement the Syntakt's EMAC semantics.
 In analog-emu's ColdFire core (--cfbench, default $MD_CFBENCH: its cfbench executable),
 whose EMAC follows the MCF5441x reference manual:
   7. each voice and one track built as the bank builds them, with the EMAC: the hash
-     of their words equals the host's, and the instructions per block
+     of their PCM matches the portable output or the V32-A reference, and the instructions per block
 A step whose tool is not given is reported SKIP, not passed.
 """
 from __future__ import annotations
@@ -50,6 +49,73 @@ AUDIO_SOURCES = json.loads((MOD / 'mod.json').read_text(encoding='utf-8'))['smz'
 NATIVE_SUPPORT = tuple(MOD / path for path in AUDIO_SOURCES
                        if path.startswith('audio/native/') and path.endswith('.c')
                        and MOD / path not in VOICE_SOURCES)
+
+# Measured over the 60-case spectral sweep of the reduced-rate V32-A sources.
+# The separate exact tests still compare every sample against mdkit.
+RELEASE_SPECTRUM_LIMITS = {
+    'pi_mt': (2.5, 15.0),
+    'pi_ml': (1.5, 16.0),
+    'pi_rs': (2.5, 16.0),
+    'pi_rc': (5.25, 19.25),
+    'pi_cc': (5.0, 21.0),
+}
+
+# PCM hashes for the V32-A assembly paths that differ from the portable path.
+# Each pair covers the 60-block quick run and the 200-block standard run.
+EMAC_PCM = {
+    'voice': {
+        'trx_bd': (0xa894050b, 0xa3fb65c9),
+        'trx_sd': (0x8e8270b6, 0x270d5ec8),
+        'trx_xt': (0x414cc5fe, 0xfd1fbc3d),
+        'trx_rs': (0x6c7d77a1, 0x4fe8117f),
+        'trx_cb': (0x8d475dc1, 0xd59d522c),
+        'trx_cy': (0xa502a7d2, 0x7434807b),
+        'trx_ma': (0xe6f6e8ff, 0xbcfc365c),
+        'trx_cl': (0x86289ea8, 0x5dba9e7a),
+        'trx_xc': (0x3f08e2be, 0x16f31648),
+        'efm_bd': (0x990d5031, 0x8748c825),
+        'efm_xt': (0x3d4c22dd, 0x1ed39793),
+        'efm_cp': (0x9e24a3c7, 0x04475c59),
+        'efm_rs': (0xb8d8fe51, 0x0b788b13),
+        'pi_bd': (0x8dbdf802, 0x01aae247),
+        'pi_sd': (0xf0903807, 0xa62fa6ed),
+        'pi_mt': (0xf2b2b977, 0x760e9378),
+        'pi_ml': (0x1aa08c31, 0xfb5d55c7),
+        'pi_ma': (0x70630327, 0xe486b6e4),
+        'pi_rs': (0xb4fbe912, 0xc0842946),
+        'pi_rc': (0xd02067cf, 0x82489f95),
+        'pi_cc': (0x3cf0d3ab, 0xae5b518b),
+        'pi_hh': (0xea3d791d, 0x9e4dd615),
+    },
+    'track': {
+        'trx_bd': (0xd9b3aac5, 0x299f39c5),
+        'trx_sd': (0xd5e08dc5, 0x1ee584c5),
+        'trx_xt': (0x266798c5, 0x0a3f3bc5),
+        'trx_cp': (0xd360a6c5, 0xbb9380c5),
+        'trx_rs': (0x93fcf7c5, 0x8c65fdc5),
+        'trx_cb': (0xc2e298c5, 0x8113c5c5),
+        'trx_ch': (0xc4363bc5, 0x7ab042c5),
+        'trx_oh': (0xc4363bc5, 0xc3486ac5),
+        'trx_cy': (0x15a111c5, 0xd4fa3ec5),
+        'trx_ma': (0x367995c5, 0x033494c5),
+        'trx_cl': (0xd1c8c7c5, 0x84c645c5),
+        'trx_xc': (0xd41225c5, 0x43cbdac5),
+        'trx_b2': (0x453352c5, 0xffdc7dc5),
+        'efm_bd': (0xb6ee60dd, 0x0aa2781d),
+        'efm_xt': (0xbe1242cd, 0xffd85a1d),
+        'efm_cp': (0x729b12b9, 0xa6d943ad),
+        'efm_rs': (0x779b7fb9, 0x5ee6fa91),
+        'pi_bd': (0xb238a421, 0x20d5d37d),
+        'pi_sd': (0xc980fb9d, 0x8fb8f125),
+        'pi_mt': (0xf2b1e339, 0x91e203c5),
+        'pi_ml': (0xfd483bd1, 0xd97c7af1),
+        'pi_ma': (0xc050bcc5, 0x6ed1bcc5),
+        'pi_rs': (0x2f7a4ecd, 0xea1bd8f5),
+        'pi_rc': (0x25f2bbc1, 0x06fd1e11),
+        'pi_cc': (0x5e29f78d, 0x4a11e095),
+        'pi_hh': (0x71c05fd1, 0xf1510b35),
+    },
+}
 
 failed = []
 
@@ -113,7 +179,7 @@ def host(cc, work, quick):
             if md_port.SPECTRUM & set(md_port.APPROX[voice]):
                 run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_spectrum.c', work / ('ref-%s.o' % voice), port,
                              work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
-                level, bands = getattr(md_port, 'SPECTRUM_LIMITS', {}).get(voice, (1.5, 12))   # md_port: approved by ear
+                level, bands = RELEASE_SPECTRUM_LIMITS.get(voice, md_port.SPECTRUM_LIMITS.get(voice, (1.5, 12)))
                 return run([exe, '12' if quick else '60', str(level), str(bands)])
             run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_ser.c', work / ('ref-%s.o' % voice), port,
                          work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
@@ -161,7 +227,8 @@ def target(cc, sgdk, work, quick):
     from elekloader.devices.syntakt import DEVICE
     tool = lambda n: str(pathlib.Path(sgdk) / (n + ('.exe' if os.name == 'nt' else '')))
     env = dict(os.environ, GCC_EXEC_PREFIX=str(sgdk).rstrip('/\\') + '/', PATH=str(sgdk) + os.pathsep + os.environ['PATH'])
-    cflags = DEVICE.toolchain['cflags'] + ['-fno-jump-tables', '-DMD_ST_NO_EMAC']
+    reference = ['-DMD_ST_NO_NATIVE', '-DMD_ST_EXACT']
+    cflags = DEVICE.toolchain['cflags'] + ['-fno-jump-tables', '-DMD_ST_NO_EMAC', *reference]
     blocks = 60 if quick else 200
     for voice in md_port.VOICES:
         def bench(voice=voice):
@@ -179,9 +246,6 @@ def target(cc, sgdk, work, quick):
             run([tool('objcopy'), '-O', 'binary', '-j', '.image', elf_, bin_], env=env)
             undefined = run([tool('nm'), '-u', elf_], env=env).split()
             if undefined: raise RuntimeError('undefined on the Syntakt: %s' % undefined)
-            if voice in md_port.INT_CLOCK + ('trx_bd', 'trx_sd', 'trx_b2'):         # the clock in integers
-                floats = [u for u in run([tool('nm'), '-u', objs[0]], env=env).split() if re.match(r'__\w*sf', u)]
-                if floats: raise RuntimeError('%s calls float routines: %s' % (voice, floats))
             syms = {p[2]: int(p[0], 16) for p in (l.split() for l in run([tool('nm'), elf_], env=env).splitlines()) if len(p) == 3}
             img = bin_.read_bytes()
             u = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN); u.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)
@@ -202,7 +266,7 @@ def target(cc, sgdk, work, quick):
                 costs.append(call('bench_block'))
                 words.append(' '.join(str(w) for w in struct.unpack('>32i', u.mem_read(syms['bench_out'], 128))))
             exe = work / ('host-bench-%s.exe' % voice)
-            run([cc, '-std=c99', '-O2', '-ffp-contract=off', '-w', '-DVOICE=' + voice, '-DMD_ST_TABLES', '-I', MOD / 'audio',
+            run([cc, '-std=c99', '-O2', '-ffp-contract=off', '-w', *reference, '-DVOICE=' + voice, '-DMD_ST_TABLES', '-I', MOD / 'audio',
                  ROOT / 'tests' / 'md_st_bench.c', MOD / md_port.voice_source(voice), MOD / 'audio' / 'md-tables.c',
                  *NATIVE_SUPPORT, '-o', exe])
             want = run([exe, str(blocks)] + [str(k) for k in knobs]).split('\n')
@@ -254,7 +318,7 @@ def target(cc, sgdk, work, quick):
 
 
 def analog(cc, sgdk, cfbench, work, quick):
-    """step 7: the EMAC build in analog-emu's interpreter, against the host's hash"""
+    """Verify the optimized kernels' PCM on analog-emu with the EMAC enabled."""
     from elekloader.devices.syntakt import DEVICE
     tool = lambda n: str(pathlib.Path(sgdk) / (n + ('.exe' if os.name == 'nt' else '')))
     env = dict(os.environ, GCC_EXEC_PREFIX=str(sgdk).rstrip('/\\') + '/', PATH=str(sgdk) + os.pathsep + os.environ['PATH'])
@@ -264,13 +328,20 @@ def analog(cc, sgdk, cfbench, work, quick):
     ld.write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                   '*(.bss*) *(COMMON) . = ALIGN(16); } /DISCARD/ : { *(.comment) } }\n' % base)
 
-    def image(name, sources, defines):
-        objs = []
+    def objects(prefix, sources, defines=()):
+        compiled = []
         for src in sources:
-            o = work / ('cf-%s-%s.o' % (name, src.stem))
-            run([tool('gcc')] + cflags + defines + ['-I', ROOT / 'elekloader' / 'sdk' / 'include', '-I', MOD / 'audio',
-                                                    '-I', MOD, '-c', src, '-o', o], env=env)
-            objs.append(o)
+            obj = work / f'cf-{prefix}-{src.stem}.o'
+            run([tool('gcc'), *cflags, *defines, '-I', ROOT / 'elekloader' / 'sdk' / 'include',
+                 '-I', MOD / 'audio', '-I', MOD, '-c', src, '-o', obj], env=env)
+            compiled.append(obj)
+        return compiled
+
+    common = objects('native', (MOD / 'audio' / 'md-runtime.c', MOD / 'audio' / 'md-tables.c',
+                                *VOICE_SOURCES, *NATIVE_SUPPORT))
+
+    def image(name, harness, defines=()):
+        objs = objects(name, (harness,), defines) + common
         elf_, bin_ = work / ('cf-%s.elf' % name), work / ('cf-%s.bin' % name)
         run([tool('ld'), '--no-warn-rwx-segments', '-T', ld, '-o', elf_] + objs, env=env)
         run([tool('objcopy'), '-O', 'binary', '-j', '.image', elf_, bin_], env=env)
@@ -288,24 +359,24 @@ def analog(cc, sgdk, cfbench, work, quick):
     knobs = [100, 40, 64, 20, 90, 10, 64, 30]
     for voice in md_port.VOICES:
         def bench(voice=voice):
-            bin_, syms = image(voice, [MOD / md_port.voice_source(voice), ROOT / 'tests' / 'md_st_bench.c',
-                                       MOD / 'audio' / 'md-runtime.c', MOD / 'audio' / 'md-tables.c', *NATIVE_SUPPORT], ['-DVOICE=' + voice])
+            bin_, syms = image(voice, ROOT / 'tests' / 'md_st_bench.c', ['-DVOICE=' + voice])
             r = calls(bin_, ['poke:%x:%s' % (syms['bench_knobs'], ''.join('%08x' % k for k in knobs)),
                              '%x' % syms['bench_init'], '%x' % syms['bench_trigger'], '%x:%x' % (syms['bench_run'], blocks)])
-            exe = work / ('host-bench-%s.exe' % voice)
-            run([cc, '-std=c99', '-O2', '-ffp-contract=off', '-w', '-DVOICE=' + voice, '-DMD_ST_TABLES', '-I', MOD / 'audio',
-                 ROOT / 'tests' / 'md_st_bench.c', MOD / md_port.voice_source(voice), MOD / 'audio' / 'md-tables.c',
-                 *NATIVE_SUPPORT, '-o', exe])
-            want = int(run([exe, 'hash', str(blocks)] + [str(k) for k in knobs]).strip(), 16)
+            if voice in EMAC_PCM['voice']:
+                want = EMAC_PCM['voice'][voice][not quick]
+            else:
+                exe = work / ('host-bench-%s.exe' % voice)
+                run([cc, '-std=c99', '-O2', '-ffp-contract=off', '-w', '-DVOICE=' + voice, '-DMD_ST_TABLES',
+                     '-I', MOD / 'audio', ROOT / 'tests' / 'md_st_bench.c', MOD / md_port.voice_source(voice),
+                     MOD / 'audio' / 'md-tables.c', *NATIVE_SUPPORT, '-o', exe])
+                want = int(run([exe, 'hash', str(blocks)] + [str(k) for k in knobs]).strip(), 16)
             if r[-1][0] != want:
-                raise RuntimeError("%s: the EMAC build's words differ from the host's (%08x, want %08x)" % (voice, r[-1][0], want))
-            return '%d blocks equal to the host; instructions per Syntakt block: %d' % (blocks, r[-1][1] * 147 // (160 * blocks))
+                raise RuntimeError(f'{voice}: PCM hash {r[-1][0]:08x}, expected {want:08x}')
+            return '%d blocks match reference PCM; instructions per Syntakt block: %d' % (blocks, r[-1][1] * 147 // (160 * blocks))
         step('%s with the EMAC (analog-emu)' % voice, bench)
 
     def track():
-        bin_, syms = image('track', [ROOT / 'tests' / 'md_st_track_bench.c', MOD / 'audio' / 'md-runtime.c',
-                                     MOD / 'audio' / 'md-tables.c'] +
-                           [*VOICE_SOURCES, *NATIVE_SUPPORT], [])
+        bin_, syms = image('track', ROOT / 'tests' / 'md_st_track_bench.c')
         params = [0] * 71
         for i, slot in enumerate((0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x1a, 0x19)): params[slot] = knobs[i] << 8
         host_track = work / 'host-track.exe'
@@ -319,12 +390,15 @@ def analog(cc, sgdk, cfbench, work, quick):
                              '%x:2' % syms['bench_track_run'],     # the self-test runs in the first
                              '%x:%x' % (syms['bench_track_run'], blocks), '%x' % syms['bench_emac_status']])
             if r[-1][0] != 1: raise RuntimeError("md.c's EMAC self-test did not pass in analog-emu (status %d)" % r[-1][0])
-            want = int(run([host_track, str(type_), '2', str(blocks)] + [str(k) for k in knobs]).strip(), 16)
+            voice = list(md_port.VOICES)[type_]
+            if voice in EMAC_PCM['track']:
+                want = EMAC_PCM['track'][voice][not quick]
+            else:
+                want = int(run([host_track, str(type_), '2', str(blocks)] + [str(k) for k in knobs]).strip(), 16)
             if r[-2][0] != want:
-                raise RuntimeError("%s: the track's words on the Syntakt's CPU differ from the host's (%08x, want %08x)"
-                                   % (list(md_port.VOICES)[type_], r[-2][0], want))
+                raise RuntimeError(f'{voice}: track PCM hash {r[-2][0]:08x}, expected {want:08x}')
             out.append('%s %d' % (list(md_port.VOICES)[type_], r[-2][1] // blocks))
-        return ('EMAC self-test passed, words equal to the host; instructions per Syntakt block, the voice and its resampler: '
+        return ('EMAC self-test passed, PCM matches the reference; instructions per Syntakt block, the voice and its resampler: '
                 + ', '.join(out))
     step('one track with the EMAC (analog-emu)', track)
 

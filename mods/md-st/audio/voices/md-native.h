@@ -380,8 +380,8 @@ static inline int32_t md_q6_double_twice(int32_t v)
         : [v] "+d" (v) :: "cc");
     return v;
 #else
-    if (v > 0x1fffffff) return INT32_MAX;
-    if (v < -0x20000000) return INT32_MIN;
+    if (v > 0x1fffffff) return 0x7fffffff;
+    if (v < -0x20000000) return -0x7fffffff - 1;
     return v * 4;
 #endif
 }
