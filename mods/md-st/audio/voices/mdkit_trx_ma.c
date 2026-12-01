@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/ma by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_ma.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -143,13 +146,34 @@ static uint32_t trx_ma_cp_filter(unsigned i){return trx_ma_trx_model_memory(0x19
 
 
 
-static inline void trx_ma_cp_coefficients(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
+static __attribute__((noinline)) void trx_ma_cp_coefficients_calculate(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
 {
  unsigned norm=(position+trx_ma_cp_filter_a(width))&0xffffff;
  unsigned reson=(position+trx_ma_cp_filter_b(width))&0xffffff;
  uint32_t coefficient=trx_ma_cp_filter(reson);
  *feedback=trx_ma_md_acc_to_word(trx_ma_md_asl(trx_ma_md_mpy(coefficient,trx_ma_cp_norm(norm)),1));
  *square=trx_ma_md_acc_to_word(trx_ma_md_sub(0,trx_ma_md_mpy(coefficient,coefficient)));
+}
+static inline void trx_ma_cp_coefficients(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
+{
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    static struct {
+        uint32_t first, second;
+        uint32_t feedback;
+        uint32_t square;
+    } saved[16];
+    const uint32_t key = position ^ 0x80000000u;
+    const unsigned slot = (position ^ (position >> 4) ^ (3u * width)) & 15u;
+    if (saved[slot].first != key || saved[slot].second != width) {
+        trx_ma_cp_coefficients_calculate(position, width, &saved[slot].feedback, &saved[slot].square);
+        saved[slot].first = key;
+        saved[slot].second = width;
+    }
+    *feedback = saved[slot].feedback;
+    *square = saved[slot].square;
+#else
+    trx_ma_cp_coefficients_calculate(position, width, feedback, square);
+#endif
 }
 
 #ifndef MD_ST_NO_NATIVE
@@ -251,7 +275,8 @@ static void trx_ma_ma_block(mdkit_trx_ma*s){
 static void trx_ma_ma_render(void*state,float*out,unsigned frames){mdkit_trx_ma*s=state;while(frames){if(!s->pos){trx_ma_ma_boundary(s);trx_ma_ma_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((float)trx_ma_md_s24(s->block[s->pos+i])/8388608.0f):0.0f;out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
 #endif
 /* Synfact: the same render, the words themselves */
-void md_st_trx_ma_render_words(void*state,int32_t *out,unsigned frames){mdkit_trx_ma*s=state;while(frames){if(!s->pos){trx_ma_ma_boundary(s);trx_ma_ma_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((int32_t)trx_ma_md_s24(s->block[s->pos+i])):0;out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
+#include "../native/trx_output.h"
+void md_st_trx_ma_render_words(void*state,int32_t *out,unsigned frames){mdkit_trx_ma*s=state;while(frames){if(!s->pos){trx_ma_ma_boundary(s);trx_ma_ma_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, s->triggered);out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
 static const char*const trx_ma_names[8]={"ATT","SUS","REV","DAMP","RATL","RTYP","TONE","HARD"};
 const mdkit_voice mdkit_voice_trx_ma={"TRX-MA",25,8,trx_ma_names,sizeof(mdkit_trx_ma),trx_ma_ma_init,trx_ma_ma_set,trx_ma_ma_trigger,MD_ST_RENDER(trx_ma_ma_render), mdkit_trx_ma_defaults
 };

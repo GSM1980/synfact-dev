@@ -355,6 +355,21 @@ static inline void metal_output(MD_PM_T *s, uint32_t gain)
     }
     s->fraction[output] = md_w24(md_sat(pending)); s->storage.voice.gate = 0;
 }
+#elif MD_PM_PART == 6
+/* The two accumulators in the noise loop only add whole 24-bit words.
+ * The next step reads their wrapped middle words without saturation. */
+static inline void metal_noise(MD_PM_T *s, unsigned pairs)
+{
+    uint32_t a = s->storage.voice.noise_a, b = s->storage.voice.noise_b;
+    for (unsigned i = 0; i < pairs; ++i) {
+        a = (a + b) & 0xffffffu;
+        s->fraction[2 * i] = b;
+        s->fraction[2 * i + 1] = a;
+        b = (b + a) & 0xffffffu;
+    }
+    s->storage.voice.noise_a = b;
+    s->storage.voice.noise_b = a;
+}
 #endif
 #undef MD_PM_PART
 #undef MD_PM_T

@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/oh by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_oh.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -419,16 +422,57 @@ static void trx_oh_hat_boundary(mdkit_trx_oh *s)
  s->pending_trigger=0;s->triggered=1;}
  ++c->block;
 }
+#include "../native/trx-workspace.h"
+#ifdef MD_ST_TARGET
+#define trx_oh_hat_block md_st_trx_hat_block
+#else
 static void trx_oh_hat_block(mdkit_trx_oh*s)
 {
- uint32_t*w=s->workspace,a=s->noise_a,b=s->noise_b;
+#if defined(MD_EMAC) && defined(MD_AP_ACC)
+ uint32_t *w = MD_TRX_WORK(s);
+ uint32_t a = MD_EX(s->noise_a), b = MD_EX(s->noise_b);
+ const int32_t noise_gain = MD_EY(s->noise_gain);
+ for (unsigned i = 0; i < 32; ++i) {
+     const uint32_t next = a+b;
+     w[32+i] = md_w24(md_trx_sat(md_ar1s((int32_t)next, noise_gain) >> 6));
+     a=b; b=next;
+ }
+ s->noise_a=a>>8; s->noise_b=b>>8;
+#else
+ uint32_t*w=MD_TRX_WORK(s),a=s->noise_a,b=s->noise_b;
  for(unsigned i=0;i<32;++i){uint32_t sum=(a+b)&trx_oh_MD_MASK24;w[32+i]=trx_oh_md_acc_to_word(trx_oh_md_mpy(sum,s->noise_gain));a=b;b=sum;}
  s->noise_a=a;s->noise_b=b;
+#endif
  uint32_t gains[6];for(unsigned i=0;i<6;++i)gains[i]=i?s->latched_metal_gain:s->metal_gain;
  trx_oh_metal_source(w,32,s->cursors,gains,1);
  trx_oh_metal_resonant_lowpass(w,32,32,s->resonant_history,s->lowpass_index,s->lowpass_resonance);
  trx_oh_metal_difference_filter(w,32,96,s->difference_history[0],s->highpass_index,s->highpass_resonance);
  trx_oh_metal_difference_filter(w,96,32,s->difference_history[1],0x30,0);
+#if defined(MD_EMAC) && defined(MD_AP_ACC)
+ int32_t envelope = md_s(s->amplitude), gain = envelope;
+ if (s->hold_blocks) {
+     --s->hold_blocks;
+     const int32_t coefficient = MD_EY(gain);
+     for (unsigned i=0; i<32; ++i)
+         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), coefficient) >> 7);
+ } else if (s->fade_blocks) {
+     --s->fade_blocks;
+     const int32_t step = md_s(s->linear_step);
+     for (unsigned i=0; i<32; ++i) {
+         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), MD_EY(gain)) >> 7);
+         envelope -= step;
+         gain = md_trx_sat(envelope);
+     }
+     s->amplitude = md_w24(gain);
+ } else {
+     const int32_t decay = MD_EY(s->decay);
+     for (unsigned i=0; i<32; ++i) {
+         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), MD_EY(gain)) >> 7);
+         gain = md_trx_sat(md_ar1s(MD_EX(gain), decay) >> 6);
+     }
+     s->amplitude = md_w24(gain);
+ }
+#else
  uint64_t envelope=trx_oh_md_from24(s->amplitude);
  int mode=s->hold_blocks?0:s->fade_blocks?1:2;
  if(mode==0)--s->hold_blocks;else if(mode==1)--s->fade_blocks;
@@ -440,14 +484,17 @@ static void trx_oh_hat_block(mdkit_trx_oh*s)
   if(mode)gain=trx_oh_md_acc_to_word(envelope);
  }
  if(mode)s->amplitude=trx_oh_md_acc_to_word(envelope);
+#endif
 }
+#endif
 #ifndef MD_ST_TARGET
 static void trx_oh_hat_render(void*state,float*out,unsigned frames)
 {mdkit_trx_oh*s=state;while(frames){if(!s->pos){trx_oh_hat_boundary(s);trx_oh_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((float)trx_oh_md_s24(s->block[s->pos+i])/8388608):0.0f;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_trx_oh_render_words(void*state,int32_t *out,unsigned frames)
-{mdkit_trx_oh*s=state;while(frames){if(!s->pos){trx_oh_hat_boundary(s);trx_oh_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((int32_t)trx_oh_md_s24(s->block[s->pos+i])):0;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+{mdkit_trx_oh*s=state;while(frames){if(!s->pos){trx_oh_hat_boundary(s);trx_oh_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, s->triggered);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
 static const char*const trx_oh_names[]={"GAP","DEC","HPF","LPF","MTAL"};
 
 const mdkit_voice mdkit_voice_trx_oh={"TRX-OH",23,5,trx_oh_names,sizeof(mdkit_trx_oh),trx_oh_open_init,trx_oh_hat_set,trx_oh_hat_trigger,MD_ST_RENDER(trx_oh_hat_render), mdkit_trx_oh_defaults

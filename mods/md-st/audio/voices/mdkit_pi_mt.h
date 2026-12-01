@@ -8,7 +8,12 @@
 #define MDKIT_PI_MT_H
 #include "md-types.h"
 #include "mdkit_voice.h"
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+#include "../native/pi_play_clock.h"
+typedef md_pi_play_events mdkit_pi_mt_events;
+#else
 typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_mt_events;
+#endif
 typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_mt_modal;
 typedef struct mdkit_pi_mt {
  mdkit_control_clock clock; mdkit_pi_mt_events events; mdkit_pi_mt_modal body; unsigned pos, variant;
@@ -17,6 +22,8 @@ typedef struct mdkit_pi_mt {
  uint32_t feedback, feedback_previous, noise_a, noise_b, rattle_threshold, rattle_gate, rattle_tension, noise_filter;
  uint32_t block[32];
  uint32_t table_key[3], tables[24];   /* Synfact: valid, POS, TUNE; the words (native/pi_mt_block.c) */
+ uint32_t quarter_key[3];
+ int32_t quarter_coefficients[8][3];
 } mdkit_pi_mt;
 enum { MDKIT_PI_MT_PTCH, MDKIT_PI_MT_DEC, MDKIT_PI_MT_HARD, MDKIT_PI_MT_HAMR, MDKIT_PI_MT_TUNE, MDKIT_PI_MT_DAMP, MDKIT_PI_MT_SIZE, MDKIT_PI_MT_POS, MDKIT_PI_MT_CONTROLS };
 extern const mdkit_voice mdkit_voice_pi_mt;

@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/cl by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_cl.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -113,7 +116,11 @@ static inline unsigned trx_cl_md_trx_events_boundary(mdkit_control_clock *c,mdki
 /* Synfact: computed on the host by this same code (md-tables.c) */
 static uint32_t trx_cl_local_sine(unsigned index)
 {
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    return md_trx_sine_word(index);
+#else
     return md_sine_word(&md_trx_cl_sine, index);
+#endif
 }
 #else
 static uint32_t trx_cl_local_sine(unsigned index) {
@@ -301,24 +308,43 @@ static void trx_cl_cl_filter(mdkit_trx_cl*s)
     s->delay_a=w[input];s->delay_b=w[input-1];
 }
 #endif
+#include "../native/trx-workspace.h"
 static void trx_cl_cl_block(mdkit_trx_cl*s)
 {
-    uint32_t*w=s->workspace;
+    uint32_t*w=MD_TRX_WORK(s);
     if(!s->fill_count)trx_cl_cl_scan(&s->phase_a_hi,&s->phase_a_lo,trx_cl_md_asr(trx_cl_md_from24(s->pitch_a),1),w,0,32);
     else if(s->fill_count>32){for(unsigned i=0;i<32;++i)w[i]=s->click;s->fill_count-=32;}
     else{
         unsigned fill=s->fill_count;for(unsigned i=0;i<fill;++i)w[i]=s->click;
         unsigned remaining=32-fill;
+        if (!remaining && !s->phase_a_hi && !s->phase_a_lo) {
+            /* The zero-count branch reads sine(0) for all 65,536
+             * iterations. Its output and ending phase are both zero. */
+            for (unsigned i=0; i<32; ++i) w[i]=0;
+        } else {
         trx_cl_cl_scan(&s->phase_a_hi,&s->phase_a_lo,trx_cl_md_from24(remaining),w,fill,remaining?remaining:65536);
+        }
         s->fill_count=0;
     }
     trx_cl_cl_scan(&s->phase_b_hi,&s->phase_b_lo,trx_cl_md_asr(trx_cl_md_from24(s->pitch_b),1),w+32,0,32);
+#ifdef MD_EMAC
+    const int32_t dual=MD_EY(s->dual_gain), decay=MD_EY(s->decay);
+    int32_t amplitude=md_s(s->amplitude);
+    for (unsigned i=0; i<32; ++i) {
+        const int32_t second=md_trx_sat(md_ar1s(MD_EX(w[32+i]),dual)>>6);
+        const int32_t mixed=md_trx_sat(md_s(w[i])+second);
+        w[32+i]=md_w24(md_ar1s(MD_EX(mixed),MD_EY(amplitude))>>9);
+        amplitude=md_trx_sat(md_ar1s(MD_EX(amplitude),decay)>>6);
+    }
+    s->amplitude=md_w24(amplitude);
+#else
     for(unsigned i=0;i<32;++i)w[32+i]=trx_cl_md_acc_to_word(trx_cl_md_mpy(s->dual_gain,w[32+i]));
     for(unsigned i=0;i<32;++i){
         uint32_t mixed=trx_cl_md_acc_to_word(trx_cl_md_add(trx_cl_md_from24(w[i]),trx_cl_md_from24(w[32+i])));
         w[32+i]=trx_cl_md_acc_to_word(trx_cl_md_asr(trx_cl_md_mpy(s->amplitude,mixed),3));
         s->amplitude=trx_cl_md_acc_to_word(trx_cl_md_mpy(s->amplitude,s->decay));
     }
+#endif
     trx_cl_cl_filter(s);for(unsigned i=0;i<32;++i)s->block[i]=w[64+i];
 }
 #ifndef MD_ST_TARGET
@@ -339,6 +365,7 @@ static void trx_cl_cl_render(void*state,float*out,unsigned frames)
 }
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_trx_cl_render_words(void*state,int32_t *out,unsigned frames)
 {
     mdkit_trx_cl*s=state;
@@ -350,7 +377,7 @@ void md_st_trx_cl_render_words(void*state,int32_t *out,unsigned frames)
             trx_cl_cl_block(s);
         }
         unsigned n=32-s->pos;if(n>frames)n=frames;
-        for(unsigned i=0;i<n;++i)out[i]=(int32_t)trx_cl_md_s24(s->block[s->pos+i]);
+        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);
         out+=n;frames-=n;s->pos=(s->pos+n)&31;
     }
 }

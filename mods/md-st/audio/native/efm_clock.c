@@ -18,11 +18,17 @@ static int efm_clock_boundary(mdkit_control_clock *c)
 {
     const md_eclock_u32 *target = (const md_eclock_u32 *)(const void *)c->target;
     md_eclock_u32 *raw = (md_eclock_u32 *)(void *)c->raw;
-    int changed = 0;
+    uint32_t changed = 0;
     if (c->pending_valid && c->block >= c->publish_block) {
-        for (unsigned i = 0; i < c->count; ++i) c->current[i] = c->pending[i];
+        /* md_snap has already written current for a sequencer note. */
+        changed = c->pending_valid == 2;
+        md_eclock_u32 *current = (md_eclock_u32 *)(void *)c->current;
+        const md_eclock_u32 *pending = (const md_eclock_u32 *)(const void *)c->pending;
+        for (unsigned i = 0; i < c->count; ++i) {
+            changed |= (current[i] ^ pending[i]) | (raw[i] ^ target[i]);
+            current[i] = pending[i];
+        }
         c->pending_valid = 0;
-        changed = 1;
     }
     if (c->block == c->next_update) {
         for (unsigned i = 0; i < c->count; ++i) {
@@ -34,5 +40,5 @@ static int efm_clock_boundary(mdkit_control_clock *c)
         c->next_update += 12;
     }
     c->block += 1;
-    return changed;
+    return changed != 0;
 }

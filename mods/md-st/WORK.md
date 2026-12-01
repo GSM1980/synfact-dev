@@ -4,6 +4,1081 @@ A handoff for whoever continues this machine (person or agent). Read
 `README.md` (this folder) first: it says how the voices are built and tested.
 Keep this file current: what was done, what was measured, what is next.
 
+## Eight digital tracks with the same PI machine
+
+### V5 and V7 hardware
+
+The physical V5 bank reached eight PI-BD, PI-ML and PI-MA; four PI-MT
+and PI-RS; and one PI-SD, PI-RC, PI-CC and PI-HH. On V7 the physical
+unit reached eight PI-MT and six PI-RS. CPU A percentages at those
+voice counts and V7 results for SD, RC, CC and HH are pending. The
+experimental banks retain unrestricted playback.
+
+The next physical report reached four PI-SD, six PI-RC, six PI-CC and
+five PI-HH. The report did not identify the bank or provide CPU A
+percentages, so those counts are tracked separately from the V7 result.
+The remaining five subtypes are SD, RS, RC, CC and HH.
+
+The six subtypes below eight received the changes. SD, MT and RS use
+16-bit delay samples, shared stack temporaries and an early path once
+the excitation ends. SD also caches the decay-dependent pole terms and
+interpolates the pitch polynomial. Against V5, 60 host scenes of
+synthesis before resampling changed by at most 0.01 dB in level and
+0.02 dB in a band on SD, and below 0.01 dB on MT and RS at that
+precision.
+
+RC, CC and HH still synthesize their coupled network at 22.05 kHz.
+Compact circular delays preserve the full reachable history for each
+lane, including the previous turn of HH's short closure lane. The hot
+stages reuse temporary storage and cache pitch, ring and damping terms.
+V7 also uses linear resampling for those six subtypes. With synthesis
+held fixed, the 48 kHz output in three ColdFire presets per subtype
+changed up to 0.34 dB in level and 1.79 dB in a band (near 16 kHz).
+None of these resampling or synthesis changes is selected for BD, ML
+or MA.
+
+| Eight separate voices | V5 approximate mean instructions | V7 approximate mean instructions |
+|---|---:|---:|
+| PI-SD | 59,719 | 50,859 |
+| PI-MT | 49,245 | 46,597 |
+| PI-RS | 51,625 | 44,118 |
+| PI-RC | 59,467 | 54,119 |
+| PI-CC | 60,051 | 54,639 |
+| PI-HH | 60,185 | 54,908 |
+
+These are isolated ColdFire renders with different controls across
+eight tracks. The half-rate metal network prototype saved instructions
+but changed level by up to 18.23 dB and a band by up to 37.31 dB. SD's
+four-mode prototype changed one band by up to 4.19 dB. Both stay in the
+lab. The SRAM allocation for FM DTONE and the AUDIO cache controls
+remain as in V5. The physical acceptance condition remains eight
+sounding tracks below 95% CPU A for all nine subtypes.
+
+### V8 and V7 layout trials
+
+V8 factors the four metal feedback writes and keeps the signed PCM block
+for SD, MT, RS, RC, CC and HH in the representation the mixer consumes.
+ColdFire EMAC renders match V7 bit for bit on 144 voice signatures.
+The complete emulated firmware produced identical aligned PCM on all
+eight channels in ten cases, including a mixed kit. The regression
+suite passed 98 checks with four optional comparisons skipped.
+
+In the complete AUDIO block, mean instructions for eight PI-RC, PI-CC
+and PI-HH fell by 3,891, 3,738 and 5,099 respectively. The mixed kit
+fell by 2,811. The gain for eight PI-RS was 700. In the modeled
+instruction cache, PI-HH rose from 879 to 1,099 misses per block
+despite the lower instruction count. V8 needs CPU A measurements on
+the Syntakt.
+
+V7-L changes code placement for the same six subtypes. Its ten
+complete emulated renders match V7 on all eight tracks. Eight PI-RS
+went from 1,328 to 1,196 modeled instruction cache misses per block
+with a similar instruction count. V7-L uses the same AUDIO cache
+configuration as V7.
+
+### V9 exact and reduced-rate SD feedback trial
+
+V9 keeps the metal filter temporaries in the EMAC operand format,
+uses a contiguous SD delay read and simplifies fixed-point SD and RS
+arithmetic. Only the five AUDIO objects for SD, RS, RC, CC and HH
+changed from V8. The complete firmware matched the aligned V8 PCM
+on all eight channels in ten scenarios, including the mixed kit.
+The regression suite passed 97 checks with five optional comparisons
+skipped. The bank parser and instruction audit passed.
+
+| Eight tracks | V8 mean AUDIO instructions | V9 mean AUDIO instructions | V8 / V9 modeled I-cache misses |
+|---|---:|---:|---:|
+| PI-SD | 135,010 | 131,728 | 1,623 / 1,208 |
+| PI-RS | 126,537 | 124,366 | 1,330 / 763 |
+| PI-RC | 137,649 | 135,426 | 842 / 812 |
+| PI-CC | 138,147 | 135,791 | 718 / 913 |
+| PI-HH | 137,895 | 136,792 | 1,099 / 902 |
+| Mixed kit | 134,648 | 132,690 | 2,710 / 2,578 |
+
+At half rate, SD's feedback lines retained the original excitation,
+rattle and modal stages. The 60-scene comparison against V8 showed
+at most 0.14 dB of level change and 1.91 dB in a band. In the complete
+AUDIO block the variant saved 2,850 instructions from V9 with eight
+SD tracks, and raised modeled instruction misses from 1,208 to 1,817.
+Shifting only the SD object in replay still left at least 1,693 misses,
+so the V9 exact bank retains the original feedback rate.
+
+V9-L changes the text placement for SD, RS, RC, CC and HH. Its
+ten full renders match V9 on all eight channels. Modeled instruction
+misses fell to 1,096 for SD, 668 for RS, 685 for RC, 671 for CC, 764
+for HH and 2,514 for the mixed kit. V9-L keeps the V9 synthesis and
+still needs physical CPU A measurements.
+
+### V10 direct PCM
+
+The six signed-PCM PI kernels can render into the block that AUDIO
+already reads. Removing the intermediate copy preserves the 16-bit
+rounding, the resampler and the existing track-state stride. The
+complete V10 firmware matched the aligned V9-L PCM on all eight
+channels in the ten scenarios. The common suite passed 97 checks with
+five optional comparisons skipped. The MD glue checks passed with
+and without silent-tail resting, including retriggers and mixed types.
+
+| Eight tracks | V10 mean AUDIO instructions | V10 modeled I-cache misses | V9-L / V10 modeled D-cache misses |
+|---|---:|---:|---:|
+| PI-SD | 129,610 | 1,226 | 334 / 280 |
+| PI-RS | 122,104 | 771 | 292 / 234 |
+| PI-RC | 133,005 | 749 | 526 / 467 |
+| PI-CC | 133,775 | 833 | 474 / 410 |
+| PI-HH | 134,722 | 898 | 470 / 412 |
+| Mixed kit | 130,510 | 2,556 | 506 / 437 |
+
+V10 has fewer modeled data misses and instructions than V9-L. V9-L
+has fewer modeled instruction misses in these six scenarios. The
+hardware determines which tradeoff leaves more CPU A headroom. FM
+DTONE's AUDIO objects and SRAM allocation are unchanged.
+
+### Hardware counts after V10
+
+The physical unit reached eight PI-SD and PI-RS and six each of PI-RC,
+PI-CC and PI-HH. Together with earlier reports, BD, SD, MT, ML, MA
+and RS have reached eight tracks. The 95% CPU A criterion still
+requires a hardware reading at eight tracks.
+
+### V11 metal kernels
+
+V11 advances the exponential gain once per pair of samples, folds
+noise generation into the excitation pass and keeps the feedforward
+filter state in the EMAC operand format. It captures the output
+filter's penultimate residue after the main loop, where the following
+block can still read it. Only the PI-RC, PI-CC and PI-HH AUDIO objects
+changed. The 72 isolated ColdFire voice signatures and all eight PCM
+channels in ten complete firmware scenarios matched V10. The common
+suite passed 97 checks, with five optional checks skipped.
+
+| Eight tracks | V10 mean AUDIO instructions | V11 mean AUDIO instructions | V10 / V11 modeled D-cache misses |
+|---|---:|---:|---:|
+| PI-RC | 133,005 | 127,601 | 467 / 416 |
+| PI-CC | 133,775 | 128,209 | 410 / 369 |
+| PI-HH | 134,722 | 129,322 | 412 / 373 |
+| Mixed kit | 130,510 | 127,115 | 437 / 413 |
+
+V11-L changes the placement of these three kernels and leaves the
+other voice entry points at the same offsets modulo the instruction
+cache. Eight-track modeled instruction misses fell from 834 to 685
+for RC, 777 to 725 for CC and 1,028 to 811 for HH. The mixed kit fell
+from 2,568 to 2,552. Its bank parser passed and all ten native
+emulator renders matched V11. It needs physical CPU A measurements.
+
+An additional prototype interpolated the metal endpoints directly
+from the synthesis rate. It keeps the original startup midpoint and
+uses the existing weights on the doubled phase grid. After those
+corrections, across 84 blocks with eight tracks, three profiles and
+each metal, the isolated 16-bit output changed by at most one unit
+against V11. It remains a prototype pending a physical V11 result.
+
+### V12 TYPE changes
+
+The physical V11-L test reached eight tracks for RC, CC and HH. All
+nine PI subtypes have now reached eight tracks in user tests. The
+reported counts do not include CPU A percentages.
+
+The V11-L picker sends the next subtype's defaults with TYPE. AUDIO
+only replaces the voice at the next note, but used to send those
+defaults to the still-playing voice as soon as the edit arrived.
+A full-firmware HH to SD switch reproduced the altered tail on the
+edited track before its first trigger. The other seven channels
+matched the control. V12 keeps the old voice's controls until the
+note latches TYPE and publishes the new controls together.
+
+The load itself used to clear PI state more than once for some
+subtypes and scan the entire boot image through the old per-word
+helpers. V12 clears aligned storage in 32-byte bursts, then writes
+the populated part of the boot image with the same signed rounding.
+
+| Transition in an eight-track ColdFire test | V11-L first-trigger instructions | V12 first-trigger instructions |
+|---|---:|---:|
+| HH to SD | 114,023 | 54,585 |
+| SD to HH | 90,506 | 54,687 |
+| CC to RC | 89,411 | 53,592 |
+| ML to RS | 119,573 | 60,135 |
+| BD to MT | 111,633 | 52,545 |
+
+Before the triggering note, the edited track on V12 matches the
+control run without a TYPE change. From that note onward it matches
+the V11-L run with the same new voice in all five isolated cases.
+
+In the full firmware HH-to-SD run, the peak fell from 195,704 to
+134,832 instructions. The matching V12 run with no subtype change
+peaked at 134,607. Direct Sound and parameter injection in the
+complete emulator still produces a small difference before the note
+on the edited track, up to 16 units of signed 16-bit PCM over the
+first 2,880 frames. The other seven channels match their controls.
+The user still needs to confirm the audible transition on hardware.
+
+V12-L adjusts code placement to recover the steady-state instruction
+cache behavior. All eight PCM channels match V11-L in ten complete
+firmware scenarios. Its HH-to-SD run peaked at 134,813 instructions
+against 134,616 without a TYPE change.
+
+In the complete emulator the native controls can arrive before the
+extended TYPE. When they did, the old HH had already accepted the
+incoming SD values by the time the TYPE guard could apply. A
+separate test delivering TYPE first kept all eight outgoing HH
+controls unchanged. It still showed a difference of up to ten
+signed 16-bit PCM units only on the edited track, downstream of
+the PI control latch.
+
+### V13 ordered PI kit
+
+The physical V12-L bank reached 99% CPU A with one each of BD, SD, MT,
+ML, MA, RS, RC and CC in track order. Earlier hardware reports reached
+eight of each individual subtype. The new target is an ordered mixed
+kit below 95% while retaining that polyphony.
+
+The MD renderer generates its own PCM and uses TwinShot's native
+postprocessing for the per-track filter and gain. V13 separates the
+cold EMAC self-test from the hot callback, supplies TwinShot's fixed
+source parameters directly, shares one metal biquad and fuses the mono
+filter and gain. The fused gain retains both native ramps and voice
+state. It drops the second, zero-valued input from the output mix.
+In 400 ColdFire comparisons, samples, state and MACSR matched stock
+in all four tested modes. The filter plus gain used 1,186 instructions
+per track against 1,554 for the stock calls.
+
+| Complete AUDIO fixture | V12-L mean instructions | V13-F mean instructions | V12-L / V13-F modeled I-cache misses |
+|---|---:|---:|---:|
+| Ordered, picker defaults | 128,614 | 121,003 | 2,441 / 2,374 |
+| Ordered, HH in the last track | 128,746 | 121,146 | 2,441 / 2,392 |
+| Ordered, varied controls | 129,711 | 122,110 | 2,491 / 2,432 |
+| Mixed PI kit | 127,072 | 119,305 | 2,549 / 2,458 |
+
+V13-F matched all eight aligned channels in 14 complete-firmware
+scenarios. The HH to SD switch, measured separately with eight
+tracks, reached a peak of 127,149 instructions against 126,483 in the
+same run with no subtype change. The outgoing-control delivery race
+from V12 remains a separate issue.
+
+V13-L uses the same code and orders its text for the mixed kits.
+With picker defaults and CC on the last track it ran at 120,996 mean
+and 125,781 peak AUDIO instructions, with 2,324 modeled instruction
+misses. With HH on the last track it ran at 121,139 mean and 125,910
+peak, with 2,337 modeled instruction misses. The parser and all 14
+complete emulated audio comparisons passed. Hardware CPU A is
+pending for these banks.
+
+### V14 compact PI code
+
+The next hardware report reached 99% at PI-RS in track six, after
+loading BD, SD, MT, ML and MA in that order. The emulated reproduction
+leaves two stock digital voices on the last tracks. In V13-L the sixth
+PI lowered the mean instruction count by 3,653 per block while adding
+256 modeled instruction cache misses. Replacing the same stock voice
+with a second PI-BD added 180 misses. The added subtype contributes a
+new instruction working set even as the instruction count falls.
+
+V14 compiles the PI synthesis translation units with GCC's `-O2`
+without loop peeling or unrolling. The bank retains freestanding loop
+implementations. A trial with `-Os` reduced the isolated kit's cache
+miss count further, at a cost of 9,795 additional instructions per block
+compared with `-O2`, and was dropped.
+
+| Complete AUDIO fixture | V13-L mean instructions | V14 mean instructions | V13-L / V14 modeled I-cache misses |
+|---|---:|---:|---:|
+| Five PI tracks and three stock | 126,773 | 126,781 | 1,858 / 1,795 |
+| Six PI tracks and two stock | 123,120 | 123,127 | 2,114 / 1,992 |
+| Seven PI tracks and one stock | 120,115 | 120,073 | 2,225 / 2,073 |
+| Eight PI tracks, CC last | 120,996 | 120,879 | 2,324 / 2,154 |
+| Eight PI tracks, HH last | 121,139 | 120,926 | 2,337 / 2,170 |
+
+All eight channel renders match bit for bit in the five partial and
+ordered configurations above and the six-track control with two BDs.
+The 14 full-bank comparisons also match, including all nine eight-voice
+homogeneous renders and the mixed kits with non-default controls.
+The common regression suite and instruction audit passed, with five
+optional comparisons skipped. This is a cache replay on emulated
+traces. Hardware CPU A below 95% is still the acceptance test.
+
+V14-S also shares the five half-rate resonance modes and output
+interpolation of PI-SD and PI-RS. The mono MD path skips clearing its
+unused second TwinShot scratch channel. Over a 24-block trace of the
+same kit, V13-L to V14-S went from 123,160 to 122,531 instructions and
+2,112 to 1,980 modeled instruction misses at PI-RS on track six. With
+CC on track eight it went from 121,090 to 120,141 instructions and
+2,327 to 2,139 modeled instruction misses. The five- and six-PI, and
+both eight-PI renders including the HH variant, match V13-L on all
+channels. All 14 additional complete-firmware comparisons are bit exact,
+including each subtype at eight tracks. The common regression suite and
+instruction audit passed, with five optional comparisons skipped. All
+objects outside MD have identical hashes. The emulated AUDIO CACR was
+`0xa50ce100` with `IHLCK=0` in all three banks.
+
+### V15 ColdFire render and mode coefficients
+
+The next physical report again reached 99% at PI-RS in track six.
+The V15 trials shorten the common signed-PCM conversion and the
+linear and Hermite loops for all five resampler schedules, and use a shorter gain loop
+when both native ramps are flat. The scratch buffer writes, source
+filter and two sequential gain multiplications follow the previous
+bank. PI-BD, PI-MT and PI-ML cache their transformed mode coefficients
+by the input words that generate them. PI-RS mirrors the first eight
+samples of each compact delay ring, using the spare half of its
+existing backing array for contiguous interpolation across the wrap.
+The notes, delay lengths, interpolation, rounding and output rates
+are preserved.
+
+The resampler's 24-to-16-bit rounding loop matched all 16,777,216
+input words in analog-emu. The V15 fixed-point coefficient product
+matched 100,000 signed 26-bit operand pairs against the old product.
+The native gain loop matched the stock two-call sequence across 800
+ColdFire cases, including intermediate PCM, voice state and MACSR.
+The isolated mixed and homogeneous renders with control changes and
+retriggers matched all PCM hashes in 13 cases. All 100 objects outside
+MD are byte-identical to V14-S, including FM DTONE and SY MnM.
+
+| Complete AUDIO fixture | V14-S / V15-S mean instructions | V14-S / V15-S peak instructions | V14-S / V15-S modeled I-cache misses |
+|---|---:|---:|---:|
+| Five PI tracks and three stock | 126,327 / 120,581 | 129,398 / 123,240 | 1,782 / 1,699 |
+| Six PI tracks and two stock | 122,531 / 116,388 | 126,044 / 119,478 | 1,980 / 1,895 |
+| Eight PI tracks, CC last | 120,141 / 113,304 | 124,615 / 117,357 | 2,139 / 2,072 |
+| Eight PI tracks, HH last | 120,191 / 113,353 | 124,687 / 117,428 | 2,142 / 2,079 |
+
+The five progressive kit captures and 14 additional firmware renders
+match PCM on all eight tracks after aligning the note starts. The third panel key event reaches AUDIO one
+32-sample block later in this emulator run, including at the same
+position with other homogeneous subtypes. The emulated AUDIO cache
+configuration and the MD track-state stride are unchanged. Physical
+CPU A for eight sounding tracks is still pending.
+
+### V16 mixed kits with a ride and a crash or hi-hat
+
+On the physical V15-S bank, six tracks through PI-RS fit. Adding
+PI-RC in track seven reached 99%. The next hardware target is seven
+fixed voices in the order BD, SD, MT, ML, MA, RS, RC, then either CC
+or HH, all eight sounding below 95% CPU A.
+
+V16 shares the quarter-rate room resonances across BD, MT and ML
+and the excitation, envelope and delay-coupling code across RC, CC
+and HH. The metal feedback matrix uses four EMAC accumulators and
+restores all four and MACSR after use. PI-MA keeps its grain and
+filter calculations in signed 32-bit words. Its new code retains
+convergent rounding and 24-bit saturation. The common resampler
+uses word MACs on the same weights. The latter improves instruction
+density but can raise modeled data misses. V16-L places the objects
+using traces from both ordered eighth-track choices and three other
+mixed arrangements. The cache control registers retain their original
+values and no SRAM was reallocated.
+
+| Complete AUDIO fixture | V15-S / V16-L mean instructions | V15-S / V16-L peak instructions | V15-S / V16-L modeled I-cache misses |
+|---|---:|---:|---:|
+| Seven PI tracks, RC in T7 | 112,822 / 110,238 | 116,674 / 113,970 | 1,973 / 2,000 |
+| Eight PI tracks, CC in T8 | 113,304 / 110,319 | 117,357 / 114,240 | 2,072 / 2,034 |
+| Eight PI tracks, HH in T8 | 113,353 / 110,349 | 117,428 / 114,287 | 2,079 / 2,052 |
+| Eight rearranged PI tracks with CC | 114,231 / 111,256 | 118,304 / 115,225 | 2,124 / 2,140 |
+| Eight rearranged PI tracks with HH | 114,062 / 111,046 | 118,391 / 115,263 | 2,159 / 2,135 |
+| Eight PI tracks with all three metals | 112,930 / 111,178 | 117,373 / 115,294 | 2,320 / 2,308 |
+
+All 20 complete emulated firmware comparisons match PCM after note
+onset alignment. This includes the six fixtures above and all nine
+homogeneous eight-track kits. The shared matrix matched an integer
+reference in 16,384 ColdFire cases and the resamplers matched in 8,192
+cases each. The native gain loop passed 800 stock comparisons. The
+common regression suite and instruction audit passed with five optional
+comparisons skipped. All 100 objects outside MD match V15-S by hash,
+including FM DTONE and SY MnM. Eight MA, RC, CC and HH ran at
+111,531, 112,695, 113,018 and 113,242 mean AUDIO instructions,
+respectively, down 10.7%, 2.6%, 2.7% and 2.8% from V15-S. The
+homogeneous RC and HH replays had more instruction and data misses.
+The eight-track mixed and homogeneous CPU A limits still need a
+physical measurement.
+
+### V17 native output work and optional PI filter simplification
+
+The physical V16-L reading was 98% CPU A with RC on T7 and already
+breaking up. Adding CC on T8 raised the reading to 99%. The next check
+is the worst block with all eight tracks sounding and both eighth-track
+choices.
+
+V17-E specializes the steady TwinShot setup for MD's fixed source
+parameters. Native setup still runs on triggers and in alternate MAC
+formats. The signed fractional filter uses two consecutive samples per
+iteration, dropping the saturations of the two convex midpoint adds.
+It retains the original path for other coefficient or MAC modes and
+still saturates the extrapolated histories. The specialized update and
+filter each passed 2,048 independent ColdFire comparisons with the
+stock routines, checking buffer, state and MAC mode as applicable.
+
+V17-F also uses only the native DC blocker at the output of the eight
+reduced-rate PI subtypes. It bypasses the common first low-pass for BD,
+SD, MT, ML, RS, RC, CC and HH. MA, TRX and EFM take the V17-E chain.
+The 24-bit synthesis, its delays, modes, and envelopes are the same in
+both banks. FM DTONE and all other objects outside MD have identical
+hashes. The emulated AUDIO cache configuration is unchanged.
+
+| Complete AUDIO fixture | V16-L / V17-E / V17-F mean instructions | V16-L / V17-E / V17-F peak instructions |
+|---|---:|---:|
+| Seven PI tracks, RC in T7 | 110,238 / 108,339 / 106,756 | 113,970 / 112,078 / 110,487 |
+| Eight PI tracks, CC in T8 | 110,319 / 108,112 / 106,301 | 114,240 / 112,039 / 110,222 |
+| Eight PI tracks, HH in T8 | 110,349 / 108,142 / 106,331 | 114,287 / 112,086 / 110,269 |
+| CC in T8, eight-channel trigger burst | 113,128 / 110,934 / 109,139 | 120,396 / 118,181 / 116,377 |
+| HH in T8, eight-channel trigger burst | 113,152 / 110,958 / 109,163 | 120,317 / 118,110 / 116,298 |
+
+The burst uses eight emulated USB MIDI Note Ons sent together after
+loading the kit and triggering each track on the emulated panel. It
+measures complete instructions per AUDIO interrupt. Physical CPU A
+below 95% remains the acceptance test.
+
+V17-E matched aligned PCM in 20 complete firmware comparisons,
+including the nine homogeneous eight-track kits. V17-F rendered all
+nine homogeneous kits and the mixed kits. Across 129 changed channel
+captures, the largest RMS level change was 0.008 dB and the largest
+band change was 0.06 dB, for bands above 0.1% of the strongest band.
+The largest waveform difference was 30.7 dB below the original track
+RMS. These are fixture measurements with default and varied controls.
+
+### V18 pattern playback and PI controls
+
+On the physical V17-F bank, the ordered kit through PI-RC sounded
+with isolated default hits. Changing controls brought the unit to its
+limit and pressing PLAY broke up audio even with seven tracks. Eight
+tracks below 95% CPU A remain the hardware criterion.
+
+V18-P uses one AUDIO control boundary for all nine PI subtypes. It
+reuses the decoded packet when a note uses the same controls. After a
+subtype is activated, the first scheduled publication still restores
+any values that activation overrode. Changed whole-knob values read
+from exact generated tables. Intermediate glide values continue through
+the original conversion. Fixed native MD source setup now also covers
+note triggers, and native MAC setup with other formats follows the
+original entry. 2,048 ColdFire state and MAC checks matched the native
+update, including active and empty source slots, trigger and steady
+calls. The V17-F signal path itself is unchanged.
+
+The full firmware fixture starts a native pattern with PLAY and notes
+on alternating steps for each tested digital track. The 320-block
+running capture uses a varied kit. Compared with V17-F on the same
+pattern, all rendered PCM matches on all eight captured channels.
+
+| Native playing fixture, varied controls | V17-F / V18-P mean instructions | V17-F / V18-P peak instructions |
+|---|---:|---:|
+| Seven PI tracks, RC in T7 | 113,663 / 113,021 | 122,695 / 119,167 |
+| Eight PI tracks, CC in T8 | 110,390 / 109,681 | 122,725 / 118,476 |
+| Eight PI tracks, HH in T8 | 110,417 / 109,703 | 122,574 / 118,412 |
+
+An isolated ColdFire test adds simultaneous retriggers, rapid knob
+changes and note locks. The peak with CC in T8 went from 62,263 to
+60,073 for varied controls and from 53,171 to 49,757 for fixed controls.
+The 15 captured PCM hashes matched, including nine homogeneous kits.
+Objects outside MD, including FM DTONE and SY MnM, match by hash.
+There is no AUDIO cache-mode or voice-SRAM change.
+
+### V19 mixed PI playback
+
+On the physical V18-P bank, the first seven machines played when
+triggered by hand, broke up with PLAY, and the eighth track did not fit.
+Use the running pattern as the hardware test, with CC and HH each in T8.
+
+V19-L resamples MT/ML and RC/CC/HH directly from their native-rate
+endpoints, dropping the intermediate 44.1 kHz samples. The eight
+rate-reduced PI subtypes update their output DC blocker in groups of
+four samples. MA keeps its signal math except for minor EMAC rounding
+changes. Relative to V18-P, captured PI-MA PCM differs by at most one
+16-bit unit. Across the tested mixed and homogeneous kits, the largest
+RMS level change is 0.019 dB and the largest significant-band change is
+0.332 dB in PI-ML at 4–8 kHz.
+
+The 320-block Syntakt OS 1.42 fixture starts a native pattern with PLAY
+and exercises varied controls. Each configured PI track produced PCM.
+
+| Running kit | V18-P / V19-L mean instructions | V18-P / V19-L peak instructions |
+|---|---:|---:|
+| Seven PI tracks, RC in T7 | 113,021 / 109,584 | 119,167 / 115,592 |
+| Eight PI tracks, CC in T8 | 109,681 / 105,965 | 118,476 / 114,649 |
+| Eight PI tracks, HH in T8 | 109,703 / 106,014 | 118,412 / 114,664 |
+
+V19-L moved hot code among cache sets. This reduces the modeled I-cache
+misses from V19-M by 34–48 per block in the running fixtures. The model
+still reports 44–50 extra I-cache and 12–24 extra D-cache misses per
+block relative to V18-P. PCM in the six mixed captures matches V19-M
+exactly. All 100 objects outside MD match V19-M, which matches V18-P
+outside MD, including FM DTONE and SY MnM. AUDIO cache configuration,
+voice SRAM and the unrestricted playback behavior are unchanged. The
+emulator instruction counts do not establish the hardware CPU A load.
+The hardware criterion remains eight tracks under 95% while playing.
+
+### V20 sustained and stopped PI load
+
+The physical V19-L bank registered 93% CPU A with the eight-track kit
+stopped and 99% with PLAY. Audio also broke up when triggering tracks
+with the transport stopped. The eighth track had little effect on the
+reported load. V20 measures steady playback, the retrigger peak with
+STOP and the background load after tails settle.
+
+V20-E starts from V19-L. BD, SD and RS use direct 22.05 kHz
+interpolation with two weighted phases to approximate the prior AIR
+shape. Each reduced-rate interpolation span now advances with additions
+between source samples. BD writes into its native block. BD, MT and ML
+reuse their modal coefficients within internal tuning buckets 8,192 units wide.
+The DC blocker works in groups of eight samples and shares the output
+loop when the native gains are flat and the first is unity. MA holds the
+EMAC rounding mode across the active grain loop and advances exactly
+silent blocks with a 32-step noise recurrence.
+
+Once each inspected PI source block has remained within 40 signed
+24-bit units for about 250 ms, the engine emits zeros while its native
+filter, gain and playback clock continue. New notes and changed
+controls resume synthesis. The threshold is about -106 dBFS at the
+source. It is independent of CPU load and the number of active tracks.
+
+| AUDIO fixture | V19-L / V20-E mean instructions | V19-L / V20-E peak instructions |
+|---|---:|---:|
+| PLAY, seven PI tracks and RC in T7 | 109,584 / 103,459 | 115,592 / 111,411 |
+| PLAY, eight PI tracks and CC in T8 | 105,965 / 99,579 | 114,649 / 110,211 |
+| PLAY, eight PI tracks and HH in T8 | 106,014 / 99,624 | 114,664 / 110,192 |
+| STOP, simultaneous retrigger, CC in T8 | 104,640 / 99,481 | 110,650 / 105,876 |
+| STOP, simultaneous retrigger, HH in T8 | 104,687 / 99,525 | 110,685 / 105,880 |
+| STOP, tails settled, CC in T8 | 103,921 / 85,002 | 107,270 / 87,083 |
+| STOP, tails settled, HH in T8 | 103,970 / 85,048 | 107,332 / 87,141 |
+
+All eight channels rendered in both mixed releases and in all nine
+homogeneous kits. With PLAY and varied controls, the largest measured
+spectral change is 2.74 dB for PI-RS in the 4–8 kHz band. The full
+firmware captures used the V20-D build. V20-E fixes the integer span's
+intermediate overflow in C and the linker emits the same objects as
+V20-D. The packed banks differ only in release metadata and checksums.
+All 100 objects outside MD match V19-L, including FM DTONE and SY MnM.
+AUDIO uses the same cache configuration and SRAM allocation. The
+emulator measurements do not establish the percentage on the unit.
+
+### TRX mixed kits and repeated notes
+
+The owner confirmed eight PI tracks fit with V20-E and reported that
+an eight-track TRX kit exceeded the AUDIO budget. On V21-H, eight
+TRX-CY tracks sounded at 89% while the complete mixed kit still
+broke up. V23-P made the complete kit playable at a displayed 95%,
+with occasional audible breakup. The remaining target is a clean
+running pattern with simultaneous notes and load below 95% CPU A.
+
+Each isolated run uses the installed track renderer, a synthetic output
+stage and periodic retriggers and parameter changes. It measures the
+engine and resampler together, excluding the native downstream chain.
+
+| TRX voice | V20-E / V23-P mean instructions | V20-E / V23-P peak instructions |
+|---|---:|---:|
+| TRX-BD | 5,796 / 5,416 | 8,373 / 8,230 |
+| TRX-SD | 9,378 / 8,644 | 10,481 / 9,721 |
+| TRX-XT | 3,884 / 3,555 | 4,732 / 4,431 |
+| TRX-CP | 9,879 / 7,815 | 11,149 / 8,924 |
+| TRX-RS | 9,642 / 7,416 | 10,679 / 8,350 |
+| TRX-CB | 8,953 / 6,974 | 10,987 / 8,616 |
+| TRX-CH | 8,879 / 7,172 | 10,180 / 8,340 |
+| TRX-OH | 8,879 / 7,172 | 10,180 / 8,340 |
+| TRX-CY | 11,925 / 8,528 | 13,582 / 9,884 |
+| TRX-MA | 9,774 / 8,390 | 11,014 / 9,787 |
+| TRX-CL | 7,300 / 5,856 | 8,563 / 7,172 |
+| TRX-XC | 3,839 / 3,551 | 4,685 / 4,425 |
+| TRX-B2 | 9,383 / 5,575 | 10,615 / 6,462 |
+
+V23-P starts from the V20-E PI bank. TRX reads into its own PCM blocks
+in place and uses linear resampling and a simplified output DC stage.
+The lower cymbal branch runs at 22.05 kHz. The upper branch stays at
+44.1 kHz. The room branch of MA uses a shorter filter. The sine lookup
+uses a 4 KiB segment table with a worst error of 35 signed 24-bit units
+across the original quarter table. B2 retains the original phases,
+clipping and envelope with one combined loop. SD, RS, CB and CL keep
+more of their inner state in registers. CP retains the exact floor in
+its body filter. TRX hats share the hot kernel and preserve their own
+tuning and decay controls.
+
+The temporary TRX buffers are shared by all tracks. Sample blocks,
+oscillators, filter state and control clocks remain per track. Filling
+both temporary buffers with different values before each render
+preserved the PCM hashes in the isolated mixed and repeated tests.
+On the full firmware, all 21 matching V22-X and V23-P captures are
+PCM-identical. Both mixed PI references match V20-E sample for sample.
+All 100 objects outside MD match the V20-E bank by hash, including
+FM DTONE and SY MnM. AUDIO cache configuration and SRAM are unchanged.
+
+| Full firmware with PLAY, varied controls | V20-E / V23-P mean instructions | V20-E / V23-P peak instructions | V20-E / V23-P mean data misses in the model |
+|---|---:|---:|---:|
+| BD, SD, XT, CP, RS, CB, CH, OH | 143,707 / 122,561 | 152,543 / 130,227 | 832 / 379 |
+| SD, CP, RS, CB, CH, OH, CY, MA | 157,158 / 130,522 | 167,608 / 139,208 | 762 / 367 |
+| BD, SD, CP, CY, MA, CL, XC, B2 | 145,990 / 122,570 | 154,758 / 129,804 | 774 / 396 |
+
+The full AUDIO fixture played eight of each of the 13 types and eight
+mixed kits, including repeated metallics, different controls per track
+and notes on every step. The isolated suite also exercised 39 cases with
+eight identical machines at control extremes and live knob changes. The
+worst dense mixed peak observed on V23-P was 144,436 instructions. The
+largest RMS difference against V20-E was about 1.01 dB on TRX-MA.
+The most affected significant band in homogeneous tests was 0–125 Hz
+on MA. The largest measured change in CY was about 4.4 dB at 8–12 kHz.
+
+PI and designated TRX voices can suspend synthesis after 250 ms below
+the source threshold. Notes and changed controls wake them. CH and OH
+can also skip their filters when the envelope is exactly zero while
+advancing the noise and oscillator phase. These paths are based on the
+signal. A note can bring synthesis, envelope setup and cache misses
+back into the same 32-sample callback. The emulator's instruction
+counts and modeled cache misses do not establish the hardware deadline.
+
+#### V23-C peak reduction
+
+The hardware report for V23-P was about 95% while the mixed kit was
+playing, with occasional breakups. V23-C repositions the compiled code
+and reuses the resonator coefficients for repeated frequency and damping
+pairs. RS uses its invariant coefficient directly. The cache controller
+settings remain the same.
+
+The eight mixed PLAY renders and the 13 homogeneous renders with eight
+tracks per type are bit-identical between V23-P and V23-C. Both PI mixed
+renders are bit-identical to V20-E DSP. All 100 built objects outside
+MD match V20-E, including the FM DTONE and MnM modules. Across the mixed
+TRX patterns the estimated worst block per pattern falls by
+2.8–4.7% in a replay model that weights instruction and data misses.
+In the densest four-pair pattern the estimate falls by 3.3%, from
+215,514 to 208,355 weighted units. Its peak retired instruction count
+moves from 144,436 to 144,625, while its mean instruction and data
+misses fall from 1,763 to 1,590 and from 368 to 336 per block. The
+weighted units are relative and require a hardware check.
+
+V23-D also stores per-track note setup, using a faster hat history reset.
+It preserved PCM in 11 full PLAY tests and 30 isolated tests with poisoned
+scratch. The added changes reduced several peaks but raised the modeled
+maximum of the dense four-pair pattern to 208,809 and raised several
+other mixed peaks relative to V23-C. V23-C is the mixed-kit trial.
+
+#### Continuous rendering
+
+V25-A removes the level-based suspension from the earlier test banks.
+It also runs the CH and OH filters at a zero envelope and advances MA's
+rattle and room filters after its envelope ends. In a full-firmware trace
+of SD, CP, RS, CB, CH, OH, CY and MA, V23-C retired about 129,816 instructions
+per block during PLAY and 96,188 after STOP and tail decay. V25-A retired
+130,438 during PLAY and 130,090 after STOP. The stopped trace contains all
+eight voice renderers. The host glue test checks clock advancement before
+the first trigger and past the tail.
+
+V27-H updates the CY, CH and OH square-wave mixtures at their transitions.
+CH and OH mix the per-sample noise in the same pass. SD keeps its envelope
+operands ready for the EMAC and trims redundant workspace writes. SD and
+CB wrap their phase through 32-bit arithmetic. The shared filter kernels
+keep more of the recurrence in registers. These changes preserve the PCM
+of V25-A in 11 full-firmware PLAY renders and 30 isolated checks.
+
+| Full-firmware PLAY pattern | V23-C peak instructions | V27-H peak instructions |
+|---|---:|---:|
+| BD, SD, XT, CP, RS, CB, CH, OH | 129,668 | 121,206 |
+| SD, CP, RS, CB, CH, OH, CY, MA | 138,408 | 129,248 |
+| Dense mixed metallics | 136,520 | 122,722 |
+| Dense SD, CP, CY, MA pairs | 144,625 | 137,604 |
+
+All 13 homogeneous TRX patterns with eight tracks, eight mixed TRX
+patterns, two PI patterns and 39 isolated control-extreme cases completed.
+The eight-MA peak rose from 139,998 instructions in V25-A to 145,497 in
+V27-H. The lighter cascade ordering needs separate validation for MA.
+
+V27-M keeps the faster exact cascade for CP, restores the pipelined
+ordering of the other cascade and writes the MA room output directly
+to its auxiliary buffer. The eight-MA peak falls to 141,751 instructions.
+The two banks are PCM-identical in 22 TRX renders and two PI renders.
+In the SD, CP, RS, CB, CH, OH, CY, MA pattern the peak is 128,285 and the
+mean is 121,663 in PLAY or 121,409 after STOP. The densest SD, CP, CY, MA
+pair pattern peaks at 136,416 instructions. The user confirmed the TRX
+kit fit with V27-H before the V27-M follow-up.
+
+#### Mixed EFM baseline
+
+V27-M's full-firmware test with one of each EFM type starts from their
+catalogue controls, then repeats the measurement with varied controls,
+per-track differences, notes on every step and permuted track orders.
+The default kit retires 128,925 instructions per block on average, with
+a peak of 141,128 and about 1,313 modeled data misses per block. The dense
+ordered kit peaks at 141,027 with about 1,343 modeled data misses per block.
+
+V29-B keeps SD, XT and CP's recurring phase arithmetic in 32 bits. The
+existing phase products and the aligned constant steps have seven unused
+low bits. The resonator reuses the first EMAC product, CY combines the
+scan and FM passes, and the native output reads the seven buffered EFM
+voices directly. XT, CB and HH refresh their derived controls when the
+control clock publishes. The same voice kernels run throughout transport
+stops and quiet passages.
+
+| Eight EFM types | V27-M peak instructions | V29-B peak instructions | V27-M / V29-B modeled peaks |
+|---|---:|---:|---:|
+| Catalogue controls, ordered | 141,128 | 131,318 | 225,057 / 210,890 |
+| Varied controls, dense and ordered | 141,027 | 130,398 | 223,788 / 205,271 |
+| Varied controls, dense and reversed | 140,949 | 130,281 | 223,951 / 208,355 |
+| Varied controls, dense and permuted | 140,957 | 130,312 | 224,927 / 206,782 |
+
+The PCM is identical to V27-M in these four PLAY renders and in the two
+384-block captures. The longer default capture peaks at 143,257 / 134,037
+instructions for V27-M / V29-B. The longer dense capture peaks at
+143,557 / 134,239. In the V29-B default kit the mean is 119,306 in PLAY
+or 119,700 after STOP. The models weight instruction and data misses.
+Hardware CPU readings require a Syntakt measurement.
+
+V29-B preserves the isolated PCM signatures for all eight EFM types,
+the mixed patterns and 24 further cases at the control endpoints. The
+compact sine experiments reduced modeled data misses. Their decoding
+cost gave higher modeled peaks, so V29-B uses the whole sine table.
+
+#### EFM PLAY headroom after V29-B
+
+The hardware kit with all eight types was still close to the AUDIO limit
+in PLAY on V29-B. The next comparison uses the full firmware and keeps
+each EFM voice rendering continuously in PLAY and after STOP.
+
+V30-P puts the recurring SD, XT, CB and HH operands in EMAC form before
+the sample loop. RS renders its independent resonator pairs in two
+passes to reduce spills. The
+native flat-gain path runs the two-pole filter and final gain in one
+pass. It keeps both pole updates, rounding and saturation, and uses the
+original chain when its coefficient, gain or MAC conditions differ.
+The seven buffered EFM voices still use four Hermite taps. Their
+resampler loads the four sample words in two pairs and checks loop
+termination every four outputs.
+
+| Eight EFM types | V29-B mean / peak instructions | V30-P mean / peak instructions | V29-B / V30-P modeled peaks |
+|---|---:|---:|---:|
+| Catalogue controls, ordered, 384 blocks | 119,672 / 134,037 | 116,012 / 130,821 | 222,657 / 220,483 |
+| Varied controls, dense and ordered, 384 blocks | 119,731 / 134,239 | 116,066 / 130,375 | 222,769 / 218,785 |
+| Varied controls, dense and reversed, 40 blocks | 119,702 / 130,281 | 116,036 / 126,530 | 208,355 / 203,360 |
+| Varied controls, dense and permuted, 40 blocks | 119,618 / 130,312 | 115,954 / 126,526 | 206,782 / 204,676 |
+
+The six full-firmware PCM captures, including STOP, are identical to
+V29-B. The default 96-block captures averaged 115,655 instructions in
+PLAY and 116,032 after STOP. The mixed TRX stress kit and two mixed PI
+kits match V29-B's PCM. The compiled objects that differ are all in MD.
+The modeled peaks include instruction and data misses and are relative
+estimates. The Syntakt PLAY reading and audible underrun threshold still
+require a hardware run.
+
+V30-D tried updating the second filter pole in groups of eight samples.
+It increased the weighted peak in the long dense capture and changed the
+PCM. V30-L changed EFM instruction placement and reduced average modeled
+instruction misses. V30-P had the lower modeled peak in both 384-block
+captures and keeps the second pole at the full output rate.
+
+#### EFM retrigger and control changes after V30-P
+
+The eight-voice kit still reached 99% AUDIO and produced underruns on
+the hardware with V30-P. The V31 pass looked at simultaneous retriggers
+and the peak blocks during playback. Rebuilding the same derived values
+on periodic clock publication and converting the published controls
+through the soft-float runtime added work to these blocks.
+
+V31-C compares the published EFM control words before rebuilding.
+The sequencer writes current directly when it snaps to note controls,
+so it marks that publication explicitly. Control smoothing and its
+schedule are unchanged. The coefficient builders convert the bounded
+binary32 words directly to truncated integer knobs. EFM-BD reads a
+mirrored half sine with the original interpolation and sign, and
+EFM-CP processes its clipper on the way into the resonator.
+
+| Eight EFM types | V30-P mean / peak instructions | V31-C mean / peak instructions | V30-P / V31-C modeled peaks |
+|---|---:|---:|---:|
+| Catalogue controls, ordered, 96 blocks | 115,655 / 127,567 | 114,175 / 119,004 | 208,606 / 192,726 |
+| Varied controls, dense and ordered, 384 blocks | 116,066 / 130,375 | 114,553 / 125,866 | 218,785 / 224,926 |
+
+The dense playback capture matches V30-P at the original 32-bit DSP
+output on all eight tracks. All twenty isolated cases match, including
+changing note locks and eight copies of each EFM type. The dense
+384-block replay has one unusually high cache-cost block. That peak is
+a relative model and awaits a hardware measurement.
+
+#### EFM synthesis rate after V31-C
+
+The hardware still reached 99% AUDIO with eight EFM types on V31-C.
+Replacing the final two voices with stock machines prevented the
+reported underruns. The next comparison measures the same emulated
+pattern with the full EFM kit and with the last two tracks left stock.
+
+V32-A renders EFM-BD, XT, CP and RS at 22.05 kHz. Their phase increments
+cover two of the original 44.1 kHz samples. The per-step decays and
+internal filter coefficients are squared where appropriate, and
+EFM-BD continues to use its existing envelope powers. The AUDIO
+callback still generates 32 frames at 48 kHz on every block, with
+interpolation for the four voices and a continuous render after STOP.
+EFM-SD, CB, HH and CY match V31-C at the 32-bit DSP output in the
+dense playback capture.
+
+| Full-firmware capture | Mean instructions | Peak instructions | Modeled peak |
+|---|---:|---:|---:|
+| Eight EFM, catalogue controls, V31-C, 96 blocks | 114,175 | 119,004 | 192,726 |
+| Eight EFM, catalogue controls, V32-A, 96 blocks | 101,733 | 105,641 | 175,589 |
+| Eight EFM, dense varied, V31-C, 384 blocks | 114,553 | 125,866 | 224,926 |
+| Six EFM plus two stock tracks, dense varied, V31-C, 384 blocks | 118,251 | 126,539 | 205,979 |
+| Eight EFM, dense varied, V32-A, 384 blocks | 101,990 | 110,446 | 187,636 |
+
+The four lower-rate voices are no longer identical to V31-C. EFM-CP
+has the largest measured level change in the dense kit, at -2.46 dB RMS.
+The user confirmed that all eight EFM types fit together on the
+physical Syntakt with V32-A. There is no hardware CPU percentage for
+that run in the handoff.
+
+### Unrestricted playback and V4
+
+On the physical unit V3 reached four PI-BD tracks and two PI-HH tracks.
+The CPU A percentage for those configurations was not reported. Eight
+PI-MA at 90% remains the control. The worktree and V4 banks remove the
+estimated MD budget from both the picker and AUDIO. Mixed and repeated
+subtypes now render together even if that overloads the physical unit.
+The quick suite covers a real mixed eight-track render and selection on
+two tracks. An emulated bank test loaded and heard all eight tracks in
+PI-RC / PI-SD / PI-HH / PI-CC / PI-BD / PI-HH / PI-CC / PI-RC.
+
+V4 exact uses an EMAC multiply with a parallel load in the metal
+filters, ColdFire saturating arithmetic, precomputed pointers for aligned
+delay writes and a shared stack buffer for the mix sent to the final
+output. The resampler uses the same Hermite weights. The metal voices
+write their PCM directly to the output block. All 216 signatures in the
+384-block varied-control tests match V3. In the complete emulated bank
+eight native output channels match in each of the mixed, BD, CC and HH
+scenarios.
+
+V4 trial adds faster exact control lookups, rounds the three BD delay
+lines to 16-bit samples and applies the RC/CC/HH damping correction
+every second sample. The damping control still affects the resonators.
+A version which removed damping entirely was useful for measuring cost
+but dropped the response to that control.
+
+| Subtype | V3 open | V4 exact | V4 trial | Trial level / band change from V3 (dB) |
+|---|---:|---:|---:|---:|
+| PI-BD | 46,144 | 45,560 | 44,902 | 0.00 / 0.01 |
+| PI-SD | 60,304 | 59,719 | 59,719 | Same PCM |
+| PI-MT | 49,829 | 49,245 | 49,245 | Same PCM |
+| PI-ML | 52,594 | 52,009 | 52,009 | Same PCM |
+| PI-MA | 49,137 | 48,552 | 48,552 | Same PCM |
+| PI-RS | 52,210 | 51,625 | 51,625 | Same PCM |
+| PI-RC | 70,118 | 63,787 | 62,569 | 0.06 / 0.65 |
+| PI-CC | 70,875 | 64,545 | 63,246 | 0.04 / 0.17 |
+| PI-HH | 70,822 | 64,673 | 63,440 | 0.01 / 0.70 |
+
+Instruction counts are means in the isolated ColdFire render with eight
+independently set tracks and retriggers. Spectrum tests use 60 host
+scenes per changed subtype. The mixed full AUDIO interrupt went from
+158,573 DDR instructions on V3 open to 149,636 on V4 exact, with data
+misses down from 695 to 636. PI-HH went from 164,071 to 152,770, with
+data misses from 668 to 583. Neither count measures physical CPU A.
+
+The two SMZ4 files and their deltas against the worktree are under
+`out/md-pi8-open/`. The core and AUDIO cache configuration are the same
+as the V3 test. Eight tracks below 95% still needs hardware verification.
+
+### V5 metal ROM and filter lookup
+
+V5 keeps the V4 trial's synthesis and accesses the original filter and
+excitation tables directly on the hot metal path. The filter's pole words
+already come from the half-rate rows, so the filter fetches only the two
+feedforward values it actually uses. It also writes the excitation window
+directly into its workspace. The general ROM dispatch stays
+available for addresses outside the table ranges. In 196-block ColdFire
+runs, every PCM signature matched V4 trial across three scenes and eight
+tracks of each metal.
+
+| Eight independently configured tracks | V3 open → V5 mean instructions | V3 open → V5 peak instructions |
+|---|---:|---:|
+| PI-BD | 46,144 → 44,902 | 52,187 → 50,912 |
+| PI-RC | 70,118 → 59,467 | 81,835 → 66,152 |
+| PI-CC | 70,875 → 60,051 | 84,022 → 66,926 |
+| PI-HH | 70,822 → 60,185 | 83,225 → 66,830 |
+
+The full emulated bank rendered eight active tracks in each homogeneous
+case and in the mixed PI kit. Every aligned output channel matched V4
+trial. Compared to V3 open the full interrupt trace shows:
+
+| Subtype or kit | V3 open → V5 mean DDR instructions | I misses | D misses |
+|---|---:|---:|---:|
+| PI-BD | 131,032 → 127,937 | 962 → 994 | 359 → 282 |
+| PI-CC | 164,662 → 149,049 | 1,356 → 1,181 | 653 → 570 |
+| PI-HH | 164,071 → 149,557 | 1,364 → 1,218 | 668 → 572 |
+| Eight mixed PI | 158,573 → 146,871 | 3,197 → 3,019 | 695 → 619 |
+
+Whole-unit C size optimization of the generated PI files emitted
+freestanding runtime calls that the isolated link could not satisfy.
+The tested bank keeps the normal toolchain settings. V5 is
+`out/md-pi8-open/synfact-md-pi8-v5.smz4` with delta
+`out/md-pi8-open/pi8-v5.patch`.
+
+### Hardware results and second experimental bank
+
+The goal is eight sounding voices of each PI subtype with CPU A below
+95%. On the physical unit the user measured one PI-BD at 94%, PI-SD at
+95%, PI-MT at 93%, PI-ML at 91%, PI-RS at 93%, PI-RC at 95%, PI-CC at
+97% and PI-HH at 97%, with the other seven tracks stock. Eight PI-MA
+reached 90%. The PI-MA voice object is identical in the second bank.
+
+`out/md-pi-eight-next/synfact-md-pi8-v2.smz4` keeps the same conditions
+for loading eight identical PI subtypes. BD, SD, MT, ML and RS now run
+the main synthesis at 11.025 kHz. They keep the control clock and
+excitation tables. The poles and delay lengths are converted to the
+new rate. BD, SD and RS add a small transient correction during
+reconstruction. RC, CC and HH keep their 22.05 kHz synthesis rate and
+use a direct resonator recurrence and 16-bit delay buffers. There is
+also a shorter path for the tail of the output pulse.
+
+| Subtype | Exact mean / peak instructions per block | V2 mean / peak | Largest level / band change in dB |
+|---|---:|---:|---:|
+| PI-BD | 91,399 / 100,929 | 49,760 / 55,354 | 0.50 / 12.17 |
+| PI-SD | 84,990 / 95,799 | 61,574 / 70,299 | 1.40 / 12.13 |
+| PI-MT | 97,953 / 107,031 | 52,696 / 57,840 | 2.54 / 14.91 |
+| PI-ML | 96,067 / 105,763 | 55,009 / 61,202 | 0.86 / 15.34 |
+| PI-MA | 49,925 / 56,223 | 49,925 / 56,223 | Same PCM |
+| PI-RS | 78,336 / 87,772 | 53,116 / 60,351 | 1.49 / 14.79 |
+| PI-RC | 86,756 / 99,436 | 72,181 / 83,985 | 1.07 / 5.56 |
+| PI-CC | 87,709 / 101,842 | 72,932 / 86,165 | 0.79 / 5.29 |
+| PI-HH | 87,967 / 101,352 | 72,893 / 85,383 | <0.01 / 0.02 |
+
+The instruction column uses eight independently configured tracks in the
+ColdFire benchmark before the stock effects chain. The spectrum column
+uses 60 scenarios per voice with triggers, retriggers and changes of
+controls. Both comparisons use the earlier exact experimental bank
+as their reference. CPU A needs its own measurement on the unit.
+The V2 RC, CC and HH renders are still about
+45% larger by instruction count than PI-MA. Their changes save the
+most instruction-cache misses in the replay. PI-SD still gains
+instructions while increasing instruction-cache misses. In analog-emu
+the full bank booted and all eight AUDIO tracks of each subtype held
+the requested voice and produced PCM after a trigger.
+
+The bank is experimental. Verify the 95% ceiling with eight simultaneous
+triggers, then with different sounds and retriggers on each track. Use
+PI-MA at eight as the control. Keep the measured CPU A readings and
+whether any tracks break up.
+
+### Second hardware round and memory-focused V3
+
+The V2 bank increased the observed per-type voice ceiling to PI-BD 3,
+PI-SD 2, PI-MT 2, PI-ML 3, PI-RS 2 and PI-RC 2. PI-CC and PI-HH
+stayed at one. Eight PI-MA at 90% is the earlier physical control.
+The V2 report gave voice counts. It did not give new CPU A readings.
+
+An eight-track trace of the full V2 AUDIO interrupt returned 140,447
+AUDIO DDR instructions on average for PI-BD and 141,809 for PI-MA.
+The cache replay counted 1,142 instruction misses and 535 data misses
+for BD, versus 218 and 89 for MA. Equal instruction totals are therefore
+a poor predictor of the hardware ceiling. PI-SD had the highest
+instruction and data miss totals in this trace, 2,330 and 789 per block.
+The trace uses all eight tracks sounding. It is neither a measurement of
+physical CPU A nor a model of the timing of the DDR bus.
+
+V3 uses shared stack space for the excitation and modal buses of BD, MT
+and ML. SD and RS keep their excitation phase and fraction temporaries
+on the stack. Metal voices combine two excitation passes. The shared MD
+path reuses the five resampling phase schedules and saves the EMAC context
+in update only when initialization, a trigger or a knob change needs it.
+The Hermite weights, synthesis rates and delay lengths are kept. The
+bank has the same machine and module lists. The PI-MA voice object and
+all non-MD objects, including FM DTONE, match V2.
+
+| Subtype | V2 → V3 mean AUDIO instructions | V2 → V3 I misses | V2 → V3 D misses |
+|---|---:|---:|---:|
+| PI-BD | 49,760 → 46,098 | 6 → 2 | 795 → 639 |
+| PI-SD | 61,574 → 60,242 | 777 → 420 | 1,011 → 938 |
+| PI-MT | 52,696 → 49,752 | 16 → 8 | 964 → 783 |
+| PI-ML | 55,009 → 52,579 | 5 → 0 | 661 → 495 |
+| PI-MA | 49,925 → 49,107 | 0 → 0 | 166 → 147 |
+| PI-RS | 53,116 → 52,164 | 243 → 210 | 810 → 767 |
+| PI-RC | 72,181 → 70,040 | 126 → 62 | 867 → 856 |
+| PI-CC | 72,932 → 70,798 | 125 → 216 | 888 → 890 |
+| PI-HH | 72,893 → 70,744 | 120 → 191 | 906 → 884 |
+
+These are isolated ColdFire renders with different controls on each of
+eight tracks. V2 and V3 matched PCM hashes on all eight tracks in all
+27 standard scenes and 27 longer scenes with moving controls and
+retriggers. Code placement changes the instruction misses in this
+diagnostic link. The full SMZ4 boots in analog-emu and all eight voices
+of each subtype matched V2 PCM on the eight native output channels.
+For eight active tracks the full interrupt changed as follows:
+
+| Subtype | V2 → V3 mean AUDIO DDR instructions | V2 → V3 I misses | V2 → V3 D misses |
+|---|---:|---:|---:|
+| PI-BD | 140,447 → 133,190 | 1,142 → 1,047 | 535 → 378 |
+| PI-SD | 158,873 → 157,296 | 2,330 → 2,465 | 789 → 726 |
+| PI-MA | 141,809 → 142,074 | 218 → 264 | 89 → 78 |
+| PI-CC | 169,499 → 166,897 | 1,673 → 1,552 | 673 → 655 |
+| PI-HH | 168,821 → 167,338 | 1,779 → 1,662 | 683 → 662 |
+
+The average active instruction footprint in the captured V3 interrupt
+was 716 cache lines for BD, 883 for SD, 806 for CC and 810 for HH. The
+cache holds 512 lines. A replay with 512 fully associative LRU lines
+still evicted code between tracks in all four cases, so changing link
+placement alone cannot fit the entire block.
+
+The linear resampler saved about 2,300 instructions per block in the
+isolated benchmark but changed PCM. The compact delay-ring prototype
+increased modeled data misses in the BD and MT cases. Lowering
+only the metal coupling network from 22.05 to 11.025 kHz saved about
+9,700 of 70,000 instructions, with up to 18.25 dB change in level and
+37.29 dB in a measured third-octave band across 60 host scenarios.
+These three alternatives are outside V3. A separate test moved the
+admission scan's metadata into a compact array. With the real budget
+enabled, it matched the PCM of BD, SD, MA and CC and added 41
+instructions per block and 7 to 30 data misses in their varied-control
+scenes. It is outside V3 as well. The V3 bank is
+`out/md-pi8-layout/synfact-md-pi8-v3.smz4` and its source delta is
+`out/md-pi8-layout/pi8-v3.patch`.
+The physical target remains eight active voices at less than 95% CPU A.
+
+### First pair of experimental banks
+
+In the worktree based on `68bac0d`, the installed picker allows eight
+PI-MA tracks and limits the other PI machines using a budget estimated
+from mixed projects. The eight-track benchmark bypasses that admission
+check and runs the real MD update and render for eight independent voices
+with simultaneous initial triggers and later retriggers. It exercises
+defaults, different controls per track and high settings, and captures
+the PCM before the stock effects chain.
+
+The exact changes cache PI-SD/RS's modal coefficients until their inputs
+change, put the transient delay outputs of BD, SD, MT and RS on the shared
+AUDIO stack, and simplify RC/CC/HH's half-rate noise, envelope, coupling
+and interpolation. The metal filters retain Y:16 because the next block
+reads that word for excitation. All nine machines matched the baseline
+PCM hashes on every track in all three settings.
+
+| Eight tracks with different controls | Baseline instructions/block | Exact instructions/block | Exact peak |
+|---|---:|---:|---:|
+| PI-BD | 90,882 | 91,399 | 100,929 |
+| PI-SD | 87,534 | 84,990 | 95,799 |
+| PI-MT | 99,440 | 97,953 | 107,031 |
+| PI-ML | 96,067 | 96,067 | 105,763 |
+| PI-MA | 49,925 | 49,925 | 56,223 |
+| PI-RS | 91,695 | 78,336 | 87,772 |
+| PI-RC | 91,685 | 86,756 | 99,436 |
+| PI-CC | 92,415 | 87,709 | 101,842 |
+| PI-HH | 92,756 | 87,967 | 101,352 |
+
+The demand-line replay for the same capture estimates 234 fewer D-cache
+misses and 204 fewer dirty writebacks per PI-RS block. PI-BD trades
+517 extra instructions for 199 fewer D-cache misses and 169 fewer
+dirty writebacks. PI-RC's extra instruction misses in this diagnostic
+link can offset its shorter render. The replay omits cache and bus
+timing. Use CPU A and listen for breakup on the unit before promoting
+new production weights.
+
+The diagnostic SMZ4 bank allows a homogeneous stack of eight of any PI
+type. Mixed MD subtypes still go through the existing budget. A second
+diagnostic bank runs PI-MT and PI-ML's resonators and feedback at
+22.05 kHz, while keeping the original excitation read and control clock.
+Eight MT go to 79,646 instructions per block and eight ML to 77,871 in
+the different-controls scene. Across 60 host scenarios, MT differs
+from the exact bank by up to 1.53 dB in level and 5.37 dB in a
+third-octave band. ML differs by up to 0.40 dB and 5.34 dB.
+The BD half-rate experiment and the reduced-rate RC/CC/HH delay network
+changed the spectrum more and stay out of both banks. Running just
+BD/MT/ML's modal stage at half rate inside the old output loop gained
+essentially nothing.
+
+The banks and diagnostics are under `out/md-pi-eight/`. Use
+`synfact-md-pi8-test.smz4` for the exact comparison and
+`synfact-md-pi8-toms.smz4` to audition MT and ML at the lower rate.
+Both use the same OS 1.42 core. Set up eight tracks with the same PI
+type, trigger them together and compare CPU A and the audio. Repeat
+with different controls and retriggers. The physical test determines
+whether the unit has enough time to finish every block.
+
+The exact bank booted in analog-emu. For each PI subtype, a separate
+fixture verified that all eight AUDIO tracks held the requested voice
+with the budget gate open and that each produced PCM after a trigger.
+The host, Unicorn and ColdFire tests in `test_md_st.py --quick` passed.
+
 ## Where the work is
 
 - Branch **`feat/md-machine`**, in its own git worktree (`synfact-dev-md`, a

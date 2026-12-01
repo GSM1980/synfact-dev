@@ -15,23 +15,59 @@
  * every word with mdkit's, on the host and, with the EMAC, in analog-emu.
  */
 #include "../voices/md-native.h"
+#include "efm-rate.h"
+#if defined(MD_EMAC) && defined(MD_AP_FM) && defined(MD_ST_TABLES)
+#include "efm_fm.h"
+#endif
 
 /* cp_resonance on signed words: out = word(floor((in g + prev c) / 2^23) - hist_old) */
-static void efm_cp_resonance(const int32_t in[32], uint32_t out[32], uint32_t coefficient, uint32_t *history, uint32_t *delay)
+#include "efm_resonance.h"
+static void efm_cp_resonance(mdkit_efm_cp *s, const int32_t in[32], uint32_t out[32])
 {
+    const uint32_t coefficient = MD_EFM_CP_STRIDE == 2u ?
+        md_w24(md_mid_mpy_exact(md_s(s->tail_coef),md_s(s->tail_coef))) : s->tail_coef;
     const uint32_t gain = mdkit_mid(mdkit_add(mdkit_asr(mdkit_from24(coefficient), 1), mdkit_from24(0x400000)));
     const int32_t g = md_s(gain), c = md_s(coefficient);
-    int32_t hist = md_s(*history), previous = md_s(*delay);
-    for (unsigned i = 0; i < 32; ++i) {
-        int32_t first, sum = md_mid_mpy2_first(in[i], g, previous, c, &first);
+    int32_t hist = md_s(s->res_hist), previous = md_s(s->res_delay);
+#if defined(MD_EMAC)
+    const int32_t scaled_gain = MD_EY(g), scaled_coef = MD_EY(c);
+#endif
+#if !defined(MD_EMAC) || !defined(MD_AP_FM) || !defined(MD_AP_MID) || !defined(MD_ST_TABLES)
+    uint32_t bursts = s->clip_b, envelope = s->clip_env;
+    const int32_t tail_decay = md_s(s->op1_decay);
+    int32_t decay = bursts ? md_s(s->clipper_decay) : tail_decay;
+#endif
+    for (unsigned i = 0; i < 32; i += MD_EFM_CP_STRIDE) {
+        int32_t word = in[i];
+#if !defined(MD_EMAC) || !defined(MD_AP_FM) || !defined(MD_AP_MID) || !defined(MD_ST_TABLES)
+        const int32_t before = md_s(envelope);
+        envelope = md_w24(md_mid_mpy_exact(before, decay));
+        if (bursts && envelope < 0x66666u) {
+            --bursts;
+            envelope = 0x50c335u;
+            if (!bursts) decay = tail_decay;
+        }
+        word = md_wrap(md_mpyr(word, before));
+#endif
+#if defined(MD_EMAC)
+        previous = md_efm_resonator(MD_EX(word), scaled_gain, MD_EX(previous), scaled_coef, &hist, 0);
+#else
+        int32_t first, sum = md_mid_mpy2_first(word, g, previous, c, &first);
         previous = md_sat(sum - hist);
         hist = md_wrap(first);
-        out[i] = md_w24(previous);
+#endif
+        if (MD_EFM_CP_STRIDE == 2u) out[i+1u] = (uint32_t)previous;
+        out[i] = MD_EFM_CP_STRIDE == 2u ? (uint32_t)previous : md_w24(previous);
     }
-    *history = md_w24(hist);
-    *delay = md_w24(previous);
+#if !defined(MD_EMAC) || !defined(MD_AP_FM) || !defined(MD_AP_MID) || !defined(MD_ST_TABLES)
+    s->clip_b = bursts;
+    s->clip_env = envelope;
+#endif
+    s->res_hist = md_w24(hist);
+    s->res_delay = md_w24(previous);
 }
 
+#include "trx_output.h"
 void md_st_efm_cp_render_words(void *state, int32_t *out, unsigned frames)
 {
     mdkit_efm_cp *s = (mdkit_efm_cp *)state;
@@ -43,6 +79,50 @@ void md_st_efm_cp_render_words(void *state, int32_t *out, unsigned frames)
         if (!s->have_block) {
             int32_t ring[32];
             unsigned i;
+#if defined(MD_EMAC) && defined(MD_AP_FM) && defined(MD_AP_MID) && defined(MD_ST_TABLES)
+            {
+                uint32_t first = md_fm_from48(s->l_c), second = md_fm_from48(s->l_e);
+                uint32_t modulation = md_fm_from48(s->l_13);
+                const int32_t R = md_s(s->op1_rate), pitch = MD_EY(R);
+                const int32_t fb_decay = md_s(s->fb_coef), op_decay = md_s(s->fb_decay);
+                const int32_t FBC = MD_EY(MD_EFM_CP_STRIDE == 2u ? md_mid_mpy_exact(fb_decay,fb_decay) : fb_decay);
+                const int32_t MR = MD_EY(md_s(s->mod_rate));
+                const int32_t MI = MD_EY(md_s(s->mod_index));
+                const int32_t FD = MD_EY(MD_EFM_CP_STRIDE == 2u ? md_mid_mpy_exact(op_decay,op_decay) : op_decay);
+                const int32_t MA = MD_EY(md_s(s->mod_amount));
+                int32_t op1 = MD_EX(s->op1_out), op2 = MD_EX(s->op2_out);
+                uint32_t bursts = s->clip_b;
+                int32_t envelope = MD_EX(s->clip_env);
+                const int32_t tail = md_s(s->op1_decay), clip = md_s(s->clipper_decay);
+                const int32_t tail_decay = MD_EY(MD_EFM_CP_STRIDE == 2u ? md_mid_mpy_exact(tail,tail) : tail);
+                const int32_t burst_decay = MD_EY(MD_EFM_CP_STRIDE == 2u ? md_mid_mpy_exact(clip,clip) : clip);
+                int32_t clip_decay = bursts ? burst_decay : tail_decay;
+                for (i = 0; i < 32; i += MD_EFM_CP_STRIDE) {
+                    const int32_t rate = MD_EX((md_ar1s(op1, pitch) >> 3) + R);
+                    op1 = md_fm_decay(op1, FBC);
+                    const int32_t sine = MD_EX(md_fm_sine(first + modulation));
+                    first += md_fm_step_scaled(rate, MR, 4) * MD_EFM_CP_STRIDE;
+                    modulation = md_fm_step_scaled(sine, MI, 7);
+                    const int32_t scaled = MD_EX(md_fm_round(sine, op2 >> 2));
+                    op2 = md_fm_decay(op2, FD);
+                    const int32_t fm = MD_EX(md_fm_round(scaled, rate >> 2));
+                    const int32_t carrier = MD_EX(md_fm_sine(second));
+                    second += (md_fm_step_scaled(fm, MA, 4) + ((uint32_t)rate << 1)) * MD_EFM_CP_STRIDE;
+                    const int32_t before = envelope;
+                    envelope = md_fm_decay(envelope, clip_decay);
+                    if (bursts && (uint32_t)envelope < 0x06666600u) {
+                        --bursts;
+                        envelope = MD_EX(0x50c335u);
+                        if (!bursts) clip_decay = tail_decay;
+                    }
+                    ring[i] = md_wrap(md_fm_round(carrier, before >> 2));
+                }
+                s->l_c = md_fm_to48(first); s->l_e = md_fm_to48(second);
+                s->l_13 = md_fm_to48(modulation);
+                s->op1_out = (uint32_t)op1 >> 8; s->op2_out = (uint32_t)op2 >> 8;
+                s->clip_b = bursts; s->clip_env = (uint32_t)envelope >> 8;
+            }
+#else
             {
                 uint32_t ph1 = (uint32_t)MD_T(s->l_c) & 0xffffffu, pl1 = MD_L(s->l_c),
                          ph2 = (uint32_t)MD_T(s->l_e) & 0xffffffu, pl2 = MD_L(s->l_e),
@@ -84,29 +164,14 @@ void md_st_efm_cp_render_words(void *state, int32_t *out, unsigned frames)
                 s->l_13 = md_acc_make((int32_t)t13, l13l);
                 s->op1_out = md_w24(O1); s->op2_out = md_w24(O2);
             }
-            /* the clipper, in place: x0 = CDEC (DEC once the counter is 0), b = CLPS, y0 = clip_env */
-            {
-                uint32_t b = s->clip_b, y0 = s->clip_env;
-                int32_t X0 = md_s(b == 0 ? s->op1_decay : s->clipper_decay);
-                for (i = 0; i < 32; ++i) {
-                    const int32_t Y0 = md_s(y0);
-                    y0 = md_w24(md_mid_mpy_exact(Y0, X0));
-                    if (b != 0 && y0 < 0x66666u) {
-                        b = (b - 1) & 0xffffffu;
-                        y0 = 0x50c335u;
-                        if (b == 0) X0 = md_s(s->op1_decay);
-                    }
-                    ring[i] = md_wrap(md_mpyr(ring[i], Y0));
-                }
-                s->clip_b = b; s->clip_env = y0;
-            }
-            efm_cp_resonance(ring, s->block, s->tail_coef, &s->res_hist, &s->res_delay);
+#endif
+            efm_cp_resonance(s, ring, s->block);
             s->have_block = 1;
         }
         {
-            unsigned n = 32u - s->pos, i;
+            unsigned n = 32u - s->pos;
             if (n > frames) n = frames;
-            for (i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+            md_trx_output(out, s->block, s->pos, n, 1);
             out += n; frames -= n; s->pos += n;
             if (s->pos >= 32u) s->pos = 0;
         }

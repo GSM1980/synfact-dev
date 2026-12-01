@@ -35,6 +35,13 @@ static inline int32_t md_s(uint32_t w) { return (int32_t)(w << 8) >> 8; }
 static inline uint32_t md_w24(int32_t v) { return (uint32_t)v & 0xffffffu; }
 /* a value as the 24-bit word the DSP stores, sign-extended again */
 static inline int32_t md_wrap(int32_t v) { return (int32_t)((uint32_t)v << 8) >> 8; }
+/* The sample is inside the signed 24-bit interval if a biased unsigned
+ * comparison succeeds. TRX's filter kernels are on this path most often. */
+static inline int32_t md_trx_sat(int32_t v)
+{
+    if (__builtin_expect((uint32_t)v + 0x800000u <= 0xffffffu, 1)) return v;
+    return (v >> 31) ^ 0x7fffff;
+}
 static inline int32_t md_sat(int32_t v) { return v > 0x7fffff ? 0x7fffff : v < -0x800000 ? -0x800000 : v; }
 
 /* the parts of x*y: x*y = m*2^16 + z */
@@ -361,5 +368,21 @@ static inline int32_t md_word_mpy_exact(int32_t x, int32_t y)
 {
     int32_t t = md_mul_shift_exact(x, y, 23);
     return t > 0x7fffff ? 0x7fffff : t;
+}
+/* An accumulator with six fractional bits converted to clipped 24-bit PCM.
+ * The low byte is discarded afterwards to put the word in Q31. */
+static inline int32_t md_q6_double_twice(int32_t v)
+{
+#ifdef MD_EMAC
+    __asm__ volatile (
+        "add.l %[v],%[v]\n\tsats.l %[v]\n\t"
+        "add.l %[v],%[v]\n\tsats.l %[v]"
+        : [v] "+d" (v) :: "cc");
+    return v;
+#else
+    if (v > 0x1fffffff) return INT32_MAX;
+    if (v < -0x20000000) return INT32_MIN;
+    return v * 4;
+#endif
 }
 #endif

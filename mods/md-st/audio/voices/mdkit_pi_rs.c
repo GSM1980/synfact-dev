@@ -8,7 +8,12 @@
  * Synfact: generated from mdkit/src/pi/rs by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+/* Keep the PI hot code small when each track uses a different voice. */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
+#endif
 #include "mdkit_pi_rs.h"
+#define MD_PI_AIR 2
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_SINE 1
@@ -23,6 +28,7 @@
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
 #include "md-acc.h"
+#include "../native/pi_boot.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
 #endif
@@ -324,6 +330,9 @@ static inline void mdkit_events_init(mdkit_control_clock *c, mdkit_pi_rs_events 
     e->queued[i] = mdkit_pi_rs_defaults[i];
     e->last_raw[i] = (unsigned)mdkit_pi_rs_defaults[i] * 128u;
   }
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+  e->last_raw[0] = 1;
+#endif
 }
 static inline void mdkit_events_target(mdkit_pi_rs_events *e, unsigned count,
                                        unsigned i, unsigned value) {
@@ -2890,7 +2899,25 @@ static uint32_t mdkit_pi_rs_word6(unsigned raw){
  while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rs_word6_start[mid]<=raw)low=mid;else high=mid;}
  return (mdkit_pi_rs_word6_value[low]+mdkit_pi_rs_word6_delta[low]*(raw-mdkit_pi_rs_word6_start[low]))&0xffffff;
 }
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+#include "../native/pi_rs_knobs.h"
+#endif
 static void mdkit_pi_rs_packet(const float k[8],uint32_t out[8]){
+
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[4] | MD_CLK(k)[5] | MD_CLK(k)[3]) & 127u)) {
+        out[0]=mdkit_pi_rs_word0_knob[MD_CLK(k)[0] >> 7];
+        out[1]=mdkit_pi_rs_word1_knob[MD_CLK(k)[1] >> 7];
+        out[2]=mdkit_pi_rs_word2_knob[MD_CLK(k)[2] >> 7];
+        out[3]=0;
+        out[4]=0;
+        out[5]=mdkit_pi_rs_word5_knob[MD_CLK(k)[4] >> 7];
+        out[6]=mdkit_pi_rs_word6_knob[MD_CLK(k)[5] >> 7];
+        out[7]=mdkit_pi_rs_word7_knob[MD_CLK(k)[3] >> 7];
+        return;
+    }
+#endif
+
  out[0]=mdkit_pi_rs_word0(MD_CLK(k)[0]);
  out[1]=mdkit_pi_rs_word1(MD_CLK(k)[1]);
  out[2]=mdkit_pi_rs_word2(MD_CLK(k)[2]);
@@ -2906,8 +2933,8 @@ static void rs_controls(mdkit_pi_rs*s){mdkit_pi_rs_packet(s->clock.current,s->pa
 static void rs_activate(mdkit_pi_rs*s){s->source_filter=s->feedback=s->feedback_previous=0;for(unsigned i=0;i<3;++i)s->delay_position[i]=s->delay_filter[i]=0;s->parameters[4]=s->parameters[5]=0x7ffcb9;s->noise_a=10;s->noise_b=1;mdkit_pi_rs_modal_clear_modes(&s->body);}
 static void rs_init(void*state){mdkit_pi_rs*s=state;
   /* Reset caller-owned storage, including clock and filter history. */
-  for (unsigned i = 0; i < sizeof *s; ++i) ((unsigned char *)s)[i] = 0;
-mdkit_drum_zero(s);mdkit_events_init(&s->clock,&s->events);mdkit_pi_rs_modal_reset(&s->body);s->pos=32;rs_controls(s);rs_activate(s);}
+  md_pi_clear(s, sizeof *s);
+mdkit_events_init(&s->clock,&s->events);md_pi_load_boot(s->body.work, s->body.fraction, rs_boot_pts);s->pos=32;rs_controls(s);rs_activate(s);}
 static void rs_target(void*state,unsigned i,unsigned v){mdkit_events_target(&((mdkit_pi_rs*)state)->events,6,i,v);}
 static void rs_trigger(void*state){((mdkit_pi_rs*)state)->events.trigger=1;}
 #ifndef MD_ST_NO_NATIVE
@@ -2936,12 +2963,36 @@ static void rs_block(mdkit_pi_rs*s){
  drum_modes(s,drum_coefficients(s,y[0xfe]));
 }
 #endif
+#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
+#define MD_PI_PCM(word) ((int32_t)(word))
+#else
+#define MD_PI_PCM(word) md_s(word)
+#endif
 #ifndef MD_ST_TARGET
-static void rs_render(void*state,float*out,unsigned frames){mdkit_pi_rs*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)rs_controls(s);if(e&MDKIT_PI_FIRST)rs_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x144cb2;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}rs_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)mdkit_s24(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
+static void rs_render(void*state,float*out,unsigned frames){mdkit_pi_rs*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)rs_controls(s);if(e&MDKIT_PI_FIRST)rs_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x144cb2;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}rs_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)MD_PI_PCM(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
 #endif
 /* Synfact: the same render, the words themselves */
-void md_st_pi_rs_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_rs*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)rs_controls(s);if(e&MDKIT_PI_FIRST)rs_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x144cb2;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}rs_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
-    else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */frames-=n;out+=n;s->pos+=n;}}
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
+#else
+#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
+#endif
+void md_st_pi_rs_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_rs*s=state;while(frames){if(s->pos==32){unsigned e=MD_PI_RENDER_BOUNDARY(s);if(e&MDKIT_PI_PUBLISH)rs_controls(s);if(e&MDKIT_PI_FIRST)rs_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x144cb2;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}rs_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;
+#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
+    if (!s->events.triggered) {
+        for (unsigned i = 0; i < n; ++i) out[i] = 0;
+    } else if (s->pos || out != (int32_t *)(void *)s->block) {
+        for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
+    }
+#else
+if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
+    else for (unsigned i = 0; i < n; ++i) out[i] = 0;
+#endif
+   frames-=n;out+=n;s->pos+=n;}}
 static const char*const names[]={"PTCH","DEC","HARD","RING","RVOL","RDEC"};
 const mdkit_voice mdkit_voice_pi_rs={"PI-RS",69,6,names,sizeof(mdkit_pi_rs),rs_init,rs_target,rs_trigger,MD_ST_RENDER(rs_render), mdkit_pi_rs_defaults
 };
+
+#undef MD_PI_PCM
+
+#undef MD_PI_RENDER_BOUNDARY

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * main.c - the MD machine on MAIN: its descriptor, its SYN page, labels that
- * follow the voice, the voice list (the shared subtype picker) and the MD's budget.
+ * follow the voice, and the voice list (the shared subtype picker).
  *
  * The voice (mdkit's TYPE) is a hidden ninth control, a configuration control
  * (ST_MACHINE_CONFIG_PARAMETER, host API 17: not modulated, not a destination, kept
@@ -11,14 +11,6 @@
  * loads the machine with the voice at the cursor (a track with a voice or without),
  * NO goes back to the machine list. Arriving at an MD SYN page shows the voice's name
  * for a second.
- *
- * The budget: a track that is MD replaces a stock machine, and a project of seven
- * different stock machines takes about 5.7 points of CPU A a track (the user's
- * readings, mods/md-st/WORK.md). A voice's weight is its cost over that
- * (md_voice_weight, md-voices.h); the MD tracks' weights together stay within
- * MD_BUDGET, what such a project leaves under 95 %. The list shows a voice that would
- * pass it dimmed and does not take it; AUDIO keeps such a voice silent if a project
- * brings it (audio/md.c).
  *
  * The core asks for a control's label each time it draws one (ST_LABEL,
  * mods/core-st/machines.c) and reads it through the descriptor's pointer, so the
@@ -40,14 +32,6 @@ typedef st_u32 u32;typedef unsigned char u8;
 #define MD_GET ((u32 (*)(void *, u32, u8 *))0x40039160u)
 #define MD_VIEW_TYPE ((u32 (*)(void *))0x40030622u)
 #define MD_FILL ((void (*)(void *, int, int, int, int, u32))0x400f7fb6u)
-/* a digital track's machine type and its TYPE control (slot 0x36, a configuration
- * control: the stored value, not the modulated one), from the playing Kit (syntakt/kit.h).
- * Until MD KIT 0.3 these were the SRAM copies AUDIO was last sent (80002f50 + t,
- * 800021cc + t * 8Eh): a track cleared or changed, or a new pattern, did not count
- * until each track played. */
-#include <syntakt/kit.h>
-#define MD_TRACK_TYPE(t) st_kit_track_machine(t)
-#define MD_TRACK_VOICE(t) (st_kit_track_value((t), 0x36u) >> 8)
 #else
 #define STP_TEST_NATIVE 1
 #endif
@@ -76,25 +60,6 @@ static int md_copy(char *to, const char *from, u32 room)
     for (i = 0; i + 1 < room && from[i]; ++i) { changed |= to[i] != from[i]; to[i] = from[i]; }
     changed |= to[i] != 0; to[i] = 0;
     return changed;
-}
-
-/* ---- the budget ---- */
-/* the weights of the other digital tracks' MD voices */
-static u32 md_used(u32 track)
-{
-    u32 t, sum = 0;
-    for (t = 0; t < 8; ++t) {
-        u32 voice;
-        if (t == track || MD_TRACK_TYPE(t) != MD_TYPE) continue;
-        voice = MD_TRACK_VOICE(t);
-        sum += md_voice_weight[voice < MD_VOICES ? voice : 0];
-    }
-    return sum;
-}
-/* the voice fits the track: with the other MD tracks' voices, within the budget */
-static int md_fits(u32 track, u32 voice)
-{
-    return voice < MD_VOICES && (track >= 8 || md_used(track) + md_voice_weight[voice] <= MD_BUDGET);
 }
 
 /* ---- the shared picker (docs/SUBTYPE-PICKER.md) ---- */
@@ -134,7 +99,6 @@ static void md_list_art(void *bitmap)
 #define STP_DEFAULT 0u
 #define STP_ON_LOAD md_picker_on_load
 #define STP_CONFIG_INIT(api) md_config_init(api)
-#define STP_ENABLED(track, index) md_fits(track, index)
 #define STP_VIEW_ENCODER md_spare_encoder
 static void md_load_voice(void *view, u32 type);
 #define STP_LOAD(view, type) md_load_voice(view, type)

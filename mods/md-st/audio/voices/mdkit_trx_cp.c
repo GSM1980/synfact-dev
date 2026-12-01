@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/cp by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_cp.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -210,13 +213,34 @@ static uint32_t trx_cp_cp_filter(unsigned i){return trx_cp_trx_model_memory(0x19
 
 
 
-static inline void trx_cp_cp_coefficients(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
+static __attribute__((noinline)) void trx_cp_cp_coefficients_calculate(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
 {
  unsigned norm=(position+trx_cp_cp_filter_a(width))&0xffffff;
  unsigned reson=(position+trx_cp_cp_filter_b(width))&0xffffff;
  uint32_t coefficient=trx_cp_cp_filter(reson);
  *feedback=trx_cp_md_acc_to_word(trx_cp_md_asl(trx_cp_md_mpy(coefficient,trx_cp_cp_norm(norm)),1));
  *square=trx_cp_md_acc_to_word(trx_cp_md_sub(0,trx_cp_md_mpy(coefficient,coefficient)));
+}
+static inline void trx_cp_cp_coefficients(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
+{
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    static struct {
+        uint32_t first, second;
+        uint32_t feedback;
+        uint32_t square;
+    } saved[16];
+    const uint32_t key = position ^ 0x80000000u;
+    const unsigned slot = (position ^ (position >> 4) ^ (3u * width)) & 15u;
+    if (saved[slot].first != key || saved[slot].second != width) {
+        trx_cp_cp_coefficients_calculate(position, width, &saved[slot].feedback, &saved[slot].square);
+        saved[slot].first = key;
+        saved[slot].second = width;
+    }
+    *feedback = saved[slot].feedback;
+    *square = saved[slot].square;
+#else
+    trx_cp_cp_coefficients_calculate(position, width, feedback, square);
+#endif
 }
 #ifndef MD_ST_NO_NATIVE
 /* Synfact: trx_cp_cp_filter4 in plain 32-bit integers, the same words */
@@ -319,24 +343,44 @@ static void trx_cp_cp_boundary(mdkit_trx_cp*s){
  }++c->block;
 }
 static void trx_cp_cp_noise(mdkit_trx_cp*s,uint32_t*out){uint32_t first=s->noise_a,second=s->noise_b;for(unsigned i=0;i<32;++i){uint32_t sum=(first+second)&0xffffff;out[i]=sum;first=second;second=sum;}s->noise_a=first;s->noise_b=second;}
+#include "../native/trx-workspace.h"
 static void trx_cp_cp_block(mdkit_trx_cp*s){
- uint32_t*w=s->workspace;trx_cp_cp_noise(s,w+96);
+ uint32_t*w=MD_TRX_WORK(s);trx_cp_cp_noise(s,w+96);
  trx_cp_cp_filter4(w,96,s->prefilter,s->parameters[CP_ROOM_FREQUENCY],s->parameters[CP_ROOM_WIDTH]);
- for(unsigned i=0;i<32;++i)s->auxiliary[96+i]=w[96+i];
+ for(unsigned i=0;i<32;++i)MD_TRX_AUX(s)[96+i]=w[96+i];
  trx_cp_cp_noise(s,w+96);
  unsigned stage=3;for(unsigned j=0;j<3;++j)if(s->burst_count[j]){stage=j;--s->burst_count[j];break;}
  s->burst_amplitude=trx_cp_md_acc_to_word(trx_cp_md_add(trx_cp_md_from24(s->burst_amplitude),trx_cp_md_from24(s->burst_seed[stage])));s->burst_seed[stage]=0;
+#if defined(MD_EMAC) && defined(MD_AP_ACC)
+ int32_t amplitude = md_s(s->burst_amplitude);
+ const int32_t decay = MD_EY(s->burst_decay[stage]);
+ for (unsigned i=96; i<128; ++i) {
+     w[i] = md_w24(md_trx_sat(md_ar1s(MD_EX(amplitude), MD_EY(md_s(w[i]))) >> 6));
+     amplitude = md_trx_sat(md_ar1s(MD_EX(amplitude), decay) >> 6);
+ }
+ s->burst_amplitude = md_w24(amplitude);
+#else
  for(unsigned i=0;i<32;++i){uint32_t amplitude=s->burst_amplitude;w[96+i]=trx_cp_md_acc_to_word(trx_cp_md_mpy(amplitude,w[96+i]));s->burst_amplitude=trx_cp_md_acc_to_word(trx_cp_md_mpy(s->burst_decay[stage],amplitude));}
- trx_cp_cp_filter6(w,s->auxiliary,94,32,0,s->body_filter,s->parameters[CP_BODY_FREQUENCY],s->parameters[CP_BODY_WIDTH]);
+#endif
+ trx_cp_cp_filter6(w,MD_TRX_AUX(s),94,32,0,s->body_filter,s->parameters[CP_BODY_FREQUENCY],s->parameters[CP_BODY_WIDTH]);
  trx_cp_cp_filter4(w,32,s->tone_filter,s->parameters[CP_TONE_FREQUENCY],s->parameters[CP_TONE_WIDTH]);
  uint32_t room=s->room_amplitude;s->room_amplitude=trx_cp_md_acc_to_word(trx_cp_md_mpy(room,s->parameters[CP_ROOM_DECAY]));
- for(unsigned i=0;i<32;++i)s->block[i]=trx_cp_md_acc_to_word(trx_cp_md_asr(trx_cp_md_mac(trx_cp_md_from24(w[32+i]),room,s->auxiliary[96+i]),2));
+#if defined(MD_EMAC) && defined(MD_AP_ACC)
+ const int32_t room_gain = MD_EY(room);
+ for (unsigned i=0; i<32; ++i) {
+     const int32_t wet = md_ar1s(MD_EX(MD_TRX_AUX(s)[96+i]), room_gain) >> 6;
+     s->block[i] = md_w24((md_s(w[32+i]) + wet) >> 2);
+ }
+#else
+ for(unsigned i=0;i<32;++i)s->block[i]=trx_cp_md_acc_to_word(trx_cp_md_asr(trx_cp_md_mac(trx_cp_md_from24(w[32+i]),room,MD_TRX_AUX(s)[96+i]),2));
+#endif
 }
 #ifndef MD_ST_TARGET
 static void trx_cp_cp_render(void*state,float*out,unsigned frames){mdkit_trx_cp*s=state;while(frames){if(!s->pos){trx_cp_cp_boundary(s);trx_cp_cp_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((float)trx_cp_md_s24(s->block[s->pos+i])/8388608.0f):0.0f;out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
 #endif
 /* Synfact: the same render, the words themselves */
-void md_st_trx_cp_render_words(void*state,int32_t *out,unsigned frames){mdkit_trx_cp*s=state;while(frames){if(!s->pos){trx_cp_cp_boundary(s);trx_cp_cp_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((int32_t)trx_cp_md_s24(s->block[s->pos+i])):0;out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
+#include "../native/trx_output.h"
+void md_st_trx_cp_render_words(void*state,int32_t *out,unsigned frames){mdkit_trx_cp*s=state;while(frames){if(!s->pos){trx_cp_cp_boundary(s);trx_cp_cp_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, s->triggered);out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
 static const char*const trx_cp_names[8]={"CLPY","TONE","HARD","RICH","RATE","ROOM","RSIZ","RTUN"};
 const mdkit_voice mdkit_voice_trx_cp={"TRX-CP",19,8,trx_cp_names,sizeof(mdkit_trx_cp),trx_cp_cp_init,trx_cp_cp_set,trx_cp_cp_trigger,MD_ST_RENDER(trx_cp_cp_render), mdkit_trx_cp_defaults
 };

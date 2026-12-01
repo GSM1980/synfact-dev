@@ -8,7 +8,12 @@
  * Synfact: generated from mdkit/src/pi/sd by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+/* Keep the PI hot code small when each track uses a different voice. */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
+#endif
 #include "mdkit_pi_sd.h"
+#define MD_PI_AIR 2
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_SINE 1
@@ -21,6 +26,7 @@
 #define MD_PD_WHOLE 1
 #define MD_PI_HALF 1
 #include "md-acc.h"
+#include "../native/pi_boot.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
 #endif
@@ -3089,8 +3095,8 @@ static void sd_controls(mdkit_pi_sd*s){mdkit_pi_sd_packet(s->clock.current,s->pa
 static void sd_activate(mdkit_pi_sd*s){s->source_filter=s->feedback=s->feedback_previous=0;for(unsigned i=0;i<3;++i)s->delay_position[i]=s->delay_filter[i]=0;s->parameters[4]=s->parameters[5]=0x7ffcb9;s->noise_a=10;s->noise_b=1;mdkit_pi_sd_modal_clear_modes(&s->body);}
 static void sd_init(void*state){mdkit_pi_sd*s=state;
   /* Reset caller-owned storage, including clock and filter history. */
-  for (unsigned i = 0; i < sizeof *s; ++i) ((unsigned char *)s)[i] = 0;
-mdkit_drum_zero(s);s->variant=1;mdkit_events_init(&s->clock,&s->events);mdkit_pi_sd_modal_reset(&s->body);s->pos=32;sd_controls(s);sd_activate(s);}
+  md_pi_clear(s, sizeof *s);
+s->variant=1;mdkit_events_init(&s->clock,&s->events);md_pi_load_boot(s->body.work, s->body.fraction, sd_boot_pts);s->pos=32;sd_controls(s);sd_activate(s);}
 static void sd_target(void*state,unsigned i,unsigned v){mdkit_events_target(&((mdkit_pi_sd*)state)->events,7,i,v);}
 static void sd_trigger(void*state){((mdkit_pi_sd*)state)->events.trigger=1;}
 #ifndef MD_ST_NO_NATIVE
@@ -3118,12 +3124,36 @@ static void sd_block(mdkit_pi_sd*s){
  drum_modes(s,drum_coefficients(s,y[0xfe]));
 }
 #endif
+#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
+#define MD_PI_PCM(word) ((int32_t)(word))
+#else
+#define MD_PI_PCM(word) md_s(word)
+#endif
 #ifndef MD_ST_TARGET
-static void sd_render(void*state,float*out,unsigned frames){mdkit_pi_sd*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)sd_controls(s);if(e&MDKIT_PI_FIRST)sd_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x142f4b;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}sd_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)mdkit_s24(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
+static void sd_render(void*state,float*out,unsigned frames){mdkit_pi_sd*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)sd_controls(s);if(e&MDKIT_PI_FIRST)sd_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x142f4b;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}sd_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)MD_PI_PCM(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
 #endif
 /* Synfact: the same render, the words themselves */
-void md_st_pi_sd_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_sd*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)sd_controls(s);if(e&MDKIT_PI_FIRST)sd_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x142f4b;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}sd_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
-    else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */frames-=n;out+=n;s->pos+=n;}}
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
+#else
+#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
+#endif
+void md_st_pi_sd_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_sd*s=state;while(frames){if(s->pos==32){unsigned e=MD_PI_RENDER_BOUNDARY(s);if(e&MDKIT_PI_PUBLISH)sd_controls(s);if(e&MDKIT_PI_FIRST)sd_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x142f4b;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}sd_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;
+#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
+    if (!s->events.triggered) {
+        for (unsigned i = 0; i < n; ++i) out[i] = 0;
+    } else if (s->pos || out != (int32_t *)(void *)s->block) {
+        for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
+    }
+#else
+if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
+    else for (unsigned i = 0; i < n; ++i) out[i] = 0;
+#endif
+   frames-=n;out+=n;s->pos+=n;}}
 static const char*const names[]={"PTCH","DEC","HARD","RING","TENS","RVOL","RDEC"};
 const mdkit_voice mdkit_voice_pi_sd={"PI-SD",65,7,names,sizeof(mdkit_pi_sd),sd_init,sd_target,sd_trigger,MD_ST_RENDER(sd_render), mdkit_pi_sd_defaults
 };
+
+#undef MD_PI_PCM
+
+#undef MD_PI_RENDER_BOUNDARY

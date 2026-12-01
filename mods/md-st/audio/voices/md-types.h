@@ -29,6 +29,16 @@ typedef unsigned int size_t;typedef unsigned int uintptr_t;
 #include <stdint.h>
 #include <stddef.h>
 #endif
+/* Clear a PI voice's naturally word-aligned, caller-owned state. */
+#ifdef MD_ST_TARGET
+void md_pi_clear(void *state, size_t bytes);
+#else
+static inline void md_pi_clear(void *state, size_t bytes)
+{
+    unsigned char *p = state;
+    for (size_t i = 0; i < bytes; ++i) p[i] = 0;
+}
+#endif
 /* A voice descriptor's float render: the host's, absent on the Syntakt. */
 #ifdef MD_ST_TARGET
 #define MD_ST_RENDER(f) 0

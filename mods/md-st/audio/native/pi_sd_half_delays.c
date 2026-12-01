@@ -13,109 +13,105 @@
  *   X 0x5f there).
  * Included by pi_delays.c in place of drum_delays.
  */
-/* a line's 16 words: with MD_PD_WHOLE (PI-SD) its delay in whole words (delay + 1), else
- * (PI-RS) the half word from two taps' mean (delay + 0.5), as md_pd_half's two forms */
-static __attribute__((noinline)) int32_t md_pd_q(int32_t a, int32_t g2, const uint32_t *ring, unsigned position, unsigned delay, uint32_t *out)
+#include "pi_delay_word.h"
+static __attribute__((noinline)) int32_t md_pd_q(int32_t a, int32_t g2, const md_pi_delay_word *ring, unsigned position, unsigned delay, int32_t *out)
 {
+    const int32_t g = MD_EX(g2);
     unsigned j;
 #ifdef MD_PD_WHOLE
-    unsigned at = position - delay - 1u;
-    for (j = 0; j < 16u; ++j, ++at) {
-        const int32_t word = md_sat(a >> 6);
-        out[j] = md_w24(word);
-        a += md_ar1(g2, md_s(ring[at & 511u]) - word) + (int32_t)(j & 1u);
+    const md_pi_delay_word *tap = ring + ((position - ((delay + 2u) >> 1)) & 511u);
+    for (j = 0; j < 8u; ++j) {
+        const int32_t word = md_q6_double_twice(a) >> 8;
+        out[j] = word;
+        a += md_ar1s(g, MD_EY(md_pi_delay_read(tap[j]) - word)) + (int32_t)(j & 1u);
     }
 #else
-    unsigned at = position - delay;
-    for (j = 0; j < 16u; ++j, ++at) {
-        const int32_t word = md_sat(a >> 6), x = (md_s(ring[at & 511u]) + md_s(ring[(at - 1u) & 511u])) >> 1;
-        out[j] = md_w24(word);
-        a += md_ar1(g2, x - word) + (int32_t)(j & 1u);
+    const md_pi_delay_word *tap = ring + ((position - ((delay + 1u) >> 1) - 1u) & 511u);
+    int32_t previous = *tap++;
+    for (j = 0; j < 8u; ++j) {
+        const int32_t next = tap[j];
+        const int32_t word = md_sat(a >> 6), x = (next + previous) * 128;
+        out[j] = word;
+        previous = next;
+        a += md_ar1s(g, MD_EY(x - word)) + (int32_t)(j & 1u);
     }
 #endif
     return a;
 }
-static __attribute__((unused)) void drum_delays(MD_PI_T *s, uint32_t excitation_gain, uint32_t ring_gain, uint32_t noise_gain)
+static void drum_delays(MD_PI_T *s, uint32_t excitation_gain, uint32_t line_gain,
+                        const int32_t excitation[8], int32_t drive[8], int32_t bus[8],
+                        int32_t delayed[3][8], int32_t gain, int32_t cross)
 {
-    uint32_t *w = s->body.work, *y = s->body.fraction;
-    const int32_t eg2 = md_pd_gain2(md_s(excitation_gain)), rg2 = md_pd_gain2(md_s(ring_gain));
-    const int32_t ng2 = md_pd_gain2(md_s(noise_gain));
-    unsigned i;
-    {
-        const uint32_t *in = s->variant ? y + 0x40 : w + 0x40;
-        int32_t excitation = MD_PD_FROM24(s->source_filter);
-        for (i = 0; i < 16; ++i) {
-            const int32_t old = md_sat(excitation >> 6);
-            w[0x60 + i] = md_w24(old);
-            excitation += md_ar1(eg2, md_s(in[i]) - old) + (int32_t)(i & 1u);
-        }
-        s->source_filter = md_w24(md_sat(excitation >> 6));
+    const int32_t eg = md_pd_gain2(md_pd_gain2(md_s(excitation_gain)));
+    const int32_t rg = md_pd_gain2(md_pd_gain2(md_s(line_gain)));
+    md_pi_delay_word *rings[3] = {
+        (md_pi_delay_word *)(void *)s->delay_x[0],
+        (md_pi_delay_word *)(void *)s->delay_x[1],
+        (md_pi_delay_word *)(void *)s->delay_y,
+    };
+    int32_t source = MD_PD_FROM24(s->source_filter);
+    for (unsigned i = 0; i < 8; ++i) {
+        const int32_t old = md_q6_double_twice(source) >> 8;
+        drive[i] = old;
+        source += md_ar1(eg, excitation[i] - old) + (int32_t)(i & 1u);
     }
-    s->delay_filter[0] = md_w24(md_sat(md_pd_q(MD_PD_FROM24(s->delay_filter[0]), rg2, s->delay_x[0], s->delay_position[0], 122, w + 0x80) >> 6));
-    s->delay_filter[1] = md_w24(md_sat(md_pd_q(MD_PD_FROM24(s->delay_filter[1]), rg2, s->delay_x[1], s->delay_position[1], 128, w + 0xa0) >> 6));
-    {
-        md_acc sum = md_acc_from24(s->noise_a);
-        uint32_t next = s->noise_b;
-        for (i = 0; i < 8; ++i) {
-            uint32_t old = next;
-            sum = md_acc_add(sum, md_acc_from24(next));
-            y[2 * i] = old;
-            next = md_acc_mid(sum);
-            y[2 * i + 1] = next;
-            next = (old + next) & 0xffffffu;
-        }
-        s->noise_a = next; s->noise_b = md_acc_mid(sum); y[0xfa] = md_acc_mid(sum);
+    s->source_filter = (uint32_t)md_q6_double_twice(source) >> 8;
+    static const unsigned lengths[3] = {122, 128, 165};
+    for (unsigned k = 0; k < 3; ++k) {
+        const int32_t history = MD_PD_FROM24(s->delay_filter[k]);
+        s->delay_filter[k] = (uint32_t)md_q6_double_twice(md_pd_q(history, rg, rings[k], s->delay_position[k], lengths[k], delayed[k])) >> 8;
     }
-    s->delay_filter[2] = md_w24(md_sat(md_pd_q(MD_PD_FROM24(s->delay_filter[2]), ng2, s->delay_y, s->delay_position[2], 165, w + 0xc0) >> 6));
-    {
-        uint32_t residual, rattle, small;
-        int32_t noise = MD_PD_FROM24(s->noise_filter);
-        for (i = 0; i < 16; ++i) {
-            const int32_t before = md_sat(noise >> 6);
-            const int32_t n = md_s(y[i]);
-            y[i] = md_w24(before);
-            noise += (int32_t)((uint32_t)n << 6) + md_ar1(0x59999a, n) + md_ar1(-0x4147ae, before) + (int32_t)(i & 1u);
-        }
-        residual = y[15];
-        s->noise_filter = md_w24(md_sat(noise >> 6));
-        {
-            int32_t absnoise = md_s(y[0xfa]);
-            if (absnoise < 0) absnoise = -absnoise;
-            if (absnoise >= md_s(s->rattle_threshold)) { residual = 0x7fffffu; s->rattle_gate = residual; }
-        }
-        rattle = md_w24(md_word_mpy_exact(md_s(s->rattle_threshold), md_s(residual)));
-        rattle = md_w24(md_word_mpy_exact(md_s(s->parameters[5]), md_s(rattle)));
-        small = md_w24(md_word_mpy_exact(0x266666, md_s(rattle)));
-        if (!s->variant) {
-            const int32_t sm = md_s(small);
-            for (i = 0; i < 16; ++i) {
-                const int32_t r = md_mul_shift_exact(sm, md_s(y[i]), 23);
-                w[0x40 + i] = md_w24(md_sat(md_s(w[0x40 + i]) + r));
-                w[0x60 + i] = md_w24(md_sat(md_s(w[0x60 + i]) + r));
-            }
-        } else {
-            const int32_t large = md_word_mpy_exact(0x59999a, md_s(rattle)), sm = md_s(small);
-            uint32_t carry = md_s(w[0x4f]) & 0xffffffu;
-            for (i = 0; i < 16; ++i) {
-                const int32_t yi = md_s(y[i]);
-                w[0x5f + i] = carry;
-                w[0x40 + i] = md_w24(md_sat(2 * md_s(y[0x40 + i]) + md_mul_shift_exact(large, yi, 23)));
-                carry = md_w24(md_sat(md_s(w[0x60 + i]) + md_mul_shift_exact(sm, yi, 23)));
-            }
-            w[0x6f] = carry;
-        }
+    uint32_t sum = s->noise_a, next = s->noise_b;
+    int32_t noise = MD_PD_FROM24(s->noise_filter), rattle_noise[8];
+    for (unsigned i = 0; i < 8; i += 2) {
+        sum = (sum + next) & 0xffffffu;
+        rattle_noise[i] = md_q6_double_twice(noise) >> 8;
+        int32_t n = md_s(next);
+        noise += (int32_t)((uint32_t)n << 7) + md_ar1(0x443958,n) + md_ar1(-0x614467,rattle_noise[i]);
+        rattle_noise[i+1] = md_q6_double_twice(noise) >> 8;
+        n = md_s(sum);
+        noise += (int32_t)((uint32_t)n << 7) + md_ar1(0x443958,n) + md_ar1(-0x614467,rattle_noise[i+1]) + 1;
+        next = (next + sum) & 0xffffffu;
     }
-    {
-        const int32_t gain = md_s(w[0xfb]), cross = md_s(w[0xfc]);
-        const unsigned first = s->delay_position[0], second = s->delay_position[1], third = s->delay_position[2];
-        for (i = 0; i < 16; ++i) {
-            const int32_t a = md_s(w[0x60 + i]), ra = md_s(w[0xa0 + i]), rc = md_s(w[0xc0 + i]);
-            const int32_t shared = md_ar1(a, 0x7eb852);
-            s->delay_x[1][(second + i) & 511] = md_w24(md_sat((shared + md_ar1(cross, ra + rc)) >> 6));
-            s->delay_x[0][(first + i) & 511] = md_w24(md_sat((shared + md_ar1(cross, rc - ra)) >> 6));
-            s->delay_y[(third + i) & 511] = md_w24(md_sat((shared + md_ar1(gain, md_s(w[0x80 + i]))) >> 6));
-        }
-        s->delay_position[0] = (first + 16) & 511; s->delay_position[1] = (second + 16) & 511;
-        s->delay_position[2] = (third + 16) & 511;
+    s->noise_a = next;
+    s->noise_b = sum;
+    s->noise_filter = (uint32_t)md_q6_double_twice(noise) >> 8;
+    int32_t residual = rattle_noise[7], absnoise = md_s(sum);
+    if (absnoise < 0) absnoise = -absnoise;
+    if (absnoise >= md_s(s->rattle_threshold)) {
+        residual = 0x7fffff;
+    }
+    const int32_t threshold = md_word_mpy_exact(md_s(s->rattle_threshold), residual);
+    const int32_t rattle = md_word_mpy_exact(md_s(s->parameters[5]), threshold);
+    const int32_t small = md_word_mpy_exact(0x266666, rattle);
+#ifdef MD_PD_WHOLE
+    const int32_t large = md_word_mpy_exact(0x59999a, rattle);
+    for (unsigned i = 0; i < 8; ++i) {
+        const int32_t n = rattle_noise[i];
+        bus[i] = md_sat(2 * excitation[i] + md_mul_shift_exact(large, n, 23));
+        drive[i] = md_sat(drive[i] + md_mul_shift_exact(small, n, 23));
+    }
+#else
+    for (unsigned i = 0; i < 8; ++i) {
+        const int32_t r = md_mul_shift_exact(small, rattle_noise[i], 23);
+        bus[i] = md_sat(excitation[i] + r);
+        drive[i] = md_sat(drive[i] + r);
+    }
+#endif
+    md_pi_delay_word *const first = rings[0] + s->delay_position[0];
+    md_pi_delay_word *const second = rings[1] + s->delay_position[1];
+    md_pi_delay_word *const third = rings[2] + s->delay_position[2];
+    for (unsigned i = 0; i < 8; ++i) {
+        const int32_t a = drive[i], ra = delayed[1][i], rc = delayed[2][i];
+        const int32_t shared = md_ar1(a, 0x7eb852);
+        second[i] = md_pi_delay_pack(shared + md_ar1(cross, ra + rc));
+        first[i] = md_pi_delay_pack(shared + md_ar1(cross, rc - ra));
+        third[i] = md_pi_delay_pack(shared + md_ar1(gain, delayed[0][i]));
+    }
+    for (unsigned k = 0; k < 3; ++k) {
+        /* Mirror the first batch in the spare half of each backing array. */
+        if (!s->delay_position[k])
+            for (unsigned i = 0; i < 8; ++i) rings[k][512u + i] = rings[k][i];
+        s->delay_position[k] = (s->delay_position[k] + 8u) & 511u;
     }
 }

@@ -139,21 +139,23 @@ int main(void)
     s = stream(0, knob, 32 * N);
     compare("TRX-BD", out, s, 0, 60, 0);
     CHECK(updates == N, "TwinShot update ran %u times", updates);
-#if MD_REST
-    /* 2. it rests once decayed: silent, inactive */
-    CHECK(md_tracks[2].resting && blocks[2][0x6c4 / 4] == 0, "TRX-BD does not rest after %u blocks", N);
-    for (i = 0; i < 32; ++i) CHECK(out[32 * (N - 1) + i] == 0, "a resting track is not silent");
-#else
-    /* 2. MD_REST 0: it keeps rendering once decayed, and a voice renders from its load,
-     * before any note */
-    CHECK(!md_tracks[2].resting && blocks[2][0x6c4 / 4] == 1, "TRX-BD rested with MD_REST 0");
+    /* 2. The voice clock advances at the source rate after the tail and
+     * also from the load, before any note. */
+    const uint32_t before = md_tracks[2].state.trx_bd.clock.block;
+    for (b = 0; b < 32; ++b) block(2, 0, out + 32 * b);
+    const uint32_t advanced = md_tracks[2].state.trx_bd.clock.block - before;
+    CHECK(advanced >= 29 && advanced <= 30 && blocks[2][0x6c4 / 4] == 1,
+          "TRX-BD advanced %u blocks after its tail", advanced);
     for (b = 0; b < 4; ++b) block(7, 0, out + 32 * b);
-    CHECK(md_tracks[7].loaded && !md_tracks[7].resting && blocks[7][0x6c4 / 4] == 1, "a loaded voice does not render before its note");
-#endif
+    CHECK(md_tracks[7].loaded && md_tracks[7].state.trx_bd.clock.block >= 3 && blocks[7][0x6c4 / 4] == 1,
+          "a loaded voice does not render before its note");
     /* 3. TYPE 1 arrives: nothing changes until the next note, which plays TRX-SD */
     ext_ready = 1; ext_words[0] = 1 << 8;
+    params[slot_of[0]] = 99 << 8;
     for (b = 0; b < 4; ++b) block(2, 0, out + 32 * b);
     CHECK(md_tracks[2].loaded == 1, "TYPE changed the voice without a note");
+    CHECK(md_tracks[2].knob[0] == knob[0], "the next TYPE retuned the old voice");
+    knob[0] = 99;
     for (b = 0; b < N; ++b) block(2, b == 0, out + 32 * b);
     CHECK(md_tracks[2].loaded == 2, "a note did not load TYPE 1");
     free(s); s = stream(1, knob, 32 * N);
@@ -168,30 +170,33 @@ int main(void)
      * as the page shows it */
     ext_words[0] = MD_VOICES << 8;
     for (b = 0; b < N; ++b) block(6, b == 0, out + 32 * b);
-    CHECK(md_tracks[6].loaded == 1 && !md_tracks[6].blocked, "an old none did not play the first voice");
+    CHECK(md_tracks[6].loaded == 1, "an old none did not play the first voice");
     free(s); s = stream(0, knob, 32 * N);
     compare("TRX-BD from an old none", out, s, 0, 60, 0);
-    /* 6. the budget: PI-RC sounds on track 6; PI-SD brought to track 5 beside it stays
-     * silent and inactive; once track 6 is no MD track (no longer updated), it plays */
+    /* 6. Alternate two heavy PI subtypes that exceeded the old budget across all
+     * digital tracks. Each loaded voice must remain active and produce PCM. */
     {
-        unsigned rc = MD_VOICES, sd = MD_VOICES, v, loud = 0;
-        static int32_t other[32];
-        for (v = 0; v < MD_VOICES; ++v) {
-            if (!strcmp(md_voice[v]->name, "PI-RC")) rc = v;
-            if (!strcmp(md_voice[v]->name, "PI-SD")) sd = v;
+        unsigned types[2] = {MD_VOICES, MD_VOICES}, heard[MD_TRACKS] = {0};
+        int32_t pcm[32];
+        for (unsigned v = 0; v < MD_VOICES; ++v) {
+            if (!strcmp(md_voice[v]->name, "PI-RC")) types[0] = v;
+            if (!strcmp(md_voice[v]->name, "PI-SD")) types[1] = v;
         }
-        CHECK(rc < MD_VOICES && sd < MD_VOICES && md_voice_weight[rc] + md_voice_weight[sd] > MD_BUDGET, "PI-RC and PI-SD should not fit together");
-        for (b = 0; b < 16; ++b) {
-            ext_words[0] = (unsigned short)(rc << 8); block(6, b == 0, other);
-            ext_words[0] = (unsigned short)(sd << 8); block(5, b == 0, out + 32 * b);
+        CHECK(types[0] < MD_VOICES && types[1] < MD_VOICES, "missing PI voice");
+        CHECK(md_voice_weight[types[0]] + md_voice_weight[types[1]] > MD_BUDGET,
+              "these subtypes did not exceed the old budget");
+        for (b = 0; b < 32; ++b) {
+            for (unsigned t = 0; t < MD_TRACKS; ++t) {
+                ext_words[0] = (unsigned short)(types[t & 1u] << 8);
+                block(t, b == 0, pcm);
+                CHECK(md_tracks[t].loaded == types[t & 1u] + 1u && blocks[t][0x6c4 / 4],
+                      "track %u failed to render its assigned PI voice", t + 1);
+                for (i = 0; i < 32; ++i) heard[t] |= pcm[i] != 0;
+            }
         }
-        CHECK(md_tracks[6].loaded == rc + 1u && !md_tracks[6].blocked, "PI-RC did not keep its place");
-        CHECK(md_tracks[5].blocked && md_tracks[5].resting && blocks[5][0x6c4 / 4] == 0, "PI-SD past the budget is not silent");
-        /* from the second block: the first ends the resampler's words of what track 5 played before */
-        for (i = 32 * 2; i < 32 * 16; ++i) CHECK(out[i] == 0, "PI-SD past the budget: sample %u is %d", i, out[i]);
-        for (b = 0; b < 40; ++b) { ext_words[0] = (unsigned short)(sd << 8); block(5, b == 4, out + 32 * b); }
-        for (i = 32 * 5; i < 32 * 40; ++i) loud |= out[i] != 0;
-        CHECK(!md_tracks[5].blocked && md_tracks[5].loaded == sd + 1u && loud, "PI-SD did not play once the budget was free");
+        for (unsigned t = 0; t < MD_TRACKS; ++t)
+            CHECK(heard[t], "track %u was silent with eight mixed PI voices", t + 1);
+        memset(md_tracks, 0, sizeof md_tracks);
     }
     /* 7. a note plays its knobs as they are, from its first block: a p-lock on the same
      * voice (TRX-BD's pitch, after a note at other values), a Sound lock that brings
@@ -234,6 +239,6 @@ int main(void)
     md_render(out, (unsigned char *)blocks[1] + 4);
     CHECK(!md_tracks[1].loaded, "a pointer inside a block was taken for a track");
     free(s);
-    if (!bad) printf("PASS md.c (MD_REST %d): resampling, TYPE at the note, an old none, the budget, knobs, a note's knobs whole, rest, track bounds\n", MD_REST);
+    if (!bad) puts("PASS md.c: resampling, TYPE at the note, an old none, mixed heavy voices, knobs, continuous render, track bounds");
     return bad;
 }

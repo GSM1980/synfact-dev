@@ -10,6 +10,10 @@
 #include "mdkit_voice.h"
 
 
+#ifdef MD_ST_TARGET
+#include "mdkit_trx_ch.h"
+typedef mdkit_trx_ch mdkit_trx_oh;
+#else
 typedef struct {
  mdkit_control_clock clock;
  unsigned machine,pos,pending_trigger,triggered,target_mask;
@@ -20,6 +24,7 @@ typedef struct {
  uint32_t amplitude,noise_a,noise_b,cursors[6],resonant_history[4],difference_history[2][4];
  uint32_t workspace[128],block[32];
 } mdkit_trx_oh;
+#endif
 
 
 extern const mdkit_voice mdkit_voice_trx_oh;

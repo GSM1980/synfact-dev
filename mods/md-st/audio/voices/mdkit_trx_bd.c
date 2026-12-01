@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/bd by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_bd.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -455,7 +458,11 @@ static uint32_t trx_bd_trx_bd_board_b(unsigned i){return trx_bd_trx_model_bd_boa
 /* Synfact: computed on the host by this same code (md-tables.c) */
 static uint32_t trx_bd_bd_sine(uint16_t index)
 {
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    return md_trx_sine_word(index);
+#else
     return md_sine_word(&md_trx_bd_sine, index);
+#endif
 }
 #else
 static uint32_t trx_bd_bd_sine(uint16_t index){return trx_bd_local_sine(index&0x7fff);}
@@ -779,6 +786,7 @@ static void trx_bd_md_trx_bd_render(void *state, float *out, unsigned frames)
 }
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_trx_bd_render_words(void *state, int32_t *out, unsigned frames)
 {
     mdkit_trx_bd *s = (mdkit_trx_bd *)state;
@@ -797,10 +805,7 @@ void md_st_trx_bd_render_words(void *state, int32_t *out, unsigned frames)
         }
         unsigned n = trx_bd_MD_VOICE_BLOCK - s->pos;
         if (n > frames) n = frames;
-        for (unsigned i = 0; i < n; ++i) {
-            const uint32_t w = s->block[s->pos + i] & trx_bd_MD_MASK24;
-            out[i] = (int32_t)(int32_t)((w & 0x800000u) ? (int32_t)w - 0x1000000 : (int32_t)w);
-        }
+        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);
         out += n; frames -= n; s->pos += n;
         if (s->pos >= trx_bd_MD_VOICE_BLOCK) s->pos = 0;
     }

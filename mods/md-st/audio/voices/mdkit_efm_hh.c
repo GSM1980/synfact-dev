@@ -7,6 +7,7 @@
 #include "md-types.h"
 #include "md-types.h"
 #include "mdkit_efm_hh.h"
+#include "../native/efm-knob.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_FM 1
@@ -208,31 +209,31 @@ static const double mdkit_hh_pitch[4] = { 15.500590089999303, 2.4796963378948127
 static const double mdkit_hh_tfrq[5] = { 7.49931810304757995, 5.94842704027155822, 0.0870111898947245471, -0.24872037532115765, 0.281461781679829715 };
 static void hh_build_slots(const float k[MDKIT_EFM_HH_CONTROLS],mdkit_efm_hh *s)
 {
-    const unsigned trem=(unsigned)k[MDKIT_EFM_HH_TREM];
+    const unsigned trem=md_efm_knob(k[MDKIT_EFM_HH_TREM]);
 
 #ifdef MD_ST_TABLES
 /* Synfact: computed on the host by this same code (md-tables.c) */
-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_HH_PTCH]); MD_ST_DOMAIN(k_ < 128u, "efm_hh_pitch0", k_); s->op_a_pitch=md_efm_hh_pitch0[k_]; }
+{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_HH_PTCH])); MD_ST_DOMAIN(k_ < 128u, "efm_hh_pitch0", k_); s->op_a_pitch=md_efm_hh_pitch0[k_]; }
 #else
-    s->op_a_pitch=mdkit_pitch_poly(mdkit_hh_pitch,3,(unsigned)k[MDKIT_EFM_HH_PTCH]);
+    s->op_a_pitch=mdkit_pitch_poly(mdkit_hh_pitch,3,md_efm_knob(k[MDKIT_EFM_HH_PTCH]));
 #endif
 
-    s->env_b_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_HH_DEC],70u);
-    s->op_a_mod_freq=mdkit_affine((unsigned)k[MDKIT_EFM_HH_MFRQ],16u);
+    s->env_b_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_HH_DEC]),70u);
+    s->op_a_mod_freq=mdkit_affine(md_efm_knob(k[MDKIT_EFM_HH_MFRQ]),16u);
     if(s->op_a_mod_freq<0x10000u) s->op_a_mod_freq=0x10000u;
-    s->fm_index=mdkit_affine((unsigned)k[MDKIT_EFM_HH_MOD],16u);
-    s->env_a_amp=mdkit_decay_rate((unsigned)k[MDKIT_EFM_HH_MDEC],82u);
+    s->fm_index=mdkit_affine(md_efm_knob(k[MDKIT_EFM_HH_MOD]),16u);
+    s->env_a_amp=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_HH_MDEC]),82u);
     s->op_a_fb_index=0u;
-    s->op_b_fb_index=mdkit_affine((unsigned)k[MDKIT_EFM_HH_FB],16u);
+    s->op_b_fb_index=mdkit_affine(md_efm_knob(k[MDKIT_EFM_HH_FB]),16u);
     s->tail_coef=0xf4240u;
     s->op_c_amp=mdkit_affine(trem,15u);
     s->op_c_offset=mdkit_inverse(trem,15u);
 
 #ifdef MD_ST_TABLES
 /* Synfact: computed on the host by this same code (md-tables.c) */
-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_HH_TFRQ]); MD_ST_DOMAIN(k_ < 128u, "efm_hh_pitch1", k_); s->op_c_phase_inc=md_efm_hh_pitch1[k_]; }
+{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_HH_TFRQ])); MD_ST_DOMAIN(k_ < 128u, "efm_hh_pitch1", k_); s->op_c_phase_inc=md_efm_hh_pitch1[k_]; }
 #else
-    s->op_c_phase_inc=mdkit_pitch_poly(mdkit_hh_tfrq,4,(unsigned)k[MDKIT_EFM_HH_TFRQ]);
+    s->op_c_phase_inc=mdkit_pitch_poly(mdkit_hh_tfrq,4,md_efm_knob(k[MDKIT_EFM_HH_TFRQ]));
 #endif
 
     s->op_c_scale=0xffffffu;
@@ -469,13 +470,18 @@ static void mdkit_efm_hh_render(void *state, float *out, unsigned frames)
 }
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_efm_hh_render_words(void *state, int32_t *out, unsigned frames)
 {
     mdkit_efm_hh *s = (mdkit_efm_hh *)state;
     while (frames) {
         if (s->pos == 0u) {
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+            if (efm_clock_boundary(&s->clock)) hh_build_slots(s->clock.current, s);
+#else
             efm_clock_boundary(&s->clock);
             hh_build_slots(s->clock.current, s);
+#endif
             s->have_block = 0;
         }
         if (!s->have_block) {
@@ -486,10 +492,7 @@ void md_st_efm_hh_render_words(void *state, int32_t *out, unsigned frames)
         }
         unsigned n = 32u - s->pos;
         if (n > frames) n = frames;
-        for (unsigned i = 0; i < n; ++i) {
-            const uint32_t w = s->block[s->pos + i] & MDKIT_MASK24;
-            out[i] = (int32_t)(int32_t)((w & 0x800000u) ? (int32_t)w - 0x1000000 : (int32_t)w);
-        }
+        md_trx_output(out, s->block, s->pos, n, 1);
         out += n; frames -= n; s->pos += n;
         if (s->pos >= 32u) s->pos = 0;
     }

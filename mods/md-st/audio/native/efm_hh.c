@@ -15,18 +15,27 @@
  * every word.
  */
 #if MD_EFM_HH_PART == 0
+#include "efm_resonance.h"
 static void hh_resonance(const uint32_t in[32], uint32_t out[32], uint32_t coefficient,
                          uint32_t *history, uint32_t *delay)
 {
     const uint32_t gain = mdkit_mid(mdkit_add(mdkit_asr(mdkit_from24(coefficient), 1), mdkit_from24(0x400000)));
     const int32_t g = md_s(gain), c = md_s(coefficient);
     int32_t hist = md_s(*history), previous = md_s(*delay);
+#if defined(MD_EMAC) && defined(MD_AP_FM)
+    const int32_t scaled_gain = MD_EY(g), scaled_coef = MD_EY(c);
+    for (unsigned i = 0; i < 32; ++i) {
+        previous = md_efm_resonator(MD_EX(in[i]), scaled_gain, MD_EX(previous), scaled_coef, &hist, 1);
+        out[i] = md_w24(previous);
+    }
+#else
     for (unsigned i = 0; i < 32; ++i) {
         const int32_t x = md_s(in[i]), old = hist;
         hist = md_wrap(md_mid_mpy_exact(x, g));
         previous = md_round_sum2_less(x, g, previous, c, old);
         out[i] = md_w24(previous);
     }
+#endif
     *history = md_w24(hist); *delay = md_w24(previous);
 }
 #elif MD_EFM_HH_PART == 1 && defined(MD_AP_FM)
@@ -42,6 +51,33 @@ static void hh_core(mdkit_efm_hh *s, uint32_t ring[32])
     const int32_t CS = (int32_t)(s->op_c_scale & 0xffffffu);
     uint32_t d = md_fm_from48(s->phase_d), f = md_fm_from48(s->phase_f), e = md_fm_from48(s->phase_11),
              ma = md_fm_from48(s->mod_a), mb = md_fm_from48(s->mod_b);
+#if defined(MD_EMAC) && defined(MD_AP_MID)
+    const int32_t pitch = MD_EY(PA), index = MD_EY(FI);
+    const int32_t mod_a = MD_EY(FA), mod_b = MD_EY(FBB);
+    const int32_t decay_a = MD_EY(AA), decay_b = MD_EY(DB);
+    const int32_t scale_c = MD_EY(CS), gain_c = MD_EY(CA);
+    int32_t env_a = MD_EX(s->env_a), env_b = MD_EX(s->env_b);
+    const uint32_t sa = md_fm_step(PA, MF, 4), sc = (uint32_t)CI << 9;
+    for (unsigned i = 0; i < 32; ++i) {
+        const int32_t a = MD_EX(md_fm_sine(d + ma)); d += sa;
+        ma = md_fm_step_scaled(a, mod_a, 7);
+        const int32_t amp_a = MD_EX(md_fm_round(a, env_a >> 2));
+        env_a = md_fm_decay(env_a, decay_a);
+        const int32_t fm = MD_EX(md_fm_round(amp_a, pitch));
+        const int32_t b = MD_EX(md_fm_sine(f + mb));
+        f += md_fm_step_scaled(fm, index, 4) + ((uint32_t)PA << 9);
+        mb = md_fm_step_scaled(b, mod_b, 7);
+        const int32_t amp_b = md_trx_sat(md_ar1s(env_b, scale_c) >> 6);
+        env_b = md_fm_decay(env_b, decay_b);
+        const int32_t y = MD_EX(md_fm_round(b, MD_EY(amp_b)));
+        const int32_t c = MD_EX(md_fm_sine(e)); e += sc;
+        const int32_t tremolo = md_trx_sat(md_fm_round(c, gain_c) + CO);
+        ring[i] = md_w24(md_fm_round(y, MD_EY(tremolo)));
+    }
+    s->phase_d = md_fm_to48(d); s->phase_f = md_fm_to48(f); s->phase_11 = md_fm_to48(e);
+    s->mod_a = md_fm_to48(ma); s->mod_b = md_fm_to48(mb);
+    s->env_a = (uint32_t)env_a >> 8; s->env_b = (uint32_t)env_b >> 8;
+#else
     int32_t EA = md_s(s->env_a), EB = md_s(s->env_b);
     const uint32_t sa = md_fm_step(PA, MF, 4), sc = (uint32_t)CI << 9;
     for (unsigned i = 0; i < 32; ++i) {
@@ -66,6 +102,7 @@ static void hh_core(mdkit_efm_hh *s, uint32_t ring[32])
     s->phase_d = md_fm_to48(d); s->phase_f = md_fm_to48(f); s->phase_11 = md_fm_to48(e);
     s->mod_a = md_fm_to48(ma); s->mod_b = md_fm_to48(mb);
     s->env_a = md_w24(EA); s->env_b = md_w24(EB);
+#endif
 }
 #elif MD_EFM_HH_PART == 1
 /* t = (phase + mod) & 0x7fff in A1; phase = t - mod + step (sh * 2^24 + sl) */

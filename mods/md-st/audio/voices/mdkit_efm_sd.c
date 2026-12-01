@@ -7,6 +7,7 @@
 #include "md-types.h"
 #include "md-types.h"
 #include "mdkit_efm_sd.h"
+#include "../native/efm-knob.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_FM 1
@@ -267,15 +268,15 @@ static const double mdkit_sd_pitch[4] = { 14.500590089999303, 2.4796963378948127
 static void sd_build_controls(mdkit_efm_sd *s)
 {
     const float *k=s->clock.current;
-    s->op1_rate=mdkit_pitch_poly(mdkit_sd_pitch,3,(unsigned)k[MDKIT_EFM_SD_PTCH]);
-    s->op1_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_SD_DEC],70u);
-    s->mod_rate=mdkit_affine((unsigned)k[MDKIT_EFM_SD_MFRQ],16u);
+    s->op1_rate=mdkit_pitch_poly(mdkit_sd_pitch,3,md_efm_knob(k[MDKIT_EFM_SD_PTCH]));
+    s->op1_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_SD_DEC]),70u);
+    s->mod_rate=mdkit_affine(md_efm_knob(k[MDKIT_EFM_SD_MFRQ]),16u);
     if(s->mod_rate<0x10000u) s->mod_rate=0x10000u;
-    s->mod_amount=mdkit_affine((unsigned)k[MDKIT_EFM_SD_MOD],16u);
-    s->fb_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_SD_MDEC],82u);
-    s->noise_amount=mdkit_affine((unsigned)k[MDKIT_EFM_SD_NOIS],15u);
-    s->op2_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_SD_NDEC],50u);
-    s->tail_coef=mdkit_inverse((unsigned)k[MDKIT_EFM_SD_HPF],15u);
+    s->mod_amount=mdkit_affine(md_efm_knob(k[MDKIT_EFM_SD_MOD]),16u);
+    s->fb_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_SD_MDEC]),82u);
+    s->noise_amount=mdkit_affine(md_efm_knob(k[MDKIT_EFM_SD_NOIS]),15u);
+    s->op2_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_SD_NDEC]),50u);
+    s->tail_coef=mdkit_inverse(md_efm_knob(k[MDKIT_EFM_SD_HPF]),15u);
 }
 
 

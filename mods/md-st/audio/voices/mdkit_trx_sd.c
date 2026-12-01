@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/sd by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_sd.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -83,7 +86,11 @@ static inline void trx_sd_md_control_clock_seed(mdkit_control_clock *c, unsigned
 /* Synfact: computed on the host by this same code (md-tables.c) */
 static uint32_t trx_sd_local_sine(unsigned index)
 {
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    return md_trx_sine_word(index);
+#else
     return md_sine_word(&md_trx_sd_sine, index);
+#endif
 }
 #else
 static uint32_t trx_sd_local_sine(unsigned index) {
@@ -552,13 +559,14 @@ static void trx_sd_sd_render(void *state,float *out,unsigned frames)
 }
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_trx_sd_render_words(void *state,int32_t *out,unsigned frames)
 {
     mdkit_trx_sd *s=state;
     while(frames) {
         if(!s->pos){trx_sd_sd_boundary(s);trx_sd_sd_block(s);}
         unsigned count=32-s->pos; if(count>frames)count=frames;
-        for(unsigned i=0;i<count;++i)out[i]=s->triggered?((int32_t)trx_sd_md_s24(s->block[s->pos+i])):0;
+        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, count, s->triggered);
         frames-=count; out+=count; s->pos=(s->pos+count)&31;
     }
 }

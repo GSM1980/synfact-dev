@@ -14,6 +14,7 @@
  * (tools/md_port.py, NATIVE). tests/test_md_st.py compares every word.
  */
 #include "../voices/md-native.h"
+#include "efm-rate.h"
 #ifdef MD_AP_FM
 #include "efm_fm.h"
 /* MD_AP_FM: a pair with 32-bit phases (efm_fm.h): phase 1 p, its modulation m, phase 2 q */
@@ -22,11 +23,11 @@ static inline int32_t efm_rs_fm_pair(struct efm_rs_fm *o, uint32_t step1, int32_
 {
     const int32_t x0 = md_fm_sine(o->p + o->m);
     int32_t x1, s2;
-    o->p += step1;
+    o->p += step1 * MD_EFM_RS_STRIDE;
     o->m = md_fm_step(index, x0, 7);
     x1 = md_wrap(md_mpyr(x0, rate));
     s2 = md_fm_sine(o->q);
-    o->q += md_fm_step(x1, mod, 4) + ((uint32_t)rate << 9);
+    o->q += (md_fm_step(x1, mod, 4) + ((uint32_t)rate << 9)) * MD_EFM_RS_STRIDE;
     return s2;
 }
 #endif
@@ -55,6 +56,8 @@ static inline int32_t efm_rs_pair(struct efm_rs_pair *p, int32_t s1h, uint32_t s
     return md_s(rs_sine((uint16_t)idx) & 0xffffffu);
 }
 
+#include "efm_resonance.h"
+#include "trx_output.h"
 void md_st_efm_rs_render_words(void *state, int32_t *out, unsigned frames)
 {
     mdkit_efm_rs *s = (mdkit_efm_rs *)state;
@@ -75,14 +78,20 @@ void md_st_efm_rs_render_words(void *state, int32_t *out, unsigned frames)
                               SN = md_s(s->snare_gain);
                 int32_t AO = md_s(s->a_out), BO = md_s(s->b_out), AS = md_s(s->a_stage);
                 const uint32_t sa = md_fm_step(RA, md_s(s->a_const), 4), sb = md_fm_step(RB, md_s(s->b_const), 4);
-                for (i = 0; i < 32; ++i) {
-                    int32_t x0 = efm_rs_fm_pair(&A, sa, RA, IA, MA), n;
-                    n = md_wrap(md_mid_mpy_exact(DA, AO));
-                    AS = md_wrap(md_mpyr(AO, x0)); AO = n;
-                    x0 = efm_rs_fm_pair(&B, sb, RB, IB, MB);
-                    n = md_wrap(md_mid_mpy_exact(DB, BO));
-                    ring[i] = md_sat(md_mpyr(BO, x0) + md_mpyr(SN, AS));
-                    BO = n;
+                const int32_t decay_a = MD_EFM_RS_STRIDE == 2u ? md_mid_mpy_exact(DA,DA) : DA;
+                const int32_t decay_b = MD_EFM_RS_STRIDE == 2u ? md_mid_mpy_exact(DB,DB) : DB;
+                /* Each pair has its own phases and envelope. Render
+                 * them in separate passes to keep their state in registers. */
+                for (i = 0; i < 32; i += MD_EFM_RS_STRIDE) {
+                    const int32_t sine = efm_rs_fm_pair(&A, sa, RA, IA, MA);
+                    AS = md_wrap(md_mpyr(AO, sine));
+                    AO = md_wrap(md_mid_mpy_exact(decay_a, AO));
+                    ring[i] = md_mpyr(SN, AS);
+                }
+                for (i = 0; i < 32; i += MD_EFM_RS_STRIDE) {
+                    const int32_t sine = efm_rs_fm_pair(&B, sb, RB, IB, MB);
+                    ring[i] = md_sat(md_mpyr(BO, sine) + ring[i]);
+                    BO = md_wrap(md_mid_mpy_exact(decay_b, BO));
                 }
                 s->a_phase = md_fm_to48(A.p); s->a_modacc = md_fm_to48(A.m); s->a_phase2 = md_fm_to48(A.q);
                 s->b_phase = md_fm_to48(B.p); s->b_modacc = md_fm_to48(B.m); s->b_phase2 = md_fm_to48(B.q);
@@ -118,10 +127,24 @@ void md_st_efm_rs_render_words(void *state, int32_t *out, unsigned frames)
             }
 #endif
             {
-                const uint32_t coef = s->tail_coef;
+                const uint32_t coef = MD_EFM_RS_STRIDE == 2u ?
+                    md_w24(md_mid_mpy_exact(md_s(s->tail_coef),md_s(s->tail_coef))) : s->tail_coef;
                 const uint32_t gain = mdkit_mid(mdkit_add(mdkit_asr(mdkit_from24(coef), 1), mdkit_from24(0x400000)));
                 const int32_t g = md_s(gain), c = md_s(coef);
                 int32_t hist = md_s(s->res_hist), previous = md_s(s->res_delay);
+#if defined(MD_EMAC) && defined(MD_AP_FM)
+                const int32_t scaled_gain = MD_EY(g), scaled_coef = MD_EY(c);
+                for (i = 0; i < 2; i += MD_EFM_RS_STRIDE) {
+                    previous = md_efm_resonator(MD_EX(ring[i]), scaled_gain, MD_EX(previous), scaled_coef, &hist, 1);
+                    if (MD_EFM_RS_STRIDE == 2u) s->block[i+1u] = (uint32_t)previous;
+                    s->block[i] = MD_EFM_RS_STRIDE == 2u ? (uint32_t)previous : md_w24(previous);
+                }
+                for (; i < 32; i += MD_EFM_RS_STRIDE) {
+                    previous = md_efm_resonator(MD_EX(ring[i]), scaled_gain, MD_EX(previous), scaled_coef, &hist, 0);
+                    if (MD_EFM_RS_STRIDE == 2u) s->block[i+1u] = (uint32_t)previous;
+                    s->block[i] = MD_EFM_RS_STRIDE == 2u ? (uint32_t)previous : md_w24(previous);
+                }
+#else
                 for (i = 0; i < 32; ++i) {
                     const int32_t old = hist;
                     if (i < 2) {
@@ -134,14 +157,15 @@ void md_st_efm_rs_render_words(void *state, int32_t *out, unsigned frames)
                     }
                     s->block[i] = md_w24(previous);
                 }
+#endif
                 s->res_hist = md_w24(hist); s->res_delay = md_w24(previous);
             }
             s->have_block = 1;
         }
         {
-            unsigned n = 32u - s->pos, i;
+            unsigned n = 32u - s->pos;
             if (n > frames) n = frames;
-            for (i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+            md_trx_output(out, s->block, s->pos, n, 1);
             out += n; frames -= n; s->pos += n;
             if (s->pos >= 32u) s->pos = 0;
         }

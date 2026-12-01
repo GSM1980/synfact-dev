@@ -29,6 +29,7 @@ A step whose tool is not given is reported SKIP, not passed.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import pathlib
@@ -43,6 +44,12 @@ MOD = ROOT / 'mods' / 'md-st'
 sys.path.insert(0, str(MOD / 'tools'))
 sys.path.insert(0, str(ROOT))
 import md_port  # noqa: E402
+
+VOICE_SOURCES = tuple(MOD / md_port.voice_source(voice) for voice in md_port.VOICES)
+AUDIO_SOURCES = json.loads((MOD / 'mod.json').read_text(encoding='utf-8'))['smz']['audio']['sources']
+NATIVE_SUPPORT = tuple(MOD / path for path in AUDIO_SOURCES
+                       if path.startswith('audio/native/') and path.endswith('.c')
+                       and MOD / path not in VOICE_SOURCES)
 
 failed = []
 
@@ -91,7 +98,7 @@ def host(cc, work, quick):
             if voice in md_port.HAND:     # a model in mdkit, not DSP words: attacks and levels (md_st_voice_model.c)
                 exe = work / ('model-%s.exe' % voice)
                 run(flags + ['-DVOICE=' + voice, '-I', MOD / 'mdkit' / 'include', ROOT / 'tests' / 'md_st_voice_model.c',
-                             ref, port, work / 'tables.o', '-lm', '-o', exe])
+                             ref, port, work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
                 return run([exe, '12' if quick else '60', '90'])
             exe = work / ('voice-%s.exe' % voice)
             run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_check.c', ref, port, work / 'tables.o', '-o', exe])
@@ -105,11 +112,11 @@ def host(cc, work, quick):
             exe = work / ('approx-%s.exe' % voice)
             if md_port.SPECTRUM & set(md_port.APPROX[voice]):
                 run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_spectrum.c', work / ('ref-%s.o' % voice), port,
-                             work / 'tables.o', '-lm', '-o', exe])
+                             work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
                 level, bands = getattr(md_port, 'SPECTRUM_LIMITS', {}).get(voice, (1.5, 12))   # md_port: approved by ear
                 return run([exe, '12' if quick else '60', str(level), str(bands)])
             run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_ser.c', work / ('ref-%s.o' % voice), port,
-                         work / 'tables.o', '-lm', '-o', exe])
+                         work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
             return run([exe, '12' if quick else '60', '-1000', '-85'])
         what = 'level and spectrum' if md_port.SPECTRUM & set(md_port.APPROX[voice]) else 'error level'
         step('%s as built (%s), %s against mdkit' % (voice, ', '.join(md_port.APPROX[voice]), what), approx)
@@ -120,18 +127,17 @@ def host(cc, work, quick):
             run(flags + ['-DMD_ST_TABLES', '-DMD_ST_FAST', '-DMD_ST_EXACT', '-c', MOD / md_port.voice_source(voice), '-o', port])
             exe = work / ('ser-%s.exe' % voice)
             run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_ser.c', work / ('ref-%s.o' % voice), port,
-                         work / 'tables.o', '-lm', '-o', exe])
+                         work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
             return run([exe, '12' if quick else '60', '70'])
         step('%s with MD_ST_FAST, signal to error against mdkit' % voice, fast)
 
-    def glue(rest):
-        exe = work / ('glue-%d.exe' % rest)
-        run(flags + ['-DMD_ST_TABLES', '-DMD_REST=%d' % rest, '-I', ROOT / 'elekloader' / 'sdk' / 'include', '-I', MOD / 'audio',
+    def glue():
+        exe = work / 'glue.exe'
+        run(flags + ['-DMD_ST_TABLES', '-I', ROOT / 'elekloader' / 'sdk' / 'include', '-I', MOD / 'audio',
                      ROOT / 'tests' / 'md_st_glue_check.c', work / 'tables.o'] +
-            [MOD / md_port.voice_source(v) for v in md_port.VOICES] + ['-o', exe])
+            [*VOICE_SOURCES, *NATIVE_SUPPORT] + ['-o', exe])
         return run([exe])
-    step('md.c on the host (a voice renders always: MD_REST 0, as built)', lambda: glue(0))
-    step('md.c on the host (MD_REST 1: a silent voice rests)', lambda: glue(1))
+    step('md.c on the host (loaded voices render every block)', glue)
 
     def picker():
         exe = work / 'picker.exe'
@@ -144,7 +150,7 @@ def host(cc, work, quick):
         exe = work / 'spare.exe'
         run(flags + ['-DMD_ST_TABLES', '-I', ROOT / 'elekloader' / 'sdk' / 'include', '-I', MOD / 'audio',
                      ROOT / 'tests' / 'md_st_spare_knobs.c', work / 'tables.o'] +
-            [MOD / md_port.voice_source(v) for v in md_port.VOICES] + ['-o', exe])
+            [*VOICE_SOURCES, *NATIVE_SUPPORT] + ['-o', exe])
         return run([exe])
     step('md.c: a voice ignores the knobs past its last control', spare)
 
@@ -161,7 +167,7 @@ def target(cc, sgdk, work, quick):
         def bench(voice=voice):
             objs = []
             for src in (MOD / md_port.voice_source(voice), ROOT / 'tests' / 'md_st_bench.c',
-                        MOD / 'audio' / 'md-runtime.c', MOD / 'audio' / 'md-tables.c'):
+                        MOD / 'audio' / 'md-runtime.c', MOD / 'audio' / 'md-tables.c', *NATIVE_SUPPORT):
                 o = work / ('t-%s-%s.o' % (voice, src.stem))
                 run([tool('gcc')] + cflags + ['-DVOICE=' + voice, '-I', MOD / 'audio', '-I', MOD, '-c', src, '-o', o], env=env)
                 objs.append(o)
@@ -198,7 +204,7 @@ def target(cc, sgdk, work, quick):
             exe = work / ('host-bench-%s.exe' % voice)
             run([cc, '-std=c99', '-O2', '-ffp-contract=off', '-w', '-DVOICE=' + voice, '-DMD_ST_TABLES', '-I', MOD / 'audio',
                  ROOT / 'tests' / 'md_st_bench.c', MOD / md_port.voice_source(voice), MOD / 'audio' / 'md-tables.c',
-                 '-o', exe])
+                 *NATIVE_SUPPORT, '-o', exe])
             want = run([exe, str(blocks)] + [str(k) for k in knobs]).split('\n')
             if [w.strip() for w in want[:blocks]] != words:
                 raise RuntimeError('%s: the Syntakt build\'s words differ from the host\'s' % voice)
@@ -211,7 +217,7 @@ def target(cc, sgdk, work, quick):
         """md_update + md_render of one sounding track, each TYPE: the voice and the resampler"""
         objs = []
         sources = [ROOT / 'tests' / 'md_st_track_bench.c', MOD / 'audio' / 'md-runtime.c', MOD / 'audio' / 'md-tables.c'] + \
-                  [MOD / md_port.voice_source(v) for v in md_port.VOICES]
+                  [*VOICE_SOURCES, *NATIVE_SUPPORT]
         for src in sources:
             o = work / ('k-%s.o' % src.stem)
             run([tool('gcc')] + cflags + ['-I', ROOT / 'elekloader' / 'sdk' / 'include', '-I', MOD / 'audio', '-I', MOD,
@@ -283,13 +289,13 @@ def analog(cc, sgdk, cfbench, work, quick):
     for voice in md_port.VOICES:
         def bench(voice=voice):
             bin_, syms = image(voice, [MOD / md_port.voice_source(voice), ROOT / 'tests' / 'md_st_bench.c',
-                                       MOD / 'audio' / 'md-runtime.c', MOD / 'audio' / 'md-tables.c'], ['-DVOICE=' + voice])
+                                       MOD / 'audio' / 'md-runtime.c', MOD / 'audio' / 'md-tables.c', *NATIVE_SUPPORT], ['-DVOICE=' + voice])
             r = calls(bin_, ['poke:%x:%s' % (syms['bench_knobs'], ''.join('%08x' % k for k in knobs)),
                              '%x' % syms['bench_init'], '%x' % syms['bench_trigger'], '%x:%x' % (syms['bench_run'], blocks)])
             exe = work / ('host-bench-%s.exe' % voice)
             run([cc, '-std=c99', '-O2', '-ffp-contract=off', '-w', '-DVOICE=' + voice, '-DMD_ST_TABLES', '-I', MOD / 'audio',
                  ROOT / 'tests' / 'md_st_bench.c', MOD / md_port.voice_source(voice), MOD / 'audio' / 'md-tables.c',
-                 '-o', exe])
+                 *NATIVE_SUPPORT, '-o', exe])
             want = int(run([exe, 'hash', str(blocks)] + [str(k) for k in knobs]).strip(), 16)
             if r[-1][0] != want:
                 raise RuntimeError("%s: the EMAC build's words differ from the host's (%08x, want %08x)" % (voice, r[-1][0], want))
@@ -299,13 +305,13 @@ def analog(cc, sgdk, cfbench, work, quick):
     def track():
         bin_, syms = image('track', [ROOT / 'tests' / 'md_st_track_bench.c', MOD / 'audio' / 'md-runtime.c',
                                      MOD / 'audio' / 'md-tables.c'] +
-                           [MOD / md_port.voice_source(v) for v in md_port.VOICES], [])
+                           [*VOICE_SOURCES, *NATIVE_SUPPORT], [])
         params = [0] * 71
         for i, slot in enumerate((0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x1a, 0x19)): params[slot] = knobs[i] << 8
         host_track = work / 'host-track.exe'
         run([cc, '-std=c99', '-O2', '-ffp-contract=off', '-w', '-DMD_ST_TABLES', '-I', ROOT / 'elekloader' / 'sdk' / 'include',
              '-I', MOD / 'audio', ROOT / 'tests' / 'md_st_track_bench.c', MOD / 'audio' / 'md-tables.c'] +
-            [MOD / md_port.voice_source(v) for v in md_port.VOICES] + ['-o', host_track])
+            [*VOICE_SOURCES, *NATIVE_SUPPORT] + ['-o', host_track])
         out = []
         for type_ in range(len(md_port.VOICES)):
             r = calls(bin_, ['poke:%x:%s' % (syms['bench_params'], ''.join('%04x' % v for v in params)),

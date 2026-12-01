@@ -16,23 +16,36 @@
  * with the EMAC, in analog-emu.
  */
 #include "../voices/md-native.h"
+#if defined(MD_EMAC) && defined(MD_AP_FM) && defined(MD_ST_TABLES)
+#include "efm_fm.h"
+#endif
 
 /* sd_resonance on signed words: out = word(floor((in g + prev c) / 2^23) - hist_old) */
+#include "efm_resonance.h"
 static void efm_sd_resonance(const int32_t in[32], int32_t out[32], uint32_t coefficient, uint32_t *history, uint32_t *delay)
 {
     const uint32_t gain = mdkit_mid(mdkit_add(mdkit_asr(mdkit_from24(coefficient), 1), mdkit_from24(0x400000)));
     const int32_t g = md_s(gain), c = md_s(coefficient);
     int32_t hist = md_s(*history), previous = md_s(*delay);
+#if defined(MD_EMAC)
+    const int32_t scaled_gain = MD_EY(g), scaled_coef = MD_EY(c);
+    for (unsigned i = 0; i < 32; ++i) {
+        previous = md_efm_resonator(MD_EX(in[i]), scaled_gain, MD_EX(previous), scaled_coef, &hist, 0);
+        out[i] = previous;
+    }
+#else
     for (unsigned i = 0; i < 32; ++i) {
         int32_t first, sum = md_mid_mpy2_first(in[i], g, previous, c, &first);
         previous = md_sat(sum - hist);
         hist = md_wrap(first);
         out[i] = previous;
     }
+#endif
     *history = md_w24(hist);
     *delay = md_w24(previous);
 }
 
+#include "trx_output.h"
 void md_st_efm_sd_render_words(void *state, int32_t *out, unsigned frames)
 {
     mdkit_efm_sd *s = (mdkit_efm_sd *)state;
@@ -60,6 +73,36 @@ void md_st_efm_sd_render_words(void *state, int32_t *out, unsigned frames)
             }
             efm_sd_resonance(nring, ring1, s->noise_coef, &s->ring1_hist, &s->ring1_delay);
             step1 = md_acc_asr(md_acc_mpy_x(rate, s->mod_rate), 5);   /* a phase step: exact (MD_AP_ACC) */
+#if defined(MD_EMAC) && defined(MD_AP_FM) && defined(MD_AP_MID) && defined(MD_ST_TABLES)
+            {
+                uint32_t first = md_fm_from48(lb), second = md_fm_from48(ld);
+                uint32_t modulation = md_fm_from48(l12);
+                const uint32_t first_step = md_fm_from48(step1);
+                const int32_t r = md_s(rate), pitch = MD_EY(r), index = MD_EY(md_s(mi));
+                const int32_t feedback_decay = MD_EY(md_s(fbd)), amount = MD_EY(md_s(ma));
+                const int32_t tone_decay = MD_EY(md_s(d1)), noise_decay = MD_EY(md_s(d2));
+                const int32_t noise_gain = MD_EY(md_s(na));
+                int32_t feedback = MD_EX(fb), e1 = MD_EX(op1), e2 = MD_EX(op2);
+                for (i = 0; i < 32; ++i) {
+                    const int32_t sine = MD_EX(md_fm_sine(first + modulation));
+                    first += first_step;
+                    modulation = md_fm_step_scaled(sine, index, 7);
+                    const int32_t scaled = MD_EX(md_fm_round(sine, feedback >> 2));
+                    feedback = md_fm_decay(feedback, feedback_decay);
+                    const int32_t fm = MD_EX(md_fm_round(scaled, pitch));
+                    const int32_t carrier = MD_EX(md_fm_sine(second));
+                    second += md_fm_step_scaled(fm, amount, 4) + ((uint32_t)r << 9);
+                    const int32_t tone = md_wrap(md_fm_round(carrier, e1 >> 2));
+                    e1 = md_fm_decay(e1, tone_decay);
+                    const int32_t noise = MD_EX(md_fm_round(MD_EX(ring1[i]), e2 >> 2));
+                    e2 = md_fm_decay(e2, noise_decay);
+                    ring2[i] = md_trx_sat(md_fm_round(noise, noise_gain) + tone);
+                }
+                fb = (uint32_t)feedback >> 8; op1 = (uint32_t)e1 >> 8; op2 = (uint32_t)e2 >> 8;
+                lb = md_fm_to48(first); ld = md_fm_to48(second); l12 = md_fm_to48(modulation);
+                (void)a; (void)b;
+            }
+#else
             {
             /* The 48-bit phases as their 24-bit halves: lb and ld as pack48
              * leaves them (high word 0..2^24), l12 as to48 does, the step as
@@ -104,6 +147,7 @@ void md_st_efm_sd_render_words(void *state, int32_t *out, unsigned frames)
             fb = md_w24(FB); op1 = md_w24(O1); op2 = md_w24(O2);
             lb = md_acc_make((int32_t)ph1, pl1); ld = md_acc_make((int32_t)ph2, pl2); l12 = md_acc_make((int32_t)t12, l12l);
             }
+#endif
             efm_sd_resonance(ring2, block, s->tail_coef, &s->ring2_hist, &s->ring2_delay);
             for (i = 0; i < 32; ++i) s->block[i] = md_w24(block[i]);
             s->l_b = lb; s->l_d = ld; s->l_12 = l12;
@@ -111,9 +155,9 @@ void md_st_efm_sd_render_words(void *state, int32_t *out, unsigned frames)
             s->have_block = 1;
         }
         {
-            unsigned n = 32u - s->pos, i;
+            unsigned n = 32u - s->pos;
             if (n > frames) n = frames;
-            for (i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+            md_trx_output(out, s->block, s->pos, n, 1);
             out += n; frames -= n; s->pos += n;
             if (s->pos >= 32u) s->pos = 0;
         }

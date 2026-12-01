@@ -34,6 +34,19 @@ static inline uint32_t md_sine_word(const struct md_sine *t, unsigned i)
     return i & 16384u ? (0u - v) & 0xffffffu : v;
 }
 
+#if defined(MD_ST_TARGET)
+extern const uint32_t md_trx_sine_segments[1025];
+static inline uint32_t md_trx_sine_word(unsigned phase)
+{
+    const unsigned fall = phase & 16383u;
+    const unsigned q = fall <= 8192u ? fall : 16384u-fall;
+    const uint32_t packed = md_trx_sine_segments[q>>3];
+    uint32_t word = ((packed>>11)<<6) + (packed&2047u)*(q&7u);
+    if (word > 0x7fffffu) word = 0x7fffffu;
+    return phase&16384u ? (0u-word)&0xffffffu : word;
+}
+#endif
+
 /* MD_ST_DOMAIN_CHECK (the tests): a lookup outside its table calls md_st_domain_fail */
 #ifdef MD_ST_DOMAIN_CHECK
 void md_st_domain_fail(const char *table, unsigned argument);

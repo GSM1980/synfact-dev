@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/ch by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_ch.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -294,13 +297,36 @@ static inline void trx_ch_metal_source(uint32_t *w,unsigned start,uint32_t curso
  }
 }
 #endif
-static inline void trx_ch_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
+static __attribute__((noinline)) void trx_ch_metal_coeff_calculate(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
 {
  uint32_t pole=trx_ch_metal_filter(0x1900+index+trx_ch_md_s24(trx_ch_metal_offsets(128+resonance)));
  uint64_t product=trx_ch_md_mpy(pole,trx_ch_metal_norm(0x900+index+trx_ch_md_s24(trx_ch_metal_offsets(resonance))));
  *square=trx_ch_md_acc_to_word(trx_ch_md_sub(0,trx_ch_md_mpy(pole,pole)));
  *feedback=trx_ch_md_acc_to_word(trx_ch_md_asl(product,1));
  *feed=trx_ch_md_acc_to_word(trx_ch_md_sub(trx_ch_md_from24(0x400000),trx_ch_md_add(trx_ch_md_asl(product,1),trx_ch_md_from24(*square))));
+}
+static inline void trx_ch_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
+{
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    static struct {
+        uint32_t first, second;
+        uint32_t feedback;
+        uint32_t square;
+        uint32_t feed;
+    } saved[16];
+    const uint32_t key = index ^ 0x80000000u;
+    const unsigned slot = (index ^ (index >> 4) ^ (3u * resonance)) & 15u;
+    if (saved[slot].first != key || saved[slot].second != resonance) {
+        trx_ch_metal_coeff_calculate(index, resonance, &saved[slot].feedback, &saved[slot].square, &saved[slot].feed);
+        saved[slot].first = key;
+        saved[slot].second = resonance;
+    }
+    *feedback = saved[slot].feedback;
+    *square = saved[slot].square;
+    *feed = saved[slot].feed;
+#else
+    trx_ch_metal_coeff_calculate(index, resonance, feedback, square, feed);
+#endif
 }
 
 #ifndef MD_ST_NO_NATIVE
@@ -419,16 +445,95 @@ static void trx_ch_hat_boundary(mdkit_trx_ch *s)
  s->pending_trigger=0;s->triggered=1;}
  ++c->block;
 }
-static void trx_ch_hat_block(mdkit_trx_ch*s)
+#include "../native/trx-workspace.h"
+#if defined(MD_ST_TARGET) && defined(MD_EMAC) && defined(MD_AP_ACC) && !defined(MD_ST_NO_NATIVE)
+static void trx_ch_noise_and_metal(mdkit_trx_ch *s, uint32_t *out)
 {
- uint32_t*w=s->workspace,a=s->noise_a,b=s->noise_b;
+    /* CH and OH share these gain tables. Noise is at most 0x080000 and
+     * each square is below 0x050000 even when its note latches a different
+     * METAL value, so the mixture never saturates. */
+    const int32_t first_low = MD_T(md_acc_mpy_x(0x800347u, s->metal_gain));
+    const int32_t first_high = MD_T(md_acc_mpy_x(8387769u, s->metal_gain));
+    const int32_t other_low = MD_T(md_acc_mpy_x(0x800347u, s->latched_metal_gain));
+    const int32_t other_high = MD_T(md_acc_mpy_x(8387769u, s->latched_metal_gain));
+    const int32_t other_rise = other_high - other_low;
+    const int32_t rises[6] = {first_high - first_low, other_rise, other_rise,
+                             other_rise, other_rise, other_rise};
+    struct md_trx_edges edges;
+    md_trx_metal_prepare(&edges, s->cursors, first_low + 5 * other_low, rises);
+    uint32_t mask = edges.mask;
+    int32_t metal = edges.value;
+    uint32_t a = MD_EX(s->noise_a), b = MD_EX(s->noise_b);
+    const int32_t gain = MD_EY(s->noise_gain);
+    for (unsigned i = 0; i < 32; ++i) {
+        if (mask & 0x80000000u) metal += edges.changes[i];
+        mask <<= 1;
+        const uint32_t next = a + b;
+        out[i] = md_w24((md_ar1s((int32_t)next, gain) >> 6) + metal);
+        a = b;
+        b = next;
+    }
+    s->noise_a = a >> 8;
+    s->noise_b = b >> 8;
+}
+#endif
+#ifdef MD_ST_TARGET
+#define trx_ch_hat_block md_st_trx_hat_block
+void md_st_trx_hat_block(mdkit_trx_ch *s)
+#else
+static void trx_ch_hat_block(mdkit_trx_ch *s)
+#endif
+{
+#if defined(MD_ST_TARGET) && defined(MD_EMAC) && defined(MD_AP_ACC) && !defined(MD_ST_NO_NATIVE)
+ uint32_t *w = MD_TRX_WORK(s);
+ trx_ch_noise_and_metal(s, w + 32);
+#else
+#if defined(MD_EMAC) && defined(MD_AP_ACC)
+ uint32_t *w = MD_TRX_WORK(s);
+ uint32_t a = MD_EX(s->noise_a), b = MD_EX(s->noise_b);
+ const int32_t noise_gain = MD_EY(s->noise_gain);
+ for (unsigned i = 0; i < 32; ++i) {
+     const uint32_t next = a+b;
+     w[32+i] = md_w24(md_trx_sat(md_ar1s((int32_t)next, noise_gain) >> 6));
+     a=b; b=next;
+ }
+ s->noise_a=a>>8; s->noise_b=b>>8;
+#else
+ uint32_t*w=MD_TRX_WORK(s),a=s->noise_a,b=s->noise_b;
  for(unsigned i=0;i<32;++i){uint32_t sum=(a+b)&trx_ch_MD_MASK24;w[32+i]=trx_ch_md_acc_to_word(trx_ch_md_mpy(sum,s->noise_gain));a=b;b=sum;}
  s->noise_a=a;s->noise_b=b;
+#endif
  uint32_t gains[6];for(unsigned i=0;i<6;++i)gains[i]=i?s->latched_metal_gain:s->metal_gain;
  trx_ch_metal_source(w,32,s->cursors,gains,1);
+#endif
  trx_ch_metal_resonant_lowpass(w,32,32,s->resonant_history,s->lowpass_index,s->lowpass_resonance);
  trx_ch_metal_difference_filter(w,32,96,s->difference_history[0],s->highpass_index,s->highpass_resonance);
  trx_ch_metal_difference_filter(w,96,32,s->difference_history[1],0x30,0);
+#if defined(MD_EMAC) && defined(MD_AP_ACC)
+ int32_t envelope = md_s(s->amplitude), gain = envelope;
+ if (s->hold_blocks) {
+     --s->hold_blocks;
+     const int32_t coefficient = MD_EY(gain);
+     for (unsigned i=0; i<32; ++i)
+         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), coefficient) >> 7);
+ } else if (s->fade_blocks) {
+     --s->fade_blocks;
+     const int32_t step = md_s(s->linear_step);
+     for (unsigned i=0; i<32; ++i) {
+         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), MD_EY(gain)) >> 7);
+         envelope -= step;
+         gain = md_trx_sat(envelope);
+     }
+     s->amplitude = md_w24(gain);
+ } else {
+     const int32_t decay = MD_EY(s->decay);
+     for (unsigned i=0; i<32; ++i) {
+         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), MD_EY(gain)) >> 7);
+         gain = md_trx_sat(md_ar1s(MD_EX(gain), decay) >> 6);
+     }
+     s->amplitude = md_w24(gain);
+ }
+#else
  uint64_t envelope=trx_ch_md_from24(s->amplitude);
  int mode=s->hold_blocks?0:s->fade_blocks?1:2;
  if(mode==0)--s->hold_blocks;else if(mode==1)--s->fade_blocks;
@@ -440,14 +545,16 @@ static void trx_ch_hat_block(mdkit_trx_ch*s)
   if(mode)gain=trx_ch_md_acc_to_word(envelope);
  }
  if(mode)s->amplitude=trx_ch_md_acc_to_word(envelope);
+#endif
 }
 #ifndef MD_ST_TARGET
 static void trx_ch_hat_render(void*state,float*out,unsigned frames)
 {mdkit_trx_ch*s=state;while(frames){if(!s->pos){trx_ch_hat_boundary(s);trx_ch_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((float)trx_ch_md_s24(s->block[s->pos+i])/8388608):0.0f;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_trx_ch_render_words(void*state,int32_t *out,unsigned frames)
-{mdkit_trx_ch*s=state;while(frames){if(!s->pos){trx_ch_hat_boundary(s);trx_ch_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((int32_t)trx_ch_md_s24(s->block[s->pos+i])):0;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+{mdkit_trx_ch*s=state;while(frames){if(!s->pos){trx_ch_hat_boundary(s);trx_ch_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, s->triggered);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
 static const char*const trx_ch_names[]={"GAP","DEC","HPF","LPF","MTAL"};
 const mdkit_voice mdkit_voice_trx_ch={"TRX-CH",22,5,trx_ch_names,sizeof(mdkit_trx_ch),trx_ch_hat_init,trx_ch_hat_set,trx_ch_hat_trigger,MD_ST_RENDER(trx_ch_hat_render), mdkit_trx_ch_defaults
 };

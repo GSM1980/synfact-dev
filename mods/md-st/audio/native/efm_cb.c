@@ -24,6 +24,35 @@ static void cb_core(mdkit_efm_cb *s, uint32_t out[32])
                   D2 = md_s(s->env2_decay), MD = md_s(s->mdec);
     uint32_t b = md_fm_from48(s->phase_b), d = md_fm_from48(s->phase_d), f = md_fm_from48(s->phase_f),
              e = md_fm_from48(s->phase_11), modd = md_fm_from48(s->mod_d), mode = md_fm_from48(s->mod_11);
+#if defined(MD_EMAC) && defined(MD_AP_MID)
+    const int32_t pitch_a = MD_EY(PA), pitch_c = MD_EY(PC);
+    const int32_t index = MD_EY(FI), feedback_index = MD_EY(SP);
+    const int32_t feedback_decay = MD_EY(MD), decay1 = MD_EY(D1), decay2 = MD_EY(D2);
+    const int32_t gain1 = MD_EY(A1), gain2 = MD_EY(A2);
+    int32_t feedback = MD_EX(s->fb), env1 = MD_EX(s->env1), env2 = MD_EX(s->env2);
+    const uint32_t sa = md_fm_step(PA, MF, 4), sc = md_fm_step(PC, MF, 4);
+    for (unsigned i = 0; i < 32; ++i) {
+        const int32_t a = MD_EX(md_fm_sine(b)); b += sa;
+        const int32_t fm1 = MD_EX(md_fm_round(MD_EX(md_fm_round(a, feedback >> 2)), pitch_a));
+        const int32_t sb = md_fm_sine(d + modd);
+        d += md_fm_step_scaled(fm1, index, 4) + ((uint32_t)PA << 9);
+        modd = md_fm_step_scaled(MD_EX(sb), feedback_index, 7);
+        const int32_t c = MD_EX(md_fm_sine(f)); f += sc;
+        const int32_t fm2 = MD_EX(md_fm_round(MD_EX(md_fm_round(c, feedback >> 2)), pitch_c));
+        feedback = md_fm_decay(feedback, feedback_decay);
+        const int32_t sd = md_fm_sine(e + mode);
+        e += md_fm_step_scaled(fm2, index, 4) + ((uint32_t)PC << 9);
+        mode = md_fm_step_scaled(MD_EX(sd), feedback_index, 7);
+        const int32_t gain = MD_EX(md_fm_round(env1, gain1) + md_fm_round(env2, gain2));
+        env1 = md_fm_decay(env1, decay1);
+        env2 = md_fm_decay(env2, decay2);
+        out[i] = md_w24(md_fm_round(gain, MD_EY((sb + sd) >> 1)));
+    }
+    s->phase_b = md_fm_to48(b); s->phase_d = md_fm_to48(d);
+    s->phase_f = md_fm_to48(f); s->phase_11 = md_fm_to48(e);
+    s->mod_d = md_fm_to48(modd); s->mod_11 = md_fm_to48(mode);
+    s->fb = (uint32_t)feedback >> 8; s->env1 = (uint32_t)env1 >> 8; s->env2 = (uint32_t)env2 >> 8;
+#else
     int32_t FB = md_s(s->fb), E1 = md_s(s->env1), E2 = md_s(s->env2);
     const uint32_t sa = md_fm_step(PA, MF, 4), sc = md_fm_step(PC, MF, 4);
     for (unsigned i = 0; i < 32; ++i) {
@@ -54,6 +83,7 @@ static void cb_core(mdkit_efm_cb *s, uint32_t out[32])
     s->phase_b = md_fm_to48(b); s->phase_d = md_fm_to48(d); s->phase_f = md_fm_to48(f); s->phase_11 = md_fm_to48(e);
     s->mod_d = md_fm_to48(modd); s->mod_11 = md_fm_to48(mode);
     s->fb = md_w24(FB); s->env1 = md_w24(E1); s->env2 = md_w24(E2);
+#endif
 }
 #else
 static inline uint32_t efm_cb_step(uint32_t *h, uint32_t *l, int32_t sh, uint32_t sl)

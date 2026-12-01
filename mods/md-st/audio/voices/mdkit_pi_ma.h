@@ -8,7 +8,12 @@
 #define MDKIT_PI_MA_H
 #include "md-types.h"
 #include "mdkit_voice.h"
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+#include "../native/pi_play_clock.h"
+typedef md_pi_play_events mdkit_pi_ma_events;
+#else
 typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_ma_events;
+#endif
 typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_ma_modal;
 typedef struct mdkit_pi_ma {
  mdkit_control_clock clock; mdkit_pi_ma_events events;

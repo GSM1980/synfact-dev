@@ -7,8 +7,13 @@
 #include "md-types.h"
 #include "md-types.h"
 #include "mdkit_efm_cp.h"
+#include "../native/efm-knob.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+#include "../native/efm-rate.h"
 #define MD_AP_MID 1
+#if MD_EFM_CP_STRIDE == 2u
+#define MD_AP_FM 1
+#endif
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -255,19 +260,19 @@ static void cp_build_controls(mdkit_efm_cp *s)
 
 #ifdef MD_ST_TABLES
 /* Synfact: computed on the host by this same code (md-tables.c) */
-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_CP_PTCH]); MD_ST_DOMAIN(k_ < 128u, "efm_cp_pitch0", k_); s->op1_rate=md_efm_cp_pitch0[k_]; }
+{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_CP_PTCH])); MD_ST_DOMAIN(k_ < 128u, "efm_cp_pitch0", k_); s->op1_rate=md_efm_cp_pitch0[k_]; }
 #else
-    s->op1_rate=mdkit_pitch_poly(mdkit_cp_pitch,6,(unsigned)k[MDKIT_EFM_CP_PTCH]);
+    s->op1_rate=mdkit_pitch_poly(mdkit_cp_pitch,6,md_efm_knob(k[MDKIT_EFM_CP_PTCH]));
 #endif
 
-    s->op1_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_CP_DEC],70u);
-    s->mod_rate=mdkit_affine((unsigned)k[MDKIT_EFM_CP_MFRQ],14u);
+    s->op1_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_CP_DEC]),70u);
+    s->mod_rate=mdkit_affine(md_efm_knob(k[MDKIT_EFM_CP_MFRQ]),14u);
     if(s->mod_rate<0x4000u) s->mod_rate=0x4000u;
-    s->mod_amount=mdkit_affine((unsigned)k[MDKIT_EFM_CP_MOD],16u);
-    s->fb_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_CP_MDEC],82u);
-    s->clipper_len=(unsigned)k[MDKIT_EFM_CP_CLPS]/8u;
-    s->clipper_decay=mdkit_decay_index(70u+(((uint32_t)(unsigned)k[MDKIT_EFM_CP_CDEC]*128u*40u)>>12));
-    s->tail_coef=mdkit_inverse((unsigned)k[MDKIT_EFM_CP_HPF],15u);
+    s->mod_amount=mdkit_affine(md_efm_knob(k[MDKIT_EFM_CP_MOD]),16u);
+    s->fb_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_CP_MDEC]),82u);
+    s->clipper_len=md_efm_knob(k[MDKIT_EFM_CP_CLPS])/8u;
+    s->clipper_decay=mdkit_decay_index(70u+(((uint32_t)md_efm_knob(k[MDKIT_EFM_CP_CDEC])*128u*40u)>>12));
+    s->tail_coef=mdkit_inverse(md_efm_knob(k[MDKIT_EFM_CP_HPF]),15u);
 }
 
 /* ---- Default controls --------------------------------------------------- */
@@ -305,7 +310,10 @@ static void mdkit_efm_cp_trigger(void *state)
      * coefficient (0), operator-2 out latches full scale, clipper counter <-
      * CLPS and running coefficient <- 0x50c335; output resonator reset. */
     mdkit_efm_cp *s = (mdkit_efm_cp *)state;
-    cp_build_controls(s);   /* latch the published coefficients, as prepare() does */
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+    if (s->clock.pending_valid == 2)
+#endif
+        cp_build_controls(s);
     s->l_c = s->l_e = s->l_13 = 0;
     s->op1_out = 0;
     s->op2_out = 0x7fffffu;

@@ -6,6 +6,7 @@
  */
 #include "md-types.h"
 #include "mdkit_efm_xt.h"
+#include "../native/efm-knob.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_FM 1
@@ -336,19 +337,19 @@ static void xt_tail(const uint32_t in[32], uint32_t out[32], uint32_t coef,
 static void xt_build_slots(const mdkit_efm_xt *s, const float k[MDKIT_EFM_XT_CONTROLS],
                            uint32_t y[9])
 {
-    const unsigned ptch = (unsigned)k[MDKIT_EFM_XT_PTCH] & 127u;
-    const unsigned dec  = (unsigned)k[MDKIT_EFM_XT_DEC] & 127u;
-    const unsigned rdec = (unsigned)k[MDKIT_EFM_XT_RDEC] & 127u;
-    const unsigned mdec = (unsigned)k[MDKIT_EFM_XT_MDEC] & 127u;
+    const unsigned ptch = md_efm_knob(k[MDKIT_EFM_XT_PTCH]) & 127u;
+    const unsigned dec  = md_efm_knob(k[MDKIT_EFM_XT_DEC]) & 127u;
+    const unsigned rdec = md_efm_knob(k[MDKIT_EFM_XT_RDEC]) & 127u;
+    const unsigned mdec = md_efm_knob(k[MDKIT_EFM_XT_MDEC]) & 127u;
 
     y[1] = xt_ptch(s, ptch);
     y[2] = xt_decay(s, dec, 70u);
-    y[3] = ((unsigned)k[MDKIT_EFM_XT_MFRQ] << 16);
+    y[3] = (md_efm_knob(k[MDKIT_EFM_XT_MFRQ]) << 16);
     if (y[3] < UINT32_C(0x10000)) y[3] = UINT32_C(0x10000);
-    y[4] = ((unsigned)k[MDKIT_EFM_XT_MOD] << 16);
+    y[4] = (md_efm_knob(k[MDKIT_EFM_XT_MOD]) << 16);
     y[5] = xt_decay(s, mdec, 82u);
     y[6] = UINT32_C(0x7a1200);
-    y[7] = ((UINT32_C(0xf00000) + ((unsigned)k[MDKIT_EFM_XT_RAMP] << 16))) & MDKIT_MASK24;
+    y[7] = ((UINT32_C(0xf00000) + (md_efm_knob(k[MDKIT_EFM_XT_RAMP]) << 16))) & MDKIT_MASK24;
     y[8] = xt_decay(s, rdec, 75u);
 }
 
@@ -423,13 +424,18 @@ static void mdkit_efm_xt_render(void *state, float *out, unsigned frames)
 }
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_efm_xt_render_words(void *state, int32_t *out, unsigned frames)
 {
     mdkit_efm_xt *s = (mdkit_efm_xt *)state;
     while (frames) {
         if (s->pos == 0u) {
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+            if (efm_clock_boundary(&s->clock)) xt_build_slots(s, s->clock.current, s->slot);
+#else
             efm_clock_boundary(&s->clock);
             xt_build_slots(s, s->clock.current, s->slot);
+#endif
             s->have_block = 0;
         }
         if (!s->have_block) {
@@ -440,11 +446,7 @@ void md_st_efm_xt_render_words(void *state, int32_t *out, unsigned frames)
         }
         unsigned n = 32u - s->pos;
         if (n > frames) n = frames;
-        for (unsigned i = 0; i < n; ++i) {
-            const uint32_t w = s->block[s->pos + i] & MDKIT_MASK24;
-            out[i] = (int32_t)(int32_t)((w & 0x800000u)
-                ? (int32_t)w - 0x1000000 : (int32_t)w);
-        }
+        md_trx_output(out, s->block, s->pos, n, 1);
         out += n;
         frames -= n;
         s->pos += n;
