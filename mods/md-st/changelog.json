@@ -11,6 +11,16 @@
           "sha": "fdf364a",
           "date": "2026-12-01",
           "subject": "MD 0.4: sustain eight PI, TRX and EFM voices"
+        },
+        {
+          "sha": "3158535",
+          "date": "2026-12-01",
+          "subject": "Update the MD 0.4 changelog"
+        },
+        {
+          "sha": "4a4cc9a",
+          "date": "2026-12-01",
+          "subject": "Verify MD 0.4 against the validated DSP output"
         }
       ]
     },
