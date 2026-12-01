@@ -83,6 +83,26 @@ def check_digimono_added(current,baseline):
     assert any(Path(n).as_posix().endswith('/mods/digimono-st/dpro.c') for n in current['source_sha256'])
 
 
+def check_digimono_engines_change(current,baseline):
+    """SY MnM 0.9.0: its engines change in place (FM+ at 48 kHz, ENS mono, the
+    EMAC kernels in .s files). Same machines and modules; only SY MnM's own
+    AUDIO folder changes or grows (one folder), every other AUDIO object (the
+    samplers, FM DTONE, MD KIT) is identical."""
+    assert current['machines']==baseline['machines'] and 71 in current['machines']
+    assert current['modules']==baseline['modules']
+    def objects(report):
+        return {Path(n).name:h for n,h in report['object_sha256'].items()
+                if Path(n).name.startswith('audio') and Path(n).suffix=='.o'}
+    new,old=objects(current),objects(baseline)
+    assert not old.keys()-new.keys()
+    touched={n for n in old if new[n]!=old[n]}|(new.keys()-old.keys())
+    folders={n[:n.index('-')+1] for n in touched}
+    assert len(folders)==1,folders
+    folder=folders.pop()
+    assert all(new[n]==old[n] for n in old if not n.startswith(folder))
+    assert any(Path(n).as_posix().endswith('/mods/digimono-st/fmplus/ramped.s') for n in current['source_sha256'])
+
+
 def check_wavetable_added(current,baseline,samplers_changed=False):
     """SP WAVETBL (core 2.8) added to a bank without it: machine 72 last, no
     module change, its own AUDIO folder only; every other object identical,
@@ -106,9 +126,9 @@ def check_wavetable_added(current,baseline,samplers_changed=False):
     assert any(Path(n).as_posix().endswith('/mods/wavetable-st/engine.c') for n in current['source_sha256'])
 
 
-def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_changed=False,unicorn_python=None,digimono_audio_changed=False,digimono_ens_changed=False,digimono_fm_changed=False,digimono_dpro_changed=False,digimono_added=False,wavetable_added=False):
+def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_changed=False,unicorn_python=None,digimono_audio_changed=False,digimono_ens_changed=False,digimono_fm_changed=False,digimono_dpro_changed=False,digimono_added=False,wavetable_added=False,digimono_engines_changed=False):
     # SP WAVETBL's addition may come with the samplers' change (samplers 1.6.2's playhead fix).
-    assert sum((sampler_audio_changed and not wavetable_added,digimono_audio_changed,digimono_ens_changed,digimono_fm_changed,digimono_dpro_changed,digimono_added,wavetable_added))<=1
+    assert sum((sampler_audio_changed and not wavetable_added,digimono_audio_changed,digimono_ens_changed,digimono_fm_changed,digimono_dpro_changed,digimono_added,wavetable_added,digimono_engines_changed))<=1
     out=folder.resolve();checks=[];log=out/'regressions.log'
     log.write_text('Syntakt common-event native/static regressions.\n')
     def run(name,args):
@@ -262,6 +282,11 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
                                       json.loads((previous/'synfact-machines.smz4.json').read_text()),sampler_audio_changed)
                 checks.append({'name':'SP WAVETBL added'+(' and sampler AUDIO changed' if sampler_audio_changed else '')+
                                '; every other AUDIO object identical to the previous build','ok':True})
+            elif digimono_engines_changed:
+                assert new_section!=old_section
+                check_digimono_engines_change(json.loads((out/'synfact-machines.smz4.json').read_text()),
+                                              json.loads((previous/'synfact-machines.smz4.json').read_text()))
+                checks.append({'name':'SY MnM 0.9.0 engines changed; every other AUDIO object identical','ok':True})
             elif digimono_added:
                 assert new_section!=old_section
                 check_digimono_added(json.loads((out/'synfact-machines.smz4.json').read_text()),
@@ -417,6 +442,8 @@ if __name__=='__main__':
         help='Digi Mono 0.6 replaces FM+: only its adapter/dispatch change and one FM+ object is added')
     p.add_argument('--wavetable-added',action='store_true',
                    help='the bank adds SP WAVETBL (type 72) to the previous build; nothing else may change')
+    p.add_argument('--digimono-engines-changed',action='store_true',
+                   help='SY MnM 0.9.0: only its own AUDIO folder changes or grows; machines, modules and every other AUDIO object identical')
     p.add_argument('--digimono-added',action='store_true',
         help='the bank adds SY MnM to a previous bank without it: only its machine, module and AUDIO folder are new')
     p.add_argument('--digimono-dpro-changed',action='store_true',
@@ -428,4 +455,4 @@ if __name__=='__main__':
         from elekloader.devices.syntakt import DEVICE
         window=DEVICE.secondary[7][3][-1]
         assert window==(0x40040860,0x40041050)
-    verify(a.folder,a.cc,a.synfact,a.previous_build,window,a.sampler_audio_changed,a.unicorn_python,a.digimono_audio_changed,a.digimono_ens_changed,a.digimono_fm_changed,a.digimono_dpro_changed,a.digimono_added,a.wavetable_added)
+    verify(a.folder,a.cc,a.synfact,a.previous_build,window,a.sampler_audio_changed,a.unicorn_python,a.digimono_audio_changed,a.digimono_ens_changed,a.digimono_fm_changed,a.digimono_dpro_changed,a.digimono_added,a.wavetable_added,a.digimono_engines_changed)

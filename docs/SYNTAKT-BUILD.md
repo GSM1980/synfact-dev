@@ -227,6 +227,11 @@ object (`audio2-5.o`), changes to the adapter and MONO2K dispatch only (`audio2-
 emulation also needs `LIBUNICORN_PATH` (TESTS.md): with a generic Unicorn 2.1.4
 it faults at the native MAC instruction, whatever the bank.
 
+For SY MnM 0.9.0 (eight tracks of any TYPE: FM+ at 48 kHz, ENS mono, the
+EMAC kernels in `.s` files), use `--digimono-engines-changed`: the same
+machines and modules, only SY MnM's own AUDIO folder changes or grows, and
+every other AUDIO object (samplers, FM DTONE, MD KIT) is identical.
+
 `--unicorn-python` runs the linked core's safe-boot record writes in Unicorn
 (`tests/test_st_safe_boot_emu.py`; see SETUP.md for Unicorn). Expected last line: `ALL PASS; 0 optional comparisons skipped; no device access`.
 A comparison that needs an input you did not give is printed as skipped; it is

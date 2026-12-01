@@ -108,6 +108,13 @@ void dm_m2k_render(struct dm_m2k_voice *v,unsigned type,const uint16_t *p,
 static inline int32_t add_sh15(int32_t a,int32_t b)
 {return (a>>15)+(b>>15)+(((a&32767)+(b&32767))>>15);}
 
+/* 0.9.0: ENS as it plays now (mono): its chorus line is never read, so a
+ * TYPE change clears only the phases and sums, not the 2 KB line */
+void dm_ens_init_mono(struct dm_ens_voice *v)
+{
+    unsigned i;
+    for(i=0;i<6;i++){v->ph[i]=0;v->ms[i]=0;}
+}
 void dm_ens_init(struct dm_ens_voice *v)
 {
     unsigned i;
@@ -136,6 +143,61 @@ void dm_ens_render(struct dm_ens_voice *v,const uint16_t *p,int32_t pitch,int16_
         left[i]=(int16_t)sat16((int32_t)mid[i]+side[i]);
         right[i]=(int16_t)sat16((int32_t)mid[i]-side[i]);
     }
+}
+
+#if defined(__mcoldfire__) && !defined(DM_ENS_C)
+uint32_t dm_ens_voice(int32_t *s, uint32_t ph, uint32_t inc, uint32_t inv, uint32_t off, int32_t wa, int32_t wb);
+#endif
+/* 0.9.0: ENS as SY MnM plays it, without its chorus (CHRL/CHRW hidden, read
+ * as 0): ens.inc's voices, word for word, one voice at a time over the
+ * 16 samples (the sum is the same integers). The chorus line and clock are
+ * no longer written; nothing reads them. Its output is ens.inc's mid with
+ * CHRL 0, which is also its left and right channel. */
+static void ens_mono_half(struct dm_ens_voice *t,const uint16_t *p,int32_t pitch,int16_t *o)
+{
+    int32_t base = pitch + (PB8(t, P_SYN + 7) >> 7) - 12 * 64;
+    int32_t w8 = P8(t, P_SYN + 3);
+    int32_t wa = 32768 - (w8 * 9830) / (127 * 256);
+    int32_t wb = 32768 - (w8 * 55706) / (127 * 256);
+    uint32_t width = (uint32_t)P8(t, P_SYN + 4) << 17;
+    uint32_t off = 42949673u + width - (width + 25u) / 50u;
+    int32_t s[M2K_SUB];
+    for (int i = 0; i < M2K_SUB; i++) s[i] = 0;
+    /* one copy of the voice setup for the four voices: less code to fetch */
+#pragma GCC unroll 1
+    for (int k = 0; k < 4; k++) {
+        int32_t iv = k ? T_ENS_PCH[P7(t, P_SYN + k - 1)] : 0;
+        uint32_t inc = iv == ENS_OFF ? 0 : inc_of(base + iv);
+        if (!inc) continue;
+        uint32_t inv = 0xFFFFFFFFu / (inc | 1), ph = t->ph[k];
+#if defined(__mcoldfire__) && !defined(DM_ENS_C)
+        /* mono2k/ens-voice.s: the loop below, word for word */
+        t->ph[k] = dm_ens_voice(s, ph, inc, inv, off, wa, wb);
+        continue;
+#endif
+        for (int i = 0; i < M2K_SUB; i++) {
+            uint32_t p2 = ph + off;
+            int32_t x, y;
+            /* blep_saw's corrections apply within one increment of a wrap
+             * (ph < inc or ~ph < inc); elsewhere it is the plain ramp */
+            if (__builtin_expect(ph < inc || ~ph < inc || p2 < inc || ~p2 < inc, 0)) {
+                x = blep_saw(ph, inc, inv);
+                y = blep_saw(p2, inc, inv);
+            } else {
+                x = (int32_t)(ph >> 16) - 32768;
+                y = (int32_t)(p2 >> 16) - 32768;
+            }
+            s[i] += (x * wa + y * wb) >> 15;
+            ph += inc;
+        }
+        t->ph[k] = ph;
+    }
+    for (int i = 0; i < M2K_SUB; i++) o[i] = (int16_t)sat16((s[i] * ENS_GAIN) >> 15);
+}
+void dm_ens_mono(struct dm_ens_voice *v,const uint16_t *p,int32_t pitch,int16_t *out)
+{
+    ens_mono_half(v,p,pitch,out);
+    ens_mono_half(v,p,pitch,out+M2K_SUB);
 }
 
 #if defined(DM_DENS_CHORUS_FULL)

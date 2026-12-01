@@ -25,6 +25,10 @@ def main():
           '-Ddm_fm_half=portable_half','-Ddm_fm_render=portable_render']),
         ('driver','tests/st_fmplus_cfbench.c',[])):
         obj=a.out/(name+'.o');run([a.sgdk_bin/'gcc.exe',*flags,*extra,'-c',src,'-o',obj]);objects.append(obj)
+    # 0.9.0: the operators' EMAC code beside the target build (48 kHz only)
+    if not a.hq:
+        for name in ('ramped','carrier','feedback'):
+            obj=a.out/(name+'.o');run([a.sgdk_bin/'as.exe','-mcpu=54415',f'mods/digimono-st/fmplus/{name}.s','-o',obj]);objects.append(obj)
     script=a.out/'image.ld';script.write_text('SECTIONS { .image 0x40001000 : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')
     exe=a.out/'image.elf';binary=a.out/'image.bin'
     run([a.sgdk_bin/'ld.exe','-T',script,*objects,'-o',exe])

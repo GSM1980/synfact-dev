@@ -1,5 +1,15 @@
 # De-Pattern FM+ for SY MnM 0.7.0
 
+**0.9.0:** FM+ renders its 16-sample blocks at 48 kHz, two a render, with no
+converter: increments x 147/160 (pitch unchanged), TONE, the level decay and
+DYN's ENV from `rate48.h` (`rate48.py`, from `tables.h`), and a 513-word sine
+(every sixteenth original word, interpolated; the self-FM operator reads it at
+the original 8192 steps). The operators run as `ramped.s`, `carrier.s` and
+`feedback.s`, word for word the C (cfbench: EMAC equals the split build in
+PCM, state and EMAC registers). `DM_FM_44K` builds the 44.1 kHz engine and
+converter described below; `DM_FM_HQ` implies it. The AMP-idle sleep below
+is gone in 0.9.0: the voice renders every block.
+
 TYPE 9/10/11 now select De-Pattern's FM+STAT, FM+PAR and FM+DYN algorithms,
 replacing the previous MONO2K FM engines in place. Their names, control order,
 IDs and saved values remain. Old patches intentionally sound different.

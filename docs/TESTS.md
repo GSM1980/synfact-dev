@@ -453,6 +453,19 @@ registers) and records render instruction counts, not CPU percentages. The
 common suite's `test_st_digimono.py` runs the three types through the adapter.
 See [the DigiPRO port](../mods/digimono-st/dpro/README.md).
 
+SY MnM 0.9.0 (eight tracks of any TYPE) adds ColdFire assembly to the
+interpolator and WAVE's decimator (`dpro/interp.s`, `dpro/decimate.s`), which
+`test_st_dpro_cfbench.py` assembles beside the target build; DENS uses the
+kernel by default (`--dens-fixed` checks 0.8's 256 fixed phases). FM+'s
+operators (`fmplus/ramped.s`, `carrier.s`, `feedback.s`) are checked by
+`test_st_fmplus_cfbench.py` at 48 kHz. ENS's voice loop (`mono2k/ens-voice.s`)
+has its own check: `tests/test_st_ens_cfbench.py --cfbench CFBENCH --sgdk-bin
+SGDK --out OUTPUT` runs it against the C loop it replaces (`DM_ENS_C`), 1,200
+blocks of four voices with random controls, OFF voices and retriggers, PCM and
+phases. The full-firmware AUDIO measurements and their harness are in
+[SY MnM's work log](../mods/digimono-st/WORK-0.9.md) and
+[tools/mnm-profile](../tools/mnm-profile/README.md).
+
 The ColdFire decoder checks EXTB.L D0..D7 before LEA's overlapping mask in
 both Python and TypeScript. Positive tests cover all eight registers; the
 adjacent invalid LEA An remains rejected. No audit rule or compiler flag

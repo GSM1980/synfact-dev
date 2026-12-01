@@ -9,7 +9,7 @@
 
 static unsigned fixture[8][0x708/4];
 static unsigned short ext[8][24];
-static unsigned ext_present=1,amp_idle;
+static unsigned ext_present=1;
 static unsigned native_calls,chain_calls;
 static const unsigned char slots[8]={0x12,0x13,0x14,0x15,0x16,0x17,0x1a,0x19};
 static unsigned short input[8][71];
@@ -47,7 +47,6 @@ static void mix(void *a,void *b,void *o,void *locals,void *voice)
 #define DM_DECLICK declick
 #define DM_GAIN gain
 #define DM_MIX mix
-#define DM_AMP_IDLE(t) ((void)(t),amp_idle)
 #include "../mods/digimono-st/audio.c"
 
 static st_u32 get_value(void *view,st_u32 id,unsigned char *locked)
@@ -105,6 +104,8 @@ int main(void)
                 unsigned k=input[0][slots[i+1]]>>8;p[i]=(uint8_t)(k>127?127:k);
                 p8[i]=input[0][slots[i+1]]>0x7f00?0x7f00:input[0][slots[i+1]];
             }
+            /* 0.9.0: ENS's chorus is off: CHRL and CHRW read as 0 */
+            if(kind==DM_ENS){p[5]=p[6]=0;p8[5]=p8[6]=0;}
             if(kind==DM_ENS)dm_ens_trig(&eref);
             else if(kind<DM_SID)mono_trig(&ref,dm_engine_type[kind]);else dm_m2k_trig(&mref,kind,p8);
             for(unsigned b=0;b<10;b++) {
@@ -121,7 +122,8 @@ int main(void)
                 else dm_m2k_render(&mref,kind,p8,(int)note*64,dm_previous_pitch(&dm_tracks[0],0),expected);
                 for(unsigned i=0;i<32;i++)assert(out[i+1]==(int32_t)expected[i]*65536);
                 assert(out[0]==123 && out[33]==456);
-                if(kind==DM_ENS)assert(!memcmp(&eref,&dm_tracks[0].ens,sizeof eref));
+                /* ENS: the four voices' phases (the chorus line is no longer written) */
+                if(kind==DM_ENS)assert(!memcmp(eref.ph,dm_tracks[0].ens.ph,4*sizeof eref.ph[0]));
                 else if(kind<DM_SID)assert(!memcmp(&ref,&dm_tracks[0].engine,sizeof ref));
                 else assert(!memcmp(&mref,&dm_tracks[0].m2k,sizeof mref));
                 cases++;
@@ -139,15 +141,16 @@ int main(void)
     {unsigned raw=7<<8;dm_idle(0,0,&raw,1);
      for(unsigned v=0;v<128;v++)assert(!strcmp(dm_format(0,0,1,v<<8),mono_chord_name[mono_chord_type((int)v)]));}
     /* No trigger, missing TYPE, then a note-latched switch and null transport. */
-    prepare(0,0);ext_present=0;block(0,0,60,out);silent(out);
+    /* 0.9.0: a loaded track renders from its first block, trig or not */
+    prepare(0,0);ext_present=0;block(0,0,60,out);
     assert(dm_tracks[0].loaded==DM_DEFAULT_TYPE+1);
-    block(0,1,60,out);assert(dm_tracks[0].live);
+    block(0,1,60,out);
     ext_present=1;ext[0][0]=7<<8;block(0,0,60,out);
     assert(dm_tracks[0].loaded==DM_DEFAULT_TYPE+1);
     block(0,1,60,out);assert(dm_tracks[0].loaded==8);
     ext_present=0;block(0,1,60,out);assert(dm_tracks[0].loaded==8);
     /* Another backend invalidates +6f8: no stale oscillator on re-entry. */
-    fixture[0][0x6f8/4]=0;block(0,0,60,out);silent(out);
+    fixture[0][0x6f8/4]=0;block(0,0,60,out);
     assert(dm_tracks[0].loaded==DM_DEFAULT_TYPE+1);ext_present=1;
     for(unsigned t=0;t<8;t++){prepare(t,t);block(t,1,48+t,out);}
     {struct dm_track saved=dm_tracks[1];
@@ -174,40 +177,28 @@ int main(void)
         fixture[prev][0x6f8/4]=0;
         assert(dm_previous_pitch(&dm_tracks[target],target)==48*64+((p8[6]*24)>>8));
     }
-    /* a second heavy track (here DPRO WAVE twice) is silent until it is alone */
-    for(unsigned t=0;t<8;t++){prepare(t,t?0:DM_DPWAVE);block(t,1,60,out);}
-    for(unsigned b=0;b<3;b++)for(unsigned t=0;t<8;t++){
-        if(t==2){ext[2][0]=DM_DPWAVE<<8;}
-        block(t,b==0,60,out);
-        if(t==0)assert(!dm_tracks[0].blocked);
-        if(t==2 && b){assert(dm_tracks[2].loaded==DM_DPWAVE+1 && dm_tracks[2].blocked);silent(out);}
-    }
-    /* one track at a time plays any heavy TYPE, and the track that plays one
-     * keeps it: track 0 leaves WAVE (light SID), track 2's WAVE plays; then
-     * every heavy TYPE on track 0 is silent, every light one plays */
-    ext[0][0]=DM_SID<<8;
-    for(unsigned b=0;b<2;b++)for(unsigned t=0;t<8;t++)block(t,1,60,out);
-    assert(!dm_tracks[2].blocked && !dm_tracks[0].blocked);
-    for(unsigned k=0;k<DM_TYPES;k++){
-        unsigned heavy=k==DM_ENS || (k>=DM_FMSTAT && k<=DM_DPDENS);
-        ext[0][0]=(unsigned short)(k<<8);
-        for(unsigned b=0;b<2;b++)for(unsigned t=0;t<8;t++)block(t,1,60,out);
-        assert(dm_tracks[0].loaded==k+1 && dm_tracks[0].blocked==heavy && !dm_tracks[2].blocked);
-        if(heavy){block(0,0,60,out);silent(out);}
-    }
-    ext[0][0]=DM_SID<<8;
-    for(unsigned b=0;b<2;b++)for(unsigned t=0;t<8;t++)block(t,1,60,out);
-    {int any=0;block(2,0,60,out);for(unsigned i=0;i<32;i++)any|=out[i]!=0;assert(any);}
+    /* 0.9.0: no one-track rule: eight tracks of each heavy TYPE all sound */
+    {static const unsigned heavy[]={DM_ENS,DM_FMSTAT,DM_FMPAR,DM_FMDYN,DM_DPWAVE,DM_DPDDRW,DM_DPDENS};
+     for(unsigned h=0;h<7;h++){
+        for(unsigned t=0;t<8;t++){prepare(t,heavy[h]);block(t,1,48+3*t,out);}
+        for(unsigned b=0;b<3;b++)for(unsigned t=0;t<8;t++){
+            int any=0;block(t,0,48+3*t,out);
+            assert(dm_tracks[t].loaded==heavy[h]+1);
+            for(unsigned i=0;i<32;i++)any|=out[i]!=0;
+            assert(any);
+        }
+     }}
     prepare(0,0);input[0][slots[0]]=0x4c00;block(0,1,60,out);
     assert(dm_tracks[0].increment==mono_pitch_inc(72*128));
     input[0][slots[0]]=0x3400;block(0,0,60,out);assert(dm_tracks[0].increment==mono_pitch_inc(48*128));
     input[0][slots[0]]=0x4080;block(0,0,60,out);assert(dm_tracks[0].increment==mono_pitch_inc(60*128+64));
-    amp_idle=1;for(unsigned b=0;b<32;b++)block(0,0,60,out);silent(out);
-    assert(!dm_tracks[0].live && dm_tracks[1].live);
-    block(0,1,60,out);assert(dm_tracks[0].live);amp_idle=0;block(0,0,60,other);
+    /* 0.9.0: no sleep: 40 blocks without a trig still render (there is no
+     * AMP-idle test left in the adapter) */
+    {int any=0;for(unsigned b=0;b<40;b++){block(0,0,60,out);for(unsigned i=0;i<32;i++)any|=out[i]!=0;}assert(any);}
+    block(0,0,60,other);
     memset(out,1,128);dm_update(60<<16,(unsigned char *)fixture+4,input[0]);
     dm_render(out,(unsigned char *)fixture+4);silent(out);
     assert(dm_eco==0 && native_calls*3==chain_calls);
-    printf("PASS: %u exact adapter/DSP blocks, %u types/8 tracks, UI/chords, TYPE transport, reset, pitch, SID PRCH, AMP sleep and native call boundaries\n",cases,DM_TYPES);
+    printf("PASS: %u exact adapter/DSP blocks, %u types/8 tracks, UI/chords, TYPE transport, reset, pitch, SID PRCH, eight heavy tracks, continuous render and native call boundaries\n",cases,DM_TYPES);
     return 0;
 }

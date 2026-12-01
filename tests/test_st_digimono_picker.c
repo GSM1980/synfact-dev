@@ -8,9 +8,6 @@
 #include <string.h>
 static unsigned values[15],machine=71,track=3,selecting,trigs,recording,edits;
 /* the other tracks' machines and TYPEs, for DPRO WAVE's one-track limit */
-static unsigned track_machine[8],track_type[8];
-#define DM_TRACK_MACHINE(t) track_machine[t]
-#define DM_TRACK_TYPE(t) track_type[t]
 static unsigned registered,boxes,lists,rectangles,foreign_edits;
 static unsigned controls[15][8];
 static unsigned pixels[256];
@@ -142,22 +139,8 @@ int main(void)
     for(unsigned i=0;i<30;i++){tick();idle(view);}draw(view);assert(boxes==old_boxes+1);
     /* Closed/foreign views take no native input. */
     assert(!key(STP_KEY_YES,1) && !turn(1));machine=66;draw(view);assert(!key(STP_KEY_YES,1));
-    /* DPRO WAVE (12) on one track at a time: struck through elsewhere */
-    assert(dm_fits(3,DM_DPWAVE) && dm_fits(3,DM_DPDDRW));
-    track_machine[0]=71;track_type[0]=DM_DPWAVE;
-    assert(!dm_fits(3,DM_DPWAVE) && dm_fits(0,DM_DPWAVE) && !dm_fits(3,DM_DPDENS) && dm_fits(3,0));
-    track_machine[0]=70;assert(dm_fits(3,DM_DPWAVE));
-    track_machine[0]=71;track_type[0]=DM_DPDDRW;assert(!dm_fits(3,DM_DPWAVE) && !dm_fits(3,DM_ENS) && dm_fits(3,DM_SID));
-    for(unsigned k=0;k<DM_TYPES;k++){
-        track_machine[0]=71;track_type[0]=k;
-        unsigned heavy=k==DM_ENS || (k>=DM_FMSTAT && k<=DM_DPDENS);
-        /* one heavy TYPE on another track strikes every heavy TYPE here */
-        for(unsigned j=0;j<DM_TYPES;j++){
-            unsigned other=j==DM_ENS || (j>=DM_FMSTAT && j<=DM_DPDENS);
-            assert(dm_fits(3,j)==!(heavy && other) && dm_fits(0,j));
-        }
-    }
-    track_machine[0]=0;track_type[0]=0;
+    /* 0.9.0: no one-track rule: every TYPE can be chosen on every track */
+    for(unsigned tr=0;tr<8;tr++)for(unsigned j=0;j<DM_TYPES;j++)assert(STP_ENABLED(tr,j));
     puts("PASS: hidden TYPE, 15 choices, selector YES/NO/encoders, track/model/recording guards, late defaults, cancellation, bounded name box and wrap; no knob edits");
     return 0;
 }
