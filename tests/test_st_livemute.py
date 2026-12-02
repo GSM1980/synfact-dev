@@ -9,7 +9,7 @@ result; the same note on an unmuted track, a sequencer trig (kind 1), a
 release (action 2), the FX track and other operations pass untouched; solo
 mutes every track not soloed; the pattern/song mute counts too; the module
 registers its interest in NOTE_ACCEPT only, and refuses a host before API 10;
-SETTINGS > LIVE MUTE starts ON, YES toggles it, LEFT/RIGHT set OFF/ON, each
+SETTINGS > LIVE MUTE starts OFF, YES toggles it, LEFT/RIGHT set OFF/ON, each
 redraws the menu, and while OFF every note passes; with host API 20 the
 setting is read from the core preferences (key 3) at start and written on
 each change, a stored value other than 0/1 is ignored, and before API 20 the
@@ -130,6 +130,8 @@ def offsets(cc):
 
 def check(image, sym):
     u = Unit(image, sym)
+    assert u.text() == 'LIVE MUTE: OFF'                                        # the image starts OFF
+    u.u.mem_write(sym['lm_on'], struct.pack('>I', 1))                         # turned on in SETTINGS
     # live note-ons on muted tracks are consumed; everything else passes
     u.mutes(track=1 << 3)
     assert u.note(3) == (1, 1)                                                 # muted, live note-on: dropped
@@ -147,21 +149,23 @@ def check(image, sym):
     assert all(u.note(t) == (0, 0xdead) for t in range(12))                    # nothing muted: all pass
     assert u.u.mem_read(0x80003048, 8) == b'\0' * 8                            # read only
     print('rule: solo mutes every other track, the pattern/song mute counts, nothing muted passes all')
-    # SETTINGS > LIVE MUTE: ON after power-on; YES toggles; LEFT/RIGHT set; each redraws
+    # SETTINGS > LIVE MUTE: OFF after power-on; YES toggles; LEFT/RIGHT set; each redraws
     fn = DATA + 0x900
     u.u.mem_write(fn, struct.pack('>I', VIEW))
     u.mutes(track=1 << 3)
-    assert u.text() == 'LIVE MUTE: ON'
+    u.u.mem_write(sym['lm_on'], struct.pack('>I', 0))                         # as at power-on
+    assert u.text() == 'LIVE MUTE: OFF' and u.note(3) == (0, 0xdead)           # OFF: muted track plays live notes
     u.call(sym['lm_select'], [fn])
-    assert u.text() == 'LIVE MUTE: OFF' and u.invalidated == [VIEW + 0x38]
-    assert u.note(3) == (0, 0xdead)                                            # OFF: muted track plays live notes
+    assert u.text() == 'LIVE MUTE: ON' and u.invalidated == [VIEW + 0x38] and u.note(3) == (1, 1)
+    u.call(sym['lm_select'], [fn])
+    assert u.text() == 'LIVE MUTE: OFF' and u.note(3) == (0, 0xdead)
     u.call(sym['lm_change'], [fn, ITEM, 1])
     assert u.text() == 'LIVE MUTE: ON' and u.note(3) == (1, 1)
     u.call(sym['lm_change'], [fn, ITEM, 0xffffffff])
     assert u.text() == 'LIVE MUTE: OFF' and u.note(3) == (0, 0xdead)
     u.call(sym['lm_select'], [fn]); u.call(sym['lm_select'], [0])           # no view: no redraw
-    assert u.text() == 'LIVE MUTE: OFF' and len(u.invalidated) == 4
-    print('settings: LIVE MUTE starts ON, YES toggles, LEFT/RIGHT set OFF/ON, redraws, OFF passes every note')
+    assert u.text() == 'LIVE MUTE: OFF' and len(u.invalidated) == 5
+    print('settings: LIVE MUTE starts OFF, YES toggles, LEFT/RIGHT set OFF/ON, redraws, OFF passes every note')
     print('dropped count:', struct.unpack('>I', u.u.mem_read(sym['lm_dropped'], 4))[0])
 
 
@@ -186,24 +190,28 @@ def start(image, sym, offs, version, stored=None):
 
 def check_prefs(image, sym, offs):
     fn = DATA + 0x900
-    u = start(image, sym, offs, 20)                                            # nothing stored: ON
-    assert u.text() == 'LIVE MUTE: ON' and u.pref_calls == [(3, 1, 0)]
+    u = start(image, sym, offs, 20)                                            # nothing stored: OFF
+    assert u.text() == 'LIVE MUTE: OFF' and u.pref_calls == [(3, 1, 0)]
+    u.mutes(track=1 << 3)
+    assert u.note(3) == (0, 0xdead)
     u.u.mem_write(fn, struct.pack('>I', VIEW))
     u.call(sym['lm_select'], [fn])
-    assert u.prefs[3] == [0] and u.pref_calls[-1] == (3, 1, 1)               # OFF, written
-    u.call(sym['lm_change'], [fn, ITEM, 1])
-    assert u.prefs[3] == [1]
+    assert u.prefs[3] == [1] and u.pref_calls[-1] == (3, 1, 1)               # ON, written
     u.call(sym['lm_change'], [fn, ITEM, 0xffffffff])
     assert u.prefs[3] == [0]
-    v = start(image, sym, offs, 20, stored=u.prefs[3][0])                     # power-on: OFF kept
+    u.call(sym['lm_change'], [fn, ITEM, 1])
+    assert u.prefs[3] == [1]
+    v = start(image, sym, offs, 20, stored=u.prefs[3][0])                     # power-on: ON kept
     v.mutes(track=1 << 3)
-    assert v.text() == 'LIVE MUTE: OFF' and v.note(3) == (0, 0xdead)
-    assert start(image, sym, offs, 20, stored=7).text() == 'LIVE MUTE: ON'    # not 0/1: ignored
+    assert v.text() == 'LIVE MUTE: ON' and v.note(3) == (1, 1)
+    assert start(image, sym, offs, 20, stored=0).text() == 'LIVE MUTE: OFF'   # OFF kept
+    assert start(image, sym, offs, 20, stored=7).text() == 'LIVE MUTE: OFF'   # not 0/1: ignored
     w = start(image, sym, offs, 18)                                            # before API 20: untouched
+    assert w.text() == 'LIVE MUTE: OFF'
     w.u.mem_write(fn, struct.pack('>I', VIEW))
     w.call(sym['lm_select'], [fn])
-    assert w.text() == 'LIVE MUTE: OFF' and not w.pref_calls
-    print('prefs: API 20 reads key 3 at start, writes each change, OFF survives power-on, '
+    assert w.text() == 'LIVE MUTE: ON' and not w.pref_calls
+    print('prefs: API 20 reads key 3 at start, writes each change, starts OFF, ON and OFF survive power-on, '
           'bad value ignored, older hosts untouched')
 
 

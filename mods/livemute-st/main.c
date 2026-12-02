@@ -28,7 +28,7 @@
 #define INVALIDATE ((void (*)(void *))0x400ffe22u)   /* (view + 0x38): redraw, as KIT BANK does */
 
 unsigned int lm_dropped __attribute__((section(".data"))) = 0;
-unsigned int lm_on __attribute__((section(".data"))) = 1;   /* SETTINGS > LIVE MUTE */
+unsigned int lm_on __attribute__((section(".data"))) = 0;   /* SETTINGS > LIVE MUTE, OFF until set */
 static const struct st_machine_host_api *lm_host __attribute__((section(".data"))) = 0;
 
 /* The core's preferences (host API 20, task only): one word, 0 or 1. */
