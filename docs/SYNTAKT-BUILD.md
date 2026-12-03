@@ -221,6 +221,14 @@ Against a build before samplers 1.6.2, add `--sampler-audio-changed` too: its
 machines.h moves the samplers' playhead call, so their objects (`audio0-*`) may
 differ as well, and nothing else.
 
+To compare a bank with SP GRAIN (`mods/grain-st`, listed after the other
+machine folders; core 2.8) against the same bank without it, use
+`--grain-added`: machine 73 is appended, its `grain_input_module` follows the
+machines' own modules, its AUDIO objects are one new folder, and every other
+AUDIO object is identical. SP GRAIN uses the SP machines' stereo engine and
+SP WAVETBL's pool list when they are in the bank (weak references); list
+`mods/samplers-st` and `mods/wavetable-st` before it.
+
 For SY MnM 0.8.0's DigiPRO, use `--digimono-dpro-changed`: one new DigiPRO
 object (`audio2-5.o`), changes to the adapter and MONO2K dispatch only (`audio2-0.o`,
 `audio2-3.o`); FM+ and every other AUDIO object identical. The full LFO3/MSKIP
@@ -306,6 +314,11 @@ compiler on `PATH`:
 # against a 64-bit model, and the samplers' PCM runs (their hand-written
 # loops) against the per-sample model, on analog-emu's ColdFire core
 "$PY" tests/test_st_stereo_natives_emu.py --core out/core-st-X.Y.Z-name --cfbench "$CFBENCH"
+# SP GRAIN: its tail (tail.c) against grain_output and the native ramps of a
+# build's audio.bin, word for word; its assembly runs and job lists against
+# the C, and the cost of a block of grains
+"$PY" tests/test_grain_st_natives_emu.py --core out/core-st-X.Y.Z-name --cfbench "$CFBENCH"
+"$PY" tests/test_grain_st_cfbench.py --cfbench "$CFBENCH" --out out/<new folder>
 ```
 
 The second runs EMAC code, so it uses analog-emu's `cfbench`, not Unicorn:

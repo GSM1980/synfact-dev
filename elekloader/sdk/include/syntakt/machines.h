@@ -92,6 +92,11 @@ struct core_machine_def {
  * appends channels and R's own bins; read them only when version >= 8. */
 struct st_machine_wave {st_u32 code,frames,ready;short lo[96],hi[96];st_u32 channels;short lo_r[96],hi_r[96];};
 struct st_machine_cursor {st_u32 pointer,frames,position,active;};
+/* Core 2.11: a digital track's display marks, published by its machine on
+ * AUDIO and lent to MAIN (ui api->marks) while pointer and frames are the
+ * slot's PCM. 16 marks of 16 bits whose meaning is the machine's; 0 = none.
+ * SP GRAIN: one per grain (mods/grain-st/README.md). */
+struct st_machine_marks {st_u32 pointer,frames;unsigned short mark[16];};
 /* Compound value codec for native page transactions only; ordinary Sound
  * values and parameter locks remain separate scalar controls. */
 struct st_machine_action_codec {
@@ -115,6 +120,19 @@ static __inline__ void st_machine_cursor_publish(st_u32 track,st_u32 pointer,st_
     service=(const volatile st_u32 *)(api[3]-0xb80u);
     if(service[10]==0x454c4801u && service[11]==api[3] && service[8]==0x454c4301u)
         ((void (*)(st_u32,st_u32,st_u32,st_u32,st_u32))service[9])(track,pointer,frames,position,active);
+}
+/* AUDIO, core 2.11: track t's (0..7) display marks for MAIN (ui api->marks),
+ * 16 of them, or null to clear. The record {454c4d01, fn} is at the pool
+ * service's +48, found as the cursor record is; an older core has none and
+ * this does nothing. MAIN reads them when its display asks (query 6), not
+ * every block: a publish costs the copy of 10 words. */
+static __inline__ void st_machine_marks_publish(st_u32 track,st_u32 pointer,st_u32 frames,const unsigned short *marks)
+{
+    const volatile st_u32 *api=(const volatile st_u32 *)0x40040f50u,*service;
+    if(api[0]!=0x454c5001u || !api[3])return;
+    service=(const volatile st_u32 *)(api[3]-0xb80u);
+    if(service[10]==0x454c4801u && service[11]==api[3] && service[12]==0x454c4d01u)
+        ((void (*)(st_u32,st_u32,st_u32,const unsigned short *))service[13])(track,pointer,frames,marks);
 }
 struct st_machine_ui_api {
     st_u32 version;
@@ -155,6 +173,10 @@ struct st_machine_ui_api {
      * eMMC into out (a stereo sample's L); count 0 returns the slot's frames.
      * Returns the frames read, or 0. For displays; it reads the card. */
     st_u32 (*sample_read)(st_u32 slot,st_u32 first,st_u32 count,short *out);
+    /* API 10 (core 2.11): track t's (0..7) display marks as AUDIO last
+     * published them (st_machine_marks_publish), while they belong to this
+     * slot's PCM; else null. Cheap; read them in idle and draw. */
+    const struct st_machine_marks *(*marks)(st_u32 track,st_u32 slot);
 };
 #define ST_UI_FORMAT_POPUP 0u
 #define ST_UI_FORMAT_CONTROL 1u

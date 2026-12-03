@@ -42,6 +42,7 @@ u32 core_pool_sample_channels(u32 slot){(void)slot;return 1;}
 u32 core_pool_wavetable_level(u32 s,u32 l,short *o,u32 m){(void)s;(void)l;(void)o;(void)m;return 0;}
 u32 core_pool_sample_wavetable(u32 s){(void)s;return 0;}
 u32 core_pool_sample_read(u32 s,u32 f,u32 c,short *o){(void)s;(void)f;(void)c;(void)o;return 0;}
+const struct st_machine_marks *core_pool_marks(u32 t,u32 s){(void)t;(void)s;return 0;}
 void *fw_malloc(u32 n){return malloc(n);}
 void fw_invalidate(void *v){(void)v;}
 u32 fw_view_machine(void *v){(void)v;return 66;}

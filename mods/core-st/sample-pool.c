@@ -36,6 +36,7 @@ struct pool_state {
     struct file_plan file[128];
     u32 files,data_pages,last_ordinal,boot_finished,seq,fault,query,query_age;
     struct st_machine_cursor cursors[16];   /* core 2.8: 8 + t is track t's second */
+    struct st_machine_marks marks[8];       /* core 2.11: each digital track's display marks */
 };
 static struct pool_state *state;
 /* TASK-only boot scratch. No aggregate PCM allocation or fixed native blob.
@@ -471,18 +472,29 @@ CORE_HOT const struct st_machine_cursor *core_pool_cursor(u32 track,u32 slot)
     c=state->cursors+track;
     return c->frames==state->frames[slot] && c->pointer==state->pointer[slot]?c:0;
 }
+/* Core 2.11 (UI API 10): track t's display marks, lent only while they were
+ * published for this slot's PCM, as the cursor records. */
+CORE_HOT const struct st_machine_marks *core_pool_marks(u32 track,u32 slot)
+{
+    const struct st_machine_marks *k;if(!state || track>=8 || slot>=128)return 0;
+    k=state->marks+track;
+    return k->frames && k->frames==state->frames[slot] && k->pointer==state->pointer[slot]?k:0;
+}
 CORE_HOT void core_pool_cursor_tick(void)
 {
-    volatile u32 *m=(void *)0x10000800u;u32 i,sum,seq,values[64];
+    /* Query 6's answer: 64 cursor words, then 80 words of marks (core 2.11). */
+    volatile u32 *m=(void *)0x10000800u;u32 i,sum,seq,values[144];
     if(!core_pool_ready())return;
     if(core_pool_query_owner==2)return;
     if(state->query){
         seq=state->query;
         if(m[6]>>16!=seq){if(++state->query_age<8)return;
-            state->query=0;core_pool_query_owner=0;zero(state->cursors,sizeof(state->cursors));return;}
+            state->query=0;core_pool_query_owner=0;zero(state->cursors,sizeof(state->cursors));
+            zero(state->marks,sizeof(state->marks));return;}
         if((m[6]&65535u)==1){sum=seq;
-            for(i=0;i<64;i++){values[i]=m[8+i];sum+=values[i];}
-            if(sum==m[7] && m[6]==(seq<<16|1u))cp(state->cursors,values,sizeof(values));}
+            for(i=0;i<144;i++){values[i]=m[8+i];sum+=values[i];}
+            if(sum==m[7] && m[6]==(seq<<16|1u)){
+                cp(state->cursors,values,sizeof(state->cursors));cp(state->marks,values+64,sizeof(state->marks));}}
         state->query=0;core_pool_query_owner=0;return;
     }
     /* System info and PCM writes share this mailbox. Never replace a pending

@@ -1,6 +1,8 @@
 # System info in the Syntakt SMZ
 
-Desktop OS 1.42 release: **1.1.2**, based on remote main `f48f3ab`.
+Desktop OS 1.42 release: **1.2.0**: the CPU line adds PK, the worst AUDIO block
+since the last reading (needs core 2.11; [System info](../system-info-st/README.md)).
+Previous: **1.1.2**, based on remote main `f48f3ab`.
 Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).
 
 Current desktop target: **Syntakt OS 1.42 / core 2.0**. Rebuild this mod in a

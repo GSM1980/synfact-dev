@@ -38,9 +38,12 @@ extern const unsigned char *core_bank_info;
 #include "ram.c"
 static u32 enabled,ticks,page_ticks,page,primed,header_dirty;
 static u32 previous[3],audio_previous[3],audio_primed;
-static u32 audio[5],audio_age,seq,pending;
-static u32 values[4]={UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN};
-static char line[25]="CPU M --% CPU A --%";
+/* audio: busy ticks, last exit, stack, blocks, on, and (core 2.11) the longest
+ * block since the last reply. values: CPU M, CPU A, RAM M, RAM A, and CPU A's
+ * worst block as a share of one block period (PK: above 100 the block was late). */
+static u32 audio[6],audio_age,seq,pending;
+static u32 values[5]={UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN};
+static char line[32]="CPU M --% A --% PK --%";
 static u32 list_open,cursor,top,list_dirty,swallowed;
 
 const char *si_label_text(void) {return enabled?"SYSTEM INFO: ON":"SYSTEM INFO: OFF";}
@@ -51,7 +54,7 @@ static void set_enabled(u32 on)
     enabled=on;ticks=page_ticks=page=primed=audio_primed=0;
     header_dirty=1;
     audio_age=0;pending=0;
-    for(i=0;i<4;i++)values[i]=UNKNOWN;
+    for(i=0;i<5;i++)values[i]=UNKNOWN;
     /* Stop publication when OFF; leave the native timer mode untouched. */
     if(core_pool_query_owner[0]==2){WIN[0]=0;core_pool_query_owner[0]=0;}
 }
@@ -85,20 +88,20 @@ static void query_audio(void)
     if(core_pool_busy[0])return;
     if(core_pool_query_owner[0]==1)return;
     if(pending && core_pool_query_owner[0]!=2)pending=0;
-    u32 i,copy[5],generation;
+    u32 i,copy[6],generation;
     if(pending) {
         generation=WIN[41];
         if(WIN[40]==REPLY_MAGIC && generation==pending && WIN[6]==(pending<<16|1u)) {
-            for(i=0;i<5;i++)copy[i]=WIN[42+i];
+            for(i=0;i<6;i++)copy[i]=WIN[42+i];
             __asm__ volatile("":::"memory");
             if(WIN[41]==generation && WIN[40]==REPLY_MAGIC) {
-                for(i=0;i<5;i++)audio[i]=copy[i];
+                for(i=0;i<6;i++)audio[i]=copy[i];
                 audio_age=0;pending=0;core_pool_query_owner[0]=0;return;
             }
         }
         if(pending) {
             if(++audio_age<90)return;
-            for(i=0;i<5;i++)audio[i]=0;
+            for(i=0;i<6;i++)audio[i]=0;
             /* A new sequence also recovers an invalid or timed-out reply. */
             pending=0;audio_primed=0;
             core_pool_query_owner[0]=0;
@@ -133,9 +136,15 @@ static void update(void)
         values[0]=idle<=elapsed?percent(elapsed-idle,elapsed):UNKNOWN;
     }
     for(i=0;i<3;i++)previous[i]=now[i];
-    primed=1;values[1]=values[3]=UNKNOWN;
+    primed=1;values[1]=values[3]=values[4]=UNKNOWN;
     if(audio[4] && audio_age<90 && audio[3]!=audio_previous[2]) {
-        if(audio_primed)values[1]=percent(audio[0]-audio_previous[0],audio[1]-audio_previous[1]);
+        if(audio_primed){
+            u32 elapsed_a=audio[1]-audio_previous[1],blocks=audio[3]-audio_previous[2];
+            values[1]=percent(audio[0]-audio_previous[0],elapsed_a);
+            /* the longest block over one block period: elapsed / blocks */
+            if(blocks && elapsed_a>=100u && audio[5]<=0xffffffffu/blocks){
+                u32 pk=audio[5]*blocks/(elapsed_a/100u);values[4]=pk>999u?999u:pk;}
+        }
         audio_previous[0]=audio[0];audio_previous[1]=audio[1];audio_previous[2]=audio[3];
         audio_primed=1;
         si_ram_audio(audio[2],&ram);values[3]=si_ram_percent(&ram);
@@ -150,11 +159,20 @@ static char *number(char *p,u32 n)
     *p++='0'+n%10u;return p;
 }
 static char *word(char *p,const char *s){while(*s)*p++=*s++;return p;}
+/* PK: up to 999 (a late block reads above 100). */
+static char *number3(char *p,u32 n)
+{
+    if(n>999u){*p++='-';*p++='-';return p;}
+    if(n>=100u)*p++='0'+n/100u;
+    if(n>=10u)*p++='0'+n/10u%10u;
+    *p++='0'+n%10u;return p;
+}
 static int format(void)
 {
     char next[sizeof(line)],*p=next;u32 i;
     p=word(p,page?"RAM M ":"CPU M ");p=number(p,values[2*page]);
-    p=word(p,page?"% RAM A ":"% CPU A ");p=number(p,values[2*page+1]);
+    p=word(p,page?"% RAM A ":"% A ");p=number(p,values[2*page+1]);
+    if(!page){p=word(p,"% PK ");p=number3(p,values[4]);}
     *p++='%';*p=0;
     for(i=0;next[i]==line[i];i++)if(!next[i])return 0;
     for(i=0;(line[i]=next[i])!=0;i++){}

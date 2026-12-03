@@ -25,6 +25,7 @@ u32 core_pool_sample_channels(u32 n){(void)n;return 1;}
 u32 core_pool_wavetable_level(u32 s,u32 l,short *o,u32 m){(void)s;(void)l;(void)o;(void)m;return 0;}
 u32 core_pool_sample_wavetable(u32 s){(void)s;return 0;}
 u32 core_pool_sample_read(u32 s,u32 f,u32 c,short *o){(void)s;(void)f;(void)c;(void)o;return 0;}
+const struct st_machine_marks *core_pool_marks(u32 t,u32 s){(void)t;(void)s;return 0;}
 void *fw_malloc(u32 n){return malloc(n);}
 void fw_free(void *p){free(p);}
 void fw_reset_increments(void *v){(void)v;assert(0);}
@@ -47,7 +48,7 @@ int main(void)
     u32 action[11]={0,0,0x219,0x21c},other[11]={0,0,0x219};
     struct st_machine_action_codec codec={0x21c,0,0,0},bad={0,0,0,0};
     table[0x68/4]=table[0x6c/4]=(u32)clear_mock;*(u32 **)view=table;
-    assert(a->version==9 && a->sample_channels==core_pool_sample_channels && a->wavetable_level==core_pool_wavetable_level && a->sample_wavetable==core_pool_sample_wavetable && a->sample_read==core_pool_sample_read && a->host==&core_machine_host_api && !a->bind_input(63,enc,key_mock) && !a->bind_input(80,enc,key_mock));
+    assert(a->version==10 && a->marks==core_pool_marks && a->sample_channels==core_pool_sample_channels && a->wavetable_level==core_pool_wavetable_level && a->sample_wavetable==core_pool_sample_wavetable && a->sample_read==core_pool_sample_read && a->host==&core_machine_host_api && !a->bind_input(63,enc,key_mock) && !a->bind_input(80,enc,key_mock));
     assert(!a->bind_input(65,enc,key_mock)); /* retired API refuses safely */
     assert(!a->bind_codec(&bad) && a->bind_codec(&codec));
     core_machine_action_select(action);assert(core_machine_action_codec==&codec);

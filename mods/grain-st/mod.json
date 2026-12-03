@@ -1,0 +1,13 @@
+{
+  "id": "grain-st", "version": "0.1.0", "device": "syntakt", "os": "1.42",
+  "title": "SP GRAIN", "category": "Synth", "author": "Synfact", "license": "GPL-2.0-or-later",
+  "description": "A granular sample machine after the Tonverk's Grainer: up to eight grains at once from a pool sample, with density, size, position, scan, spread, stereo pan spread, direction and a grain window, in RAND, SYNC and OSC modes. Needs core 2.8 (the tempo control).",
+  "sources": ["main.c", "page.c", "input.c"],
+  "resources": {"names": ["machine:73"]},
+  "smz": {
+    "modules": ["grain_input_module"],
+    "features": ["sample-pool-v1", "machine-ui-v1"],
+    "machines": [{"descriptor": "grain_machine", "ui": "grain_ui", "update": "grain_update", "render": "grain_render"}],
+    "audio": {"sources": ["audio.c", "engine.c", "grains.s", "tail.c"]}
+  }
+}

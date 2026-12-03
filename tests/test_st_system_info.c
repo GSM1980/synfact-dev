@@ -40,23 +40,29 @@ int main(void)
     memcpy(bank_list,"arp-st",6);memcpy(bank_list+24,"1.1",3);bank_ptr=bank_list;
     assert(!step() && !snapshots);toggle_meters();assert(enabled && !list_open);
     /* First paint is immediate, even though the first measurement is later. */
-    assert(step() && !strcmp(line,"CPU M --% CPU A --%"));
+    assert(step() && !strcmp(line,"CPU M --% A --% PK --%"));
     for(i=2;i<=1800;i++)paints+=!!step();
     assert(snapshots==60 && ram_calls==60 && paints==30 && !page);
-    assert(values[0]==80 && !strcmp(line,"CPU M 80% CPU A --%"));
+    assert(values[0]==80 && !strcmp(line,"CPU M 80% A --% PK --%"));
     ctrl[0x20]=7;si_tick(ctrl);assert(ctrl[0x20]==7); /* Keep native invalidations. */
     before=draws;si_draw(0,0);assert(draws>before);before=draws;
     si_draw(0,0);assert(draws>before); /* Never suppress a requested native draw. */
-    page=0;values[0]=values[1]=100;assert(format());
-    assert(!strcmp(line,"CPU M 100% CPU A 100%") && strlen(line)<sizeof(line));
-    assert(!format());page=1;values[2]=values[3]=100;assert(format());
+    page=0;values[0]=values[1]=100;values[4]=250;assert(format());
+    assert(!strcmp(line,"CPU M 100% A 100% PK 250%") && strlen(line)<sizeof(line));
+    assert(!format());values[4]=UNKNOWN;page=1;values[2]=values[3]=100;assert(format());
     assert(!strcmp(line,"RAM M 100% RAM A 100%"));
     /* Polling/acceptance of the AUDIO query still occurs between UI updates. */
     core_pool_busy[0]=0;step();generation=pending;assert(generation && core_pool_query_owner[0]==2);
     step();assert(pending==generation && audio_age==1);
     WIN[40]=REPLY_MAGIC;WIN[41]=generation;WIN[6]=generation<<16|1u;
-    for(i=0;i<5;i++)WIN[42+i]=100+i;
-    step();assert(!pending && !core_pool_query_owner[0] && audio[0]==100 && audio[4]==104);
+    for(i=0;i<6;i++)WIN[42+i]=100+i;
+    step();assert(!pending && !core_pool_query_owner[0] && audio[0]==100 && audio[4]==104 && audio[5]==105);
+    /* Core 2.11, PK: the longest block over one block period (elapsed / blocks). */
+    audio_primed=1;audio_previous[0]=0;audio_previous[1]=0;audio_previous[2]=0;audio_age=0;
+    audio[0]=65000;audio[1]=100000;audio[2]=0x48000000u;audio[3]=1000;audio[4]=1;audio[5]=98;
+    update();assert(values[1]==65 && values[4]==98);
+    audio_previous[0]=0;audio_previous[1]=0;audio_previous[2]=0;audio[3]=1000;audio[5]=150;audio_primed=1;
+    update();assert(values[4]==150);
     step();assert(pending && pending!=generation);
     /* OFF requests one removal paint and cancels its own mailbox lease. */
     toggle_meters();assert(!enabled && !pending && !core_pool_query_owner[0]);
@@ -64,7 +70,7 @@ int main(void)
     for(i=0;i<120;i++)assert(!step());
     assert(snapshots==before);before=draws;si_draw(0,0);assert(draws==before);
     core_pool_busy[0]=1;toggle_meters();assert(step());
-    assert(!strcmp(line,"CPU M --% CPU A --%"));
+    assert(!strcmp(line,"CPU M --% A --% PK --%"));
     /* The list: METERS, the core, then each bank mod; ENC A and the arrows move the cursor,
      * YES on METERS toggles it, NO closes. Its screen paints. */
     {char text_line[48];

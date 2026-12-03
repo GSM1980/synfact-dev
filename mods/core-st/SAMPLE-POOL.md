@@ -253,7 +253,13 @@ directory's channel table (service + `b80`, checked against `{454c4801, table}`
 at +40). Until samplers 1.6.2 it looked at `42100770`, the service's place
 before core 2.2, so from core 2.2.0 to 2.6.x no playhead reached MAIN. EPS command 6 reads sixteen
 `{PCM pointer, frames, position, active}` records (eight before core 2.8;
-record 8 + t is track t's second), with sequence/checksum and ACK.
+record 8 + t is track t's second), with sequence/checksum and ACK. Core 2.11:
+the same answer carries, after the 64 cursor words, each digital track's
+display marks, `{PCM pointer, frames, 16 marks of 16 bits}` (80 words in
+`WIN[72..151]`; one checksum over all 144), published on AUDIO through the
+record `{454c4d01, function}` at the pool service's +48
+(`st_machine_marks_publish`, machines.h) and lent by UI API 10's
+`marks(track, slot)` under the same PCM identity check as a cursor.
 UI polling never waits. A core ownership flag arbitrates the shared window with
 System info and sample transfers. The core lends a cursor only if its PCM
 identity and frame count match the selected project slot. No machine-specific

@@ -126,9 +126,30 @@ def check_wavetable_added(current,baseline,samplers_changed=False):
     assert any(Path(n).as_posix().endswith('/mods/wavetable-st/engine.c') for n in current['source_sha256'])
 
 
-def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_changed=False,unicorn_python=None,digimono_audio_changed=False,digimono_ens_changed=False,digimono_fm_changed=False,digimono_dpro_changed=False,digimono_added=False,wavetable_added=False,digimono_engines_changed=False):
+def check_grain_added(current,baseline):
+    """SP GRAIN added to a bank without it: machine 73 last, its input module
+    right after the machines' own modules, its own AUDIO folder only; every
+    other object identical."""
+    assert 73 not in baseline['machines'] and current['machines']==baseline['machines']+[73]
+    modules=list(baseline['modules'])
+    own=[n for n in ('sp_sampler_input_module','st_stereo_module','fm_tone_module','st_subtype_module',
+                     'dm_destination_module','wt_slot_module') if n in modules]
+    modules.insert(max(modules.index(n) for n in own)+1 if own else 0,'grain_input_module')
+    assert current['modules']==modules,(current['modules'],modules)
+    def objects(report):
+        return {Path(n).name:h for n,h in report['object_sha256'].items()
+                if Path(n).name.startswith('audio') and Path(n).suffix=='.o'}
+    new,old=objects(current),objects(baseline)
+    folder='audio%d-'%(max(int(n[5:n.index('-')]) for n in old)+1)
+    added=new.keys()-old.keys()
+    assert added and all(n.startswith(folder) for n in added) and not old.keys()-new.keys()
+    assert all(new[n]==old[n] for n in old)
+    assert any(Path(n).as_posix().endswith('/mods/grain-st/engine.c') for n in current['source_sha256'])
+
+
+def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_changed=False,unicorn_python=None,digimono_audio_changed=False,digimono_ens_changed=False,digimono_fm_changed=False,digimono_dpro_changed=False,digimono_added=False,wavetable_added=False,digimono_engines_changed=False,grain_added=False):
     # SP WAVETBL's addition may come with the samplers' change (samplers 1.6.2's playhead fix).
-    assert sum((sampler_audio_changed and not wavetable_added,digimono_audio_changed,digimono_ens_changed,digimono_fm_changed,digimono_dpro_changed,digimono_added,wavetable_added,digimono_engines_changed))<=1
+    assert sum((sampler_audio_changed and not wavetable_added,digimono_audio_changed,digimono_ens_changed,digimono_fm_changed,digimono_dpro_changed,digimono_added,wavetable_added,digimono_engines_changed,grain_added))<=1
     out=folder.resolve();checks=[];log=out/'regressions.log'
     log.write_text('Syntakt common-event native/static regressions.\n')
     def run(name,args):
@@ -223,6 +244,7 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
     if 71 in json.loads((out/'synfact-machines.smz4.json').read_text())['machines']:
         run('Digi Mono adapter/DSP',[sys.executable,'tests/test_st_digimono.py','--cc',cc,'--out',out/'digimono-tests'])
     run('SP WAVETBL engine/reference',[sys.executable,'tests/test_wavetable_st.py','--cc',cc,'--out',out/'wavetable-st-tests'])
+    run('SP GRAIN engine',[sys.executable,'tests/test_grain_st.py','--cc',cc,'--out',out/'grain-st-tests'])
     run('folder catalogue',[sys.executable,'tests/test_st_sample_folders.py'])
     run('wavetable converter and transfer',[sys.executable,'tests/test_st_wavetable.py'])
     run('folder C/Python round trip',[sys.executable,'tests/test_st_sample_folders.py','--cc',cc,'--out',out/'folder-tests'])
@@ -276,7 +298,12 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
                 raw=path.read_bytes();at,n=struct.unpack_from('>II',raw,72);return raw[48+at:48+at+n]
             new_section=audio_section(out/'synfact-machines.smz4')
             old_section=audio_section(oldbank)
-            if wavetable_added:
+            if grain_added:
+                assert new_section!=old_section
+                check_grain_added(json.loads((out/'synfact-machines.smz4.json').read_text()),
+                                  json.loads((previous/'synfact-machines.smz4.json').read_text()))
+                checks.append({'name':'SP GRAIN added; every other AUDIO object identical to the previous build','ok':True})
+            elif wavetable_added:
                 assert new_section!=old_section
                 check_wavetable_added(json.loads((out/'synfact-machines.smz4.json').read_text()),
                                       json.loads((previous/'synfact-machines.smz4.json').read_text()),sampler_audio_changed)
@@ -365,6 +392,11 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
                 run('SP WAVETBL SYN pages (Unicorn)',[unicorn_python,'-B','tests/test_wavetable_st_page_emu.py',
                     '--stock',os.environ['SYNTAKT_STOCK'],'--bank',out/'synfact-machines.smz4','--out',out/'wavetable-pages'])
             else:skipped.append('SP WAVETBL SYN pages: set SYNTAKT_STOCK')
+        if 73 in json.loads((out/'synfact-machines.smz4.json').read_text())['machines']:
+            if os.environ.get('SYNTAKT_STOCK'):
+                run('SP GRAIN SYN pages (Unicorn)',[unicorn_python,'-B','tests/test_grain_st_page_emu.py',
+                    '--stock',os.environ['SYNTAKT_STOCK'],'--bank',out/'synfact-machines.smz4','--out',out/'grain-pages'])
+            else:skipped.append('SP GRAIN SYN pages: set SYNTAKT_STOCK')
         if 'poly_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
             run('POLY UNISON SPREAD publication (Unicorn)',[unicorn_python,'-B','tests/test_st_poly_spread_emu.py',
                 '--bank',out/'synfact-machines.smz4'])
@@ -442,6 +474,8 @@ if __name__=='__main__':
         help='Digi Mono 0.6 replaces FM+: only its adapter/dispatch change and one FM+ object is added')
     p.add_argument('--wavetable-added',action='store_true',
                    help='the bank adds SP WAVETBL (type 72) to the previous build; nothing else may change')
+    p.add_argument('--grain-added',action='store_true',
+                   help='the bank adds SP GRAIN (type 73) to the previous build; nothing else may change')
     p.add_argument('--digimono-engines-changed',action='store_true',
                    help='SY MnM 0.9.0: only its own AUDIO folder changes or grows; machines, modules and every other AUDIO object identical')
     p.add_argument('--digimono-added',action='store_true',
@@ -455,4 +489,4 @@ if __name__=='__main__':
         from elekloader.devices.syntakt import DEVICE
         window=DEVICE.secondary[7][3][-1]
         assert window==(0x40040860,0x40041050)
-    verify(a.folder,a.cc,a.synfact,a.previous_build,window,a.sampler_audio_changed,a.unicorn_python,a.digimono_audio_changed,a.digimono_ens_changed,a.digimono_fm_changed,a.digimono_dpro_changed,a.digimono_added,a.wavetable_added,a.digimono_engines_changed)
+    verify(a.folder,a.cc,a.synfact,a.previous_build,window,a.sampler_audio_changed,a.unicorn_python,a.digimono_audio_changed,a.digimono_ens_changed,a.digimono_fm_changed,a.digimono_dpro_changed,a.digimono_added,a.wavetable_added,a.digimono_engines_changed,a.grain_added)

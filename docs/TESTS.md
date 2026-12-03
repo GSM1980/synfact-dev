@@ -259,6 +259,50 @@ and clearing a new lock, FUNC + a knob's stops, and SYN + NO (each control
 of either page but SLOT edited to its default, the reload message shown
 again; nothing on a repeat, a release, NO alone, a trig held or a page
 already at its defaults).
+SP GRAIN (`mods/grain-st`): `tests/test_grain_st.py --cc <clang> --out
+<folder>` (the regressions' `SP GRAIN engine`) builds `engine.c` for the host
+with `tests/grain_st_host.c`: no read outside the sample (400 random
+scenarios of 300 blocks between full-scale guards, mono and stereo samples,
+every mode, pitch, direction, spread, pan and size), headroom with seven
+full-scale grains in phase, AMNT 1..7 in every mode and at most 4 with PAN, the
+5 ms fade of the grains past 4 when PAN goes up (no gain step), OSC 127
+frame-exact with no gap
+or overlap, SYNC 1/16 at 120 BPM every 6000 frames, RAND DENS 0 silent, PAN 0
+mono (R equal to L), PAN and DIR spread, SCAN's rate and wrap, pitch and the
+triangle window, the display marks and the playhead; the descriptor; and `tests/grain_st_input_host.c`, the
+input module's init with the service version `core_modules_bind` grants its
+subscriptions (2: view events, no PRE), and refused with 1 or UI API 6; FUNC
++ a knob's stops (TUNE octaves, SIZE's round durations, SCAN, FADE down to 1,
+DIR, POS, DENS by quarters and by SYNC division), AMNT and MODE by choice
+with 16 raw steps a detent, SAMP left native; and `tests/grain_st_audio_host.c`,
+the AUDIO glue (audio.c) with only its firmware boundaries substituted: a
+trig leaves the output ramp full and AENR (row word `0x41`) as it comes, and
+PAN going up with seven grains keeps the track mono until no more
+than four sound.
+`tests/test_grain_st_cfbench.py --cfbench <cfbench>` first runs grains.s
+against engine.c's C runs on analog-emu's ColdFire (2,000 random runs of
+the eight kinds, interpolating and whole-step, every accumulator word and
+the cursor equal), then counts one track's block of grains by scenario,
+AMNT, mono and PAN, mean and worst block (instructions only); it also runs
+grains.s's job lists against `grain_jobs_c` (1,000 random lists).
+`tests/test_grain_st_natives_emu.py --core <core build folder> --cfbench
+<cfbench>` runs SP GRAIN's tail (`tail.c`) against `grain_output` and the
+native ramps 400045a0 / 400049f4 of that core's AUDIO image in analog-emu,
+word for word (2,000 cases, mono and stereo, four MACSR modes, ACC0 set or
+clear), and counts both. Like the stereo natives check it is not part of the
+common regressions: run it with a core build and cfbench. `test_units.py`'s
+`test_grain_added_to_a_bank_changes_nothing_else` covers the regressions'
+`--grain-added`. SP GRAIN's SYN pages: `tests/test_grain_st_page_emu.py
+--stock <OS 1.42> --bank <bank> [--out <folder>]` (the regressions' `SP GRAIN
+SYN pages (Unicorn)`) runs the bank's `grain_draw`/`grain_idle` on the stock
+fill routine with a waveform cache entry, a cursor record and display marks
+as fixtures; text is a boundary (recorded; drawn by the test in the PNGs).
+SAMP's list and the knobs are not covered by an emulator test.
+Core 2.11's display marks: `test_st_pool_receiver.c` (tracks 0..7, a null
+publish clears, query 6 answering 144 words under one checksum) and
+`test_st_cursor_publish.c` (the record `{454c4d01, fn}` found through the
+directory, nothing on an older core); UI API 10's `marks` in
+`test_st_machine_input.c`.
 Disk, heap, semaphore, notification and mailbox delivery are boundaries, not a full
 RTOS boot or hardware validation. The host project-pool fixture additionally
 covers empty/oversized headers, missing disk, read/allocation failures, exact

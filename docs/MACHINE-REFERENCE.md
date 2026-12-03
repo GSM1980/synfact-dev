@@ -193,9 +193,53 @@ the parameters and the trigs.
 | Routine | Arguments | What it does | State per track `t` |
 |---|---|---|---|
 | `0x4000112c` drive | buffers, rows | Tracks in pairs. A gain from row word `0x19` (squared, doubled), ramped over the block, a memoryless polynomial clip, then a crossfade with the dry signal set by row word `0x28` through a table at `0x800081b0` | Control only: `0x800083b0` to `0x8000844f` (targets `0x800083f0`, current `0x80008430`, weights). Scratch `0x80008450` and `0x800084d0` |
-| `0x40002320` base-width | buffers, rows, trig mask | Tracks in pairs. A one-pole low-pass then a one-pole high-pass (above) | Signal: `0x800088a0 + 8t` (two words). Cleared when the flag `0x80008550 + t` and row word `0x41` are set |
+| `0x40002320` base-width | buffers, rows, trig mask | Tracks in pairs. A one-pole low-pass then a one-pole high-pass (above) | Signal: `0x800088a0 + 8t` (two words). Cleared when the flag `0x80008550 + t` and row word `0x41` are set (below) |
 | `0x400019d6` multimode filter | row `+0x52`, buffer `0x80003840 + 128t`, `*(0x80008188 + 4t)`, `t`, trig mask, row word `0x41` | One track per call. The type at `0x80008560 + 4t` (0 to 7) picks the response; coefficients are computed each block and ramped over its 32 frames | Signal: `0x80008920 + 8t` (two words), `0x80008580 + 4t` (one word). Control: coefficients `0x80008740 + 32t` (eight words), mix weights `0x80008840 + 12t` (three words), `0x800088e0 + 4t`, the type, flags `0x80008550 + t` and `0x80008558 + t`. Scratch `0x80008720`, `0x80008900`, `0x80008960`, `0x800089e0` |
 | `0x4000168e` AMP | buffers, rows, trig mask, retrig mask, a flag byte | For each track, calls `0x40001476` with the buffer, the envelope state, row `+0x6a` (word `0x35`), its trig bits and `t`. That routine runs a stage machine (stages 0 to 6, time tables `0x40013c70`, `0x40014070`) and multiplies the buffer by the ramped level (`0x40001428`) | Control only: `0x800049e0 + 12t` (stage, counter, level). No signal memory |
+
+**Where the rows come from, and control 6.** At the start of the IRQ
+(`0x40000978` to `0x400009e8`) the stock code copies, for each track, 20 bytes
+of MAIN's frame (`0x80008000 + 20t`) into row bytes `0x3e..0x51` (words `0x1f`
+to `0x28`), and a few single words after them. The scheduler hands a machine's
+`update` its `params` as `row + 0x1c` (`0x40004486`), so `params[k]` is row word
+`k + 0x0e`, and the Sound's words `0x11..0x1a` are row words `0x1f..0x28`.
+**Row word `0x41`** (`params[0x33]`) is the AMP page's **AENR** (AMP
+envelope reset; its high byte, 1 by default, 0 when off: seen on the unit),
+from MAIN's frame every block (`0x400009d0`, frame byte `236 + 14t`). When it
+is not 0, a trig (it sets `0x80008550 + t`) clears the base-width's and the
+multimode's memory, the multimode takes its coefficients without a ramp, and
+the AMP envelope (`0x40001476`, its row byte `0x82`) restarts on a trig
+(MAIN's frame byte `0x1a8`, bit `t`, restarts it too, with a short fade,
+stage 6). A machine must leave it: writing it to 0 takes AENR away.
+
+**The trig words of a voice.** The scheduler (`0x40004324`) writes this
+block's trig bit to `+0x34` and the held bit to `+0x3c` before the update,
+and copies `+0x34` to `+0x38` after the render, so an update reading `+0x38`
+sees the last block's trig. The native gain ramp (`0x400045a0`, and
+`mods/grain-st/tail.c`) sets the voice's gain target to 0 on a block with
+`+0x34` set and jumps the gain back to its target on the next (`+0x38`): a
+stock voice fades out over its trig's block and starts again at full on its
+first sample. The SMZ machines keep this, as stock.
+
+**The AMP on a trig with AENR** (`0x40001476`, stage 5, `0x400015c2` to
+`0x400015e0`): over the trig's block the level goes linearly to 0, but the
+loop reads the buffer once (its branch goes back past the load), so the
+block is the trig block's **first sample held** and ramped to 0; at the
+block's end the attack starts (from 0 when the attack index, row byte
+`0x6c`, is 0, else from half of its rate, `0x40014070`). A stock voice starts
+its new note in that block, which the hold keeps out. On a smooth, steady
+sound (any machine, stock or SMZ) the bend into the held ramp and its end
+are heard as a click on every trig; a harsh sound hides it. Recorded on the
+unit for SY BITS, SP WAVETBL, SP ONE SHOT, FM DTONE and SP GRAIN alike: this
+is the Syntakt's behaviour, left as it is.
+Row word `0x28`, the drive's dry/wet mix, is therefore **Sound word `0x1a`, a
+machine's control 6**: a control 6 above 0 sends the track through the drive's
+clipper, with a gain from row word `0x19` (`params[0x0b]`), and makes a stereo
+track's R take the native drive on all eight R buffers ("Stereo tracks"). SP
+GRAIN keeps control 6 hidden at 0 and writes `params[0x1a] = 0` in its update
+(the row is the one the chain reads after the render; mods/grain-st/README.md).
+Other machines whose control 6 is a sound control (SP ONE SHOT's LOOP, SP
+WAVETBL's A.POS, ...) are not checked here.
 
 So the track's AMP is the last stage on AUDIO; level and pan are applied on
 MAIN. The drive's clip and the saturating arithmetic of the filters are not
@@ -481,6 +525,12 @@ Read from the stock MAIN code for POLY 1.11's SPREAD:
   slot's PCM matches. It finds the core's record through the ABI directory;
   before samplers 1.6.2 it looked at a stale address (from core 2.2.0 to 2.6.x
   no playhead arrived). Core 2.8: tracks 8..15 are each track's second record.
+- `st_machine_marks_publish(track, pcm, frames, marks)` (AUDIO, core 2.11) gives
+  MAIN's display 16 marks of 16 bits for a digital track (0..7), their meaning
+  the machine's; `api->marks(track, slot)` (UI API 10) lends them while the
+  slot's PCM matches, as a cursor. MAIN reads them with the cursor records
+  when its display asks (query 6), not every block. SP GRAIN's grains:
+  `mods/grain-st/README.md`. On an older core the publish does nothing.
 - `st_machine_sample_wavetable(slot)` (core 2.8) returns the waves (1 to 64) of a
   canonical wavetable in that slot, or 0. Its PCM is `st_machine_sample`'s, mono;
   `st_wt_offset(waves, level, wave)` (wavetable.h) finds a wave at a level.

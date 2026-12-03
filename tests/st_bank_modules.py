@@ -29,6 +29,12 @@ def check_bank_machines(report, raw, baseline=(66,67,68,69,65)):
         assert len(wt)==1
         assert hashlib.sha256(wt[0].read_bytes()).hexdigest()==report['source_sha256'][str(wt[0])]
         expected.append(72)
+    # SP GRAIN (core 2.8), after SP WAVETBL.
+    grain=[Path(p) for p in report['source_sha256'] if Path(p).as_posix().endswith('/mods/grain-st/mod.json')]
+    if grain:
+        assert len(grain)==1
+        assert hashlib.sha256(grain[0].read_bytes()).hexdigest()==report['source_sha256'][str(grain[0])]
+        expected.append(73)
     assert report['machines']==expected, ('unexpected machine composition/order',report['machines'],expected)
     image=80+4*struct.unpack_from('>I',raw,56)[0]
     directory,count=struct.unpack_from('>II',raw,40)
@@ -100,6 +106,14 @@ def check_bank_modules(report, raw, allowed):
         at=max(names.index(n) for n in ('fm_tone_module','st_subtype_module') if n in names)+1
         return names[:at]+['wt_slot_module']+names[at:]
     expected += [after_machines(names) for names in list(expected) if 'fm_tone_module' in names]
+    # SP GRAIN (core 2.8): its input module follows the machines' own modules
+    # (SP WAVETBL's list when it is there).
+    def after_grain(names):
+        own=[n for n in ('sp_sampler_input_module','st_stereo_module','fm_tone_module','st_subtype_module','wt_slot_module')
+             if n in names]
+        at=max(names.index(n) for n in own)+1 if own else 0
+        return names[:at]+['grain_input_module']+names[at:]
+    expected += [after_grain(names) for names in list(expected)]
     expected += [names+['sample_manager_module'] for names in list(expected)]
     # Optional modules in bank order: Chorus, COMP, KITLOAD, Playhead, then Modulation Skip.
     # (docs/SYNTAKT-BUILD.md puts modulation skip last in every bank)
@@ -114,7 +128,8 @@ def check_bank_modules(report, raw, allowed):
     expected += [names+['modulation_skip_module'] for names in list(expected)]
     # Playhead 1.2's modal must receive global KEY/ENC before the other UI
     # modules. Machine-owned view callbacks retain their original prefix.
-    prefix={'sp_sampler_input_module','st_stereo_module','fm_tone_module','st_subtype_module','wt_slot_module'}
+    prefix={'sp_sampler_input_module','st_stereo_module','fm_tone_module','st_subtype_module','wt_slot_module',
+            'grain_input_module'}
     for names in list(expected):
         if 'playhead_module' not in names:continue
         reordered=[name for name in names if name!='playhead_module']
@@ -137,6 +152,18 @@ def check_bank_modules(report, raw, allowed):
     if 'st_subtype_module' in modules:
         image=80+4*struct.unpack_from('>I',raw,56)[0]
         check_subtype_module(report,raw,image+directory+16*report['modules'].index('st_subtype_module'),image)
+    if 'grain_input_module' in modules:
+        # SP GRAIN INPUT: ENC|VIEW and KEY|VIEW, no PRE (the core then hands
+        # its init service version 2; tests/test_grain_st.py runs the init).
+        assert any(Path(p).as_posix().endswith('/mods/grain-st/input.c') for p in report['source_sha256'])
+        image=80+4*struct.unpack_from('>I',raw,56)[0]
+        name,init,subs,n=struct.unpack_from('>4I',raw,image+directory+16*report['modules'].index('grain_input_module'))
+        assert raw[image+name:raw.index(0,image+name)]==b'SP GRAIN INPUT'
+        assert init<report['main_bytes'] and not init&1
+        assert n==2 and subs+8*n<=report['main_bytes'] and not subs&3
+        rows=[struct.unpack_from('>II',raw,image+subs+8*i) for i in range(n)]
+        assert [event for event,fn in rows]==[0x103,0x102]
+        assert all(fn<report['main_bytes'] and not fn&1 for event,fn in rows)
     if 'sp_sampler_input_module' not in modules:return
     assert any(Path(name).as_posix().endswith('/mods/samplers-st/input.c')
                for name in report['source_sha256']), 'sampler input source not pinned'

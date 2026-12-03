@@ -5,11 +5,12 @@
 typedef unsigned char pool_u8;
 typedef unsigned short pool_u16;
 typedef unsigned int pool_u32;
-struct st_machine_wave;struct st_machine_cursor;
+struct st_machine_wave;struct st_machine_cursor;struct st_machine_marks;
 const struct st_machine_wave *core_pool_wave(pool_u32);
 void core_pool_wave_idle(pool_u32,pool_u32);
 int core_pool_sample_name(pool_u32,char *);
 const struct st_machine_cursor *core_pool_cursor(pool_u32,pool_u32);
+const struct st_machine_marks *core_pool_marks(pool_u32,pool_u32); /* UI API 10 */
 void core_pool_cursor_tick(void);
 pool_u32 core_pool_sample_source(pool_u32,const pool_u8 **,pool_u32 *);
 pool_u32 core_pool_sample_channels(pool_u32 slot);

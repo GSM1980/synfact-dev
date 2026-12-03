@@ -12,7 +12,7 @@ row to toggle. OFF is the power-on default; the setting is temporary.
 The header alternates every two seconds between:
 
 ```
-CPU M xx% CPU A xx%
+CPU M xx% A xx% PK xx%
 RAM M xx% RAM A xx%
 ```
 
@@ -65,6 +65,7 @@ interrupt separately. The telemetry layer adds no machines or project fields.
 |---|---|
 | CPU M | 100% minus parked idle time; time in the MAIN audio interrupt during idle counts as busy. Other interrupts are not separately attributed. |
 | CPU A | Time in AUDIO's instrumented block interrupt divided by elapsed AUDIO timer ticks; work outside that path is excluded. |
+| PK | 1.2.0 (core 2.11): the longest AUDIO block interrupt since the last reading, as a share of one block period (the elapsed AUDIO timer ticks over the blocks in between). CPU A is a mean over hundreds of blocks; a single block above 100 here was late, which is heard as a break even when CPU A reads well under 100. Shown up to 999. |
 | RAM M | Native committed DDR reservations minus validated free buddy blocks, counted once; the heap is inspected under its own native mutex. |
 | RAM A | Static AUDIO reservation plus the stack depth observed at the meter entry; not a full deepest-stack scan or sample occupancy. |
 

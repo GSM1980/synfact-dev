@@ -38,6 +38,8 @@ def build(out):
                      0x454c5001,128,BASE+4096,END)
     struct.pack_into('>2I',image,32,0x454c4301,symbols['audio_pool_cursor'])
     struct.pack_into('>2I',image,40,0x454c4801,CHANNELS)
+    # Core 2.11: the display marks record (machines.h st_machine_marks_publish).
+    struct.pack_into('>2I',image,48,0x454c4d01,symbols['audio_pool_marks'])
     image[CHANNELS-BASE:CHANNELS-BASE+128]=bytes([1])*128
     image[64:64+len(code)]=code
     struct.pack_into('>I',image,8,zlib.adler32(image[12:])&0xffffffff)

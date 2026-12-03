@@ -42,6 +42,8 @@ and change with the code, so a commit's docs match its code.
   fixed-position one-pole high-pass on the detector, its cost and SRAM fit.
 - **[SP WAVETBL design](SP-WAVETBL.md)**: a dual wavetable machine like
   the Tonverk's Wavefinder, its canonical wavetable layout and the core change.
+- **[SP GRAIN](../mods/grain-st/README.md)**: a granular sample machine like
+  the Tonverk's Grainer, up to seven grains a track, four stereo-panned.
 - **[Parallel agents on this workstation](PARALLEL-AGENTS.md)**: one worktree
   per agent.
 - **[Safe core/SMZ4 startup proposal](SAFE-BOOT-SMZ4-07-16.md)**: compatibility

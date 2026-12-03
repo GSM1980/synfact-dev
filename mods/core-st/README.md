@@ -1,4 +1,27 @@
-# Syntakt core 2.10.1
+# Syntakt core 2.11.0
+
+**Display marks: a machine shows what its voice does.** Each digital track
+can publish, from AUDIO, 16 marks of 16 bits for its machine's display
+(`st_machine_marks_publish`, machines.h), with the PCM they belong to. The
+pool service's header carries their record `{454c4d01, fn}` at +48, found
+through the ABI directory as the cursor record is. Query 6, the one MAIN's
+display already sends for the cursor records, answers the 80 words of marks
+after the 64 cursor words (one checksum over both); MAIN keeps them with the
+cursors, and UI API 10 lends them (`api->marks(track, slot)`) while they
+belong to the slot's PCM. Nothing travels per block: AUDIO copies the marks
+when MAIN asks. The meaning of the marks is the machine's: SP GRAIN
+(`mods/grain-st`) sends one per sounding grain, where it reads and its
+balance. A bank built for 2.11 on an older core gets no marks (the record is
+missing) and keeps working. See [SAMPLE-POOL.md](SAMPLE-POOL.md).
+
+**The worst AUDIO block in System info.** CPU A is the time inside AUDIO's
+block interrupt over the elapsed time: a mean over hundreds of blocks, in
+which one late block (heard as a break) hardly shows. The AUDIO meter
+(`audio-meter.s`) now also keeps the longest block since the last reply and
+sends it in word 47 of the reply; System info 1.2.0 shows it as PK, a share
+of one block period: above 100 a block was late.
+
+## Core 2.10.1
 
 **A missing library sample no longer blocks the pool.** A project slot that
 names a library sample the library no longer holds (for example after a

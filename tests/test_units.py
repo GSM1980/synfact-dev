@@ -1171,6 +1171,28 @@ def test_wavetable_added_to_a_bank_changes_nothing_else():
     else:raise AssertionError('samplers said changed but identical')
 
 
+def test_grain_added_to_a_bank_changes_nothing_else():
+    from copy import deepcopy
+    from test_st_common_regressions import check_grain_added
+    old={'machines':[66,67,68,69,65,72],'modules':['sp_sampler_input_module','fm_tone_module','wt_slot_module','b'],
+         'source_sha256':{},'object_sha256':{f'audio{m}-{n}.o':f'{m}-{n}' for m in range(3) for n in range(3)}}
+    new=deepcopy(old)
+    new['machines'].append(73)
+    new['modules']=['sp_sampler_input_module','fm_tone_module','wt_slot_module','grain_input_module','b']
+    for n in range(2):new['object_sha256'][f'audio3-{n}.o']='grain'+str(n)
+    new['source_sha256']['/mods/grain-st/engine.c']='source'
+    check_grain_added(new,old)
+    for change in ('object','machine','module','folder'):
+        bad=deepcopy(new)
+        if change=='object':bad['object_sha256']['audio1-2.o']='changed'
+        elif change=='machine':bad['machines']=[66,67,68,69,73,65,72]
+        elif change=='module':bad['modules']=['sp_sampler_input_module','fm_tone_module','wt_slot_module','b','grain_input_module']
+        else:bad['object_sha256']['audio4-0.o']='elsewhere'
+        try:check_grain_added(bad,old)
+        except AssertionError:continue
+        raise AssertionError(change+' accepted')
+
+
 def test_digimono_added_to_a_bank_changes_nothing_else():
     from copy import deepcopy
     from test_st_common_regressions import check_digimono_added

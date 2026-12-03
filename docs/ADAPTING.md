@@ -443,8 +443,9 @@ one: Sounds saved with the old machine would open as the new one.
 | 70 | MD KIT | `mods/md-st` |
 | 71 | SY MnM | `mods/digimono-st` |
 | 72 | SP WAVETBL | `mods/wavetable-st` |
+| 73 | SP GRAIN | `mods/grain-st` |
 
-**Free: 73 to 79.** Take the lowest free type, add your machine to this
+**Free: 74 to 79.** Take the lowest free type, add your machine to this
 table in the same change, and keep it if the machine is ever renamed.
 `tests/test_units.py` checks that this table names every type the mods
 and examples use.
