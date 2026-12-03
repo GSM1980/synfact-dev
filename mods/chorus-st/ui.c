@@ -75,6 +75,7 @@ static int dial(const u32 *a)
 extern void chorus_params_save(u8 *,const u16 *),chorus_params_load(u16 *,const u8 *);
 extern s32 chorus_param_set(void *,u32,s32);
 extern s32 chorus_param_get(void *,u32);
+extern u32 chorus_refused;
 /* Host API 13 provider. The seven settings answer like V56's generic FX
  * machine (owner 0x31, not a synth or modulation destination, cached
  * record of 0x13, encoder policy of 0x1f1 but HPF/WDTH); the CHO send takes
@@ -86,6 +87,7 @@ static int query(u32 q,u32 *args,void *result,u32 *value)
     u32 id,i;
     if(q==28 && (args[2]&255u))chorus_params_save((u8 *)args[0],(const u16 *)args[1]);
     if(q==29 && (args[2]&255u))chorus_params_load((u16 *)args[0],(const u8 *)args[1]);
+    if(chorus_refused)return 0; /* codec notifications above still serve the Kit */
     if(q==32 || q==33){
         if(args[1]-CHORUS_ID>=7u)return 0;
         *value=q==33?(u32)chorus_param_get((void *)args[0],args[1]):args[-1]!=0x4003a3c4u;
@@ -96,8 +98,8 @@ static int query(u32 q,u32 *args,void *result,u32 *value)
     id=q==18 || q==20 || q==24 || q==30?args[1]:args[0];
     if(q==30)return dial(args);
     if(id==CHORUS_SEND)switch(q){
-    case 18:*value=(u32)"CHO";return 1;
-    case 20:*value=(u32)"Chorus Send";return 1;
+    case 18:*value=(u32)CHORUS_SEND_SHORT;return 1;
+    case 20:*value=(u32)CHORUS_SEND_LONG;return 1;
     case 17:*value=(u32)format(7,args[1]);return 1;
     case 16:args[0]=78;return 0;
     default:return 0;

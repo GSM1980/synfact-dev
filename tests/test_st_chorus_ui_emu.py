@@ -33,6 +33,8 @@ NAMES = ['DPTH', 'SPD', 'HPF', 'WDTH', 'DEL', 'REV', 'VOL']
 LONG_NAMES = ['Depth', 'Speed', 'High-pass', 'Width', 'Delay Send', 'Reverb Send', 'Mix Volume']
 SLOTS = [0x1a, 0x24, 0x27, 0x29, 0x2a, 0x37, 0x46]
 STUBS = {0x401bf31e: 'string', 0x4010394c: 'new', 0x40103958: 'free', 0x4003a244: 'page_draw',
+         0x401036d0: 'new', 0x401038d6: 'free',
+         0x4018837a: 'stock_format',  # needs the native text runtime beyond this call
          0x400f72be: 'bitmap', 0x400f8f70: 'blit', 0x40011e7c: 'stock_dial', 0x40042ce8: 'stock_reverb_draw'}
 CALLEE = [UC_M68K_REG_D2, UC_M68K_REG_D3, UC_M68K_REG_D4, UC_M68K_REG_D5, UC_M68K_REG_D6, UC_M68K_REG_D7,
           UC_M68K_REG_A2, UC_M68K_REG_A3, UC_M68K_REG_A4, UC_M68K_REG_A5, UC_M68K_REG_A6]
@@ -85,6 +87,11 @@ class Machine:
         self.u.reg_write(UC_M68K_REG_PC, self.word(sp))
 
     def code(self, u, pc, n, _):
+        if pc == 0x400148f2:  # FF1 D0, unsupported by stock Unicorn 2.1.4.
+            assert self.read(pc, 2) == bytes.fromhex('04c0')
+            u.reg_write(UC_M68K_REG_D0, 32 - u.reg_read(UC_M68K_REG_D0).bit_length())
+            u.reg_write(UC_M68K_REG_PC, pc + 2)  # next SUB overwrites the flags
+            return
         if pc in (0x4016e9c8, 0x40018458, 0x4001fdfe):
             self.ret(0); return  # application/model selection boundary
         if pc == 0x4000c7e2:
@@ -99,8 +106,10 @@ class Machine:
         args = struct.unpack('>8I', self.read(sp + 4, 32))
         self.log.append((name, args))
         if name == 'new':
-            self.heap += 0x100
-            self.ret(self.heap)
+            pointer = self.heap
+            self.heap += (args[0] + 15) & ~15
+            assert self.heap <= W + 0x20000
+            self.ret(pointer)
             return
         # continuations after a replayed stock prologue: undo its frame, return
         frame = {'stock_reverb_draw': (96, [UC_M68K_REG_D2, UC_M68K_REG_D3, UC_M68K_REG_D4, UC_M68K_REG_D5,
@@ -162,6 +171,66 @@ def test_sites(m, stock):
     print('PASS: five sites, AMP layouts and page strings installed')
 
 
+def test_install_refusal(core, bank):
+    m = Machine(core, bank)
+    stock = Machine(core)
+    m.w(m.sym['chorus_shared_globals'], int('core:core_global_has' in m.cs))
+    record = 0x4022d83c + 52 * SEND
+    # An unexpected native descriptor must refuse before changing either the
+    # descriptor or any Chorus hook site.
+    m.w(record + 0x24, 0x200)
+    descriptor = m.read(record, 52)
+    sites = ((0x4000d870, 8), (0x4000d94a, 10), (0x4000da32, 8),
+             (0x40042ce0, 8), (0x40041e7c, 10))
+    before = [(at, m.read(at, size)) for at, size in sites]
+    m.w(W, 3); m.w(W + 4, m.cs['core:core_machine_ui_api'])
+    assert m.call('chorus_ui_init', W) == 0
+    assert m.word(m.sym['chorus_refused']) == 2
+    assert m.read(record, 52) == descriptor
+    assert [(at, m.read(at, len(raw))) for at, raw in before] == before
+    for fn, args in ((0x40012b24, (0, SEND)), (0x40011a82, (W, SEND)), (0x4007ba2a, (SEND,))):
+        assert m.call(fn, *args) == stock.call(fn, *args), hex(fn)
+    formats = []
+    for c in (m, stock):
+        c.log.clear()
+        assert c.call(0x4007bbe2, SEND, 0x4080) == 0x41b9fbcc
+        assert len(c.log) == 1 and c.log[0][0] == 'stock_format'
+        formats.append(c.log[0][1][:3])
+    assert formats[0] == formats[1] and formats[0][1] == 0x4080
+    dial_logs = []
+    for c in (m, stock):
+        c.log.clear()
+        c.call(0x40011e74, W, SEND, 0x4080, 1, 2, FRAME, 10, 20)
+        dial_logs.append(c.log[:])
+    assert dial_logs[0] == dial_logs[1]
+    print('PASS: unexpected CHO descriptor refuses atomically before all five hook sites')
+
+
+def test_bank_activation(core, bank):
+    modules, name, lfo_init = W + 0x1000, W + 0x1080, W + 0x1100
+    record = 0x4022d83c + 52 * SEND
+    for accepted in (False, True):
+        m = Machine(core, bank)
+        m.u.mem_write(name, b'LFO3\0')
+        m.u.mem_write(lfo_init, struct.pack('>HH', 0x7000 if accepted else 0x7001, 0x4e75))
+        # Chorus comes first in file order. Substitute a controlled return
+        # value for the late LFO3 initializer and run the real Chorus init.
+        row = m.read(m.sym['chorus_module'], 16)
+        m.u.mem_write(modules, row + struct.pack('>4I', name, lfo_init, 0xffffffff, 0))
+        descriptor = m.read(record, 52)
+        send_list = m.cs['core:events'] + 12 * 8
+        old_list = m.word(send_list)
+        assert m.call(m.cs['core:core_modules_bind'], modules, 2) == int(accepted)
+        if accepted:
+            assert m.word(record + 0x24) == 0xe00
+            assert m.string(m.word(record + 0x30)) == 'CHO'
+            assert m.word(m.word(send_list)) == m.sym['chorus_sends']
+        else:
+            assert m.read(record, 52) == descriptor
+            assert m.word(send_list) == old_list
+    print('PASS: failed bank bind preserves the native CHO descriptor and mixer list')
+
+
 def test_metadata(m, stock):
     for i, name in enumerate(NAMES):
         assert m.string(m.call(0x40012b24, 0, CHORUS_ID + i)) == name
@@ -187,6 +256,37 @@ def test_metadata(m, stock):
     print('PASS: labels, formats, cached records and UI IDs of the seven settings and CHO; %d stock IDs unchanged' % 0x1f8)
 
 
+def test_destinations(m, stock):
+    proxy, model, sound, output = W + 0x3000, W + 0x3100, W + 0x3200, W + 0x3400
+    for c in (stock, m):
+        c.call(0x400a5ec4)  # stock engine/slot lookup table initializer
+        c.w(proxy, 0x401c3d4c); c.w(proxy + 16, model)
+        c.w(model, 0x401c6494); c.w(model + 16, sound)
+        c.w(0x405fe33c, 0x405fe334); c.w(0x405fe340, 0x405fe334)
+        c.u.mem_write(0x405fe348, b'\x01')  # initialized destination ordering map guard
+        assert c.call(0x400a5cc2, SEND) == 39
+    record = 0x4022d83c + 52 * SEND
+    assert stock.word(record) == m.word(record) == 0x2d
+    assert stock.word(record + 4) == m.word(record + 4) == 0x27
+    assert stock.word(record + 0x2c) == m.word(record + 0x2c) == 0x40253d07
+    assert m.string(m.word(record + 0x30)) == 'CHO'
+    assert m.string(m.word(record + 0x28)) == 'Chorus Send'
+    assert m.call(0x400a66e2, SEND) == stock.call(0x400a66e2, 78) == 0xe00
+    for kind in (44, 1):
+        for mask in (0x600, 0xe00, 0x200):  # LFO 1, 2, 3
+            lists = []
+            for c in (stock, m):
+                c.u.mem_write(sound + 0xa2, bytes([kind]))
+                assert c.call(0x400a6464, 39, kind) == SEND
+                c.call(0x4001471c, proxy, mask, regs={UC_M68K_REG_A0: output})
+                vector = c.word(output)
+                lists.append([c.word(p) for p in range(c.word(vector), c.word(vector + 4), 4)])
+            old, new = lists
+            assert SEND not in old and new.count(SEND) == 1
+            assert sorted(i for i in new if i != SEND) == sorted(old)
+    print('PASS: native LFO 1/2/3 selectors gain only CHO; stored Sound slot stays 39')
+
+
 def test_popup_labels(m, stock):
     # The selected-track model's vtable overrides the base lookup. Restore its
     # exact stock prologue in the comparison machine to test the new hook.
@@ -202,11 +302,15 @@ def test_popup_labels(m, stock):
     # No provider claims these extended IDs: retain the native fallback.
     for pid in (0x402, CHORUS_ID+7, 0xffffffff):
         assert m.call(0x40013730, W, pid) == stock.call(0x40013730, W, pid)
+    # Disabling the core's active machine lookup is not equivalent to
+    # removing the installed Chorus provider. Its own labels remain available;
+    # an image without the Chorus bank keeps the native fallback.
     m.w(m.cs['core:core_machine_active'], 0)
-    for pid in (SEND, CHORUS_ID, CHORUS_ID+6):
-        assert m.call(0x40013730, W, pid) == stock.call(0x40013730, W, pid)
+    assert m.string(m.call(0x40013730, W, SEND)) == 'Chorus Send'
+    for pid in (CHORUS_ID, CHORUS_ID+6):
+        assert stock.call(0x40013730, W, pid) == m.call(0x40013730, W, pid)
     m.w(m.cs['core:core_machine_active'], 1)
-    print('PASS: selected-model popup labels; stock/filter labels, unclaimed IDs and inactive core match native')
+    print('PASS: selected-model popup labels; edited CHO descriptor survives inactive-core toggle, global IDs fall back')
 
 
 def kit(m, words=None):
@@ -313,6 +417,8 @@ def main():
     p.add_argument('--bank', type=Path, required=True)
     a = p.parse_args()
     m, stock = Machine(a.core, a.bank), Machine(a.core)
+    test_bank_activation(a.core, a.bank)
+    test_install_refusal(a.core, a.bank)
     init(m)
     test_sites(m, stock)
     test_metadata(m, stock)
@@ -322,6 +428,7 @@ def main():
     test_pages(m)
     test_amp(m, stock)
     test_dials(m)
+    test_destinations(m, stock)
     print('ALL PASS; no device access')
 
 

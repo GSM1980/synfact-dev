@@ -1263,7 +1263,7 @@ def test_internal_smz_services_are_explicit_acyclic_and_included_once():
     from pathlib import Path
     from elekloader.sdk.syntakt.smz import service_modules
     with tempfile.TemporaryDirectory() as tmp:
-        root=Path(tmp)
+        root=Path(tmp).resolve()
         def mod(name,services=(),internal=False):
             p=root/name;p.mkdir(exist_ok=True)
             (p/'mod.json').write_text(json.dumps(dict(id=name,internal_service=internal,smz_module=dict(services=list(services)))))

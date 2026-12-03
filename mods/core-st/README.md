@@ -1,4 +1,9 @@
-# Syntakt core 2.11.0
+# Syntakt core 2.11.1
+
+Chorus initializes after the other bank modules. If a module rejects the bank,
+the native LFO destinations stay intact.
+
+## Core 2.11.0
 
 **Display marks: a machine shows what its voice does.** Each digital track
 can publish, from AUDIO, 16 marks of 16 bits for its machine's display
