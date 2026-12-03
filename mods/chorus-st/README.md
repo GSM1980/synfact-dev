@@ -1,15 +1,19 @@
 # Chorus
 
-Desktop OS 1.42 release: **1.2.2**. With host API 16 (core 2.4), Chorus uses
-shared global Kit has/get/set rather than installing those three sites;
-its two UI sites, DSP, settings and older-core fallback are unchanged.
-Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).
+Version **1.2.3** exposes the track's AMP chorus send as **CHO** in the LFO
+destination list, including LFO3 when installed. It uses the existing Sound
+slot, so routing follows the track. The seven settings on REVERB page 2 are
+shared across the kit. Rebuild the Chorus bank to get the change.
 
-Current desktop target: **Syntakt OS 1.42 / core 2.0**. Rebuild this mod in a
-new bank; older hardware measurements below refer to the previous OS. See
+On host API 16 (core 2.4 and later), Chorus uses shared global Kit
+has/get/set rather than installing those three sites. Use core 2.2 or later
+with the matching bank (SMZ4 contract `0x53594606`).
+
+Current desktop target: **Syntakt OS 1.42 / core 2.2 or later**. Rebuild this
+mod in a new bank; older hardware measurements below refer to the previous OS. See
 [the port notes](../../docs/OS142-PORT.md).
 
-Core 2.0.3 fixes the parameter modal showing `Error = value`: the selected-track
+Core 2.0.3 fixed the parameter modal showing `Error = value`: the selected-track
 model has its own long-label lookup, which now uses the core's existing
 parameter provider. All seven controls show their names (Depth, Speed,
 High-pass, Width, Delay Send, Reverb Send, Mix Volume); CHO shows Chorus Send.
@@ -167,8 +171,9 @@ As on V56:
 How they reach the firmware (`ui.c`, `sites.s`, `install.c`):
 
 - Labels, ranges, formats, cached records and the dials answer core 1.2's
-  parameter provider queries, including the CHO send (parameter 72, which
-  has no stock labels); page 25's layout is `ST_NATIVE_PAGE_LAYOUT`.
+  parameter provider queries, including the CHO send (parameter 72, whose
+  stock labels are DEL and Delay Time); page 25's layout is
+  `ST_NATIVE_PAGE_LAYOUT`.
 - The settings take core 1.2's module IDs after LFO3's (engine
   `0x403..0x409`, UI `0x4ea..0x4f0`); V56's Digitone IDs now belong to
   machine type 66. The values are stored by FX record word, so no project
@@ -178,8 +183,6 @@ How they reach the firmware (`ui.c`, `sites.s`, `install.c`):
   `4000d94a`, `4000da32`), REVERB's draw (`40042ce0`) and AMP's send drawing
   (`40041e7c`). They are core candidates (a global parameter provider and a
   view draw override).
-- The core's lookups only run with machines in the bank, so the controls
-  need a bank with machines, as LFO3's do; the audio does not.
 
 `tests/test_st_chorus_ui_emu.py` runs all of it on the real core image.
 
@@ -191,7 +194,6 @@ python mods/chorus-st/tools/import_digitone.py <Digitone OS 1.44 .syx>
 
 Then add `--module mods/chorus-st` to the bank, before
 `--module mods/modulation-skip-st` ([SYNTAKT-BUILD.md](../../docs/SYNTAKT-BUILD.md)).
-It needs core 1.2.
 
 After changing `design.json`, run `python mods/chorus-st/tools/gen_kernels.py`
 (it rewrites `coeffs.inc`). The cost per block, and the buses against
