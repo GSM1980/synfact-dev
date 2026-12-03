@@ -26,7 +26,7 @@
       "slug": "core-st",
       "id": "core",
       "title": "core",
-      "latest": "2.11.0",
+      "latest": "2.12.0",
       "path": "mods/core-st"
     },
     {
@@ -84,6 +84,13 @@
       "title": "MD MACHINEDRUM",
       "latest": "0.4",
       "path": "mods/md-st"
+    },
+    {
+      "slug": "microtune-st",
+      "id": "microtune-st",
+      "title": "Microtune",
+      "latest": "0.4.0",
+      "path": "mods/microtune-st"
     },
     {
       "slug": "mix-fast-st",

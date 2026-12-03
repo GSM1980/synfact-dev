@@ -1,0 +1,19 @@
+{
+  "id": "microtune-st",
+  "title": "Microtune",
+  "latest": "0.4.0",
+  "entries": [
+    {
+      "version": "0.4.0",
+      "date": "2026-12-03",
+      "commits": [
+        {
+          "sha": "8c9a17d",
+          "date": "2026-12-03",
+          "subject": "Add isolated MAIN pitch service and POLY-aware Microtune"
+        }
+      ]
+    }
+  ],
+  "slug": "microtune-st"
+}
