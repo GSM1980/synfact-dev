@@ -66,11 +66,11 @@ def build(cc):
 def offsets(cc):
     w = Path(tempfile.mkdtemp())
     src = w / 'o.c'
-    src.write_text('#include <stddef.h>\n#include <syntakt/modules.h>\n#include <syntakt/host.h>\n'
-                   'const unsigned int o[4]={offsetof(struct st_machine_ui_api,host),'
-                   'offsetof(struct st_machine_host_api,native_interest),'
-                   'offsetof(struct st_machine_host_api,storage),'
-                   'offsetof(struct st_storage_io,alloc)};\n')
+    src.write_text('#include <syntakt/modules.h>\n#include <syntakt/host.h>\n'
+                   'const unsigned int o[4]={__builtin_offsetof(struct st_machine_ui_api,host),'
+                   '__builtin_offsetof(struct st_machine_host_api,native_interest),'
+                   '__builtin_offsetof(struct st_machine_host_api,storage),'
+                   '__builtin_offsetof(struct st_storage_io,alloc)};\n')
     subprocess.run([cc, '-mcpu=5475', '-I', str(ROOT / 'elekloader/sdk/include'), '-c', str(src), '-o', str(w / 'o.o')],
                    check=True)
     subprocess.run([cc[:-3] + 'objcopy', '-O', 'binary', '-j', '.rodata', str(w / 'o.o'), str(w / 'o.bin')], check=True)
