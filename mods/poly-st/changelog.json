@@ -8,6 +8,11 @@
       "date": "2026-12-01",
       "commits": [
         {
+          "sha": "cddaf24",
+          "date": "2026-12-03",
+          "subject": "Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0"
+        },
+        {
           "sha": "3865c4b",
           "date": "2026-12-02",
           "subject": "Changelogs: SY MnM 0.9.0"

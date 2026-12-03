@@ -1,0 +1,26 @@
+# Changelog: Live mute
+
+Generated from git history by `tools/changelog.py`. Latest version: 0.3.2.
+
+## 0.3.2 (2026-12-02)
+
+- Document LIVE MUTE default and fix SGDK test (`d89c6c5`, 2026-12-03)
+- livemute-st 0.3.2: LIVE MUTE starts OFF (`fa64e84`, 2026-12-02)
+
+## 0.3.1 (2026-11-26)
+
+- livemute-st 0.3.1: version and README for the arrow fix Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01XXxBEEmGe97ZrHt79RzcVC (`9ab83fb`, 2026-11-26)
+
+## 0.3.0 (2026-11-25)
+
+- livemute-st: LEFT/RIGHT read the amount from the right argument (`3aee5fb`, 2026-11-26)
+- livemute-st 0.3.0: keep LIVE MUTE in the core 2.9 preferences (`00f26fe`, 2026-11-25)
+
+## 0.2.0 (2026-11-24)
+
+- livemute-st 0.2.0: SETTINGS > LIVE MUTE turns it on and off (`e60e5de`, 2026-11-24)
+- livemute-st: tried on a unit (`49ebe48`, 2026-11-24)
+
+## 0.1.0 (2026-11-24)
+
+- livemute-st 0.1.0: muted tracks also ignore live notes (`4b435b7`, 2026-11-24)

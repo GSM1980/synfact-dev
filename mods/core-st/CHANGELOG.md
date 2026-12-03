@@ -1,10 +1,19 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.11.0.
+Generated from git history by `tools/changelog.py`. Latest version: 2.12.0.
+
+## 2.12.0 (2026-12-03)
+
+- Core 2.12.0 and System info 1.3.0: one line with MAIN and AUDIO peaks (`1ee1a92`, 2026-12-03)
+
+## 2.11.1 (2026-12-03)
+
+- Initialize Chorus after other bank modules accept (`3d6c0ac`, 2026-12-03)
 
 ## 2.11.0 (2026-12-03)
 
 - SP GRAIN 0.1.0, core 2.11.0 display marks, System info 1.2.0 (`2926bea`, 2026-12-03)
+- Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
 
 ## 2.10.1 (2026-12-01)
 
