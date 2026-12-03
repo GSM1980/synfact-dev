@@ -5,6 +5,7 @@ twelve pitch-class offsets relative to the selected root.
 
 Build it with `--module mods/microtune-st` and use Synfact core 2.13.0 or later
 (host API 25). Update the experimental Microtune bank to 0.4.1 when upgrading.
+The stored tuning, root, track selection and A4 values carry over.
 
 ## Use
 

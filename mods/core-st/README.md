@@ -5,6 +5,9 @@ after the stock pitch loop and before digital and analog voice processing.
 The core runs the enabled callbacks in registration order. A block with no
 enabled callbacks takes the assembly fast path.
 
+The MAIN peak meter retains its API 24 field. Boot preflight requires
+Microtune 0.4.1 or later when that module is present in the bank.
+
 ## Core 2.12.0
 
 **The worst MAIN audio interrupt in System info.** The core now times every
