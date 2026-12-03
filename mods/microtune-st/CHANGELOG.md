@@ -1,7 +1,12 @@
 # Changelog: Microtune
 
-Generated from git history by `tools/changelog.py`. Latest version: 0.4.0.
+Generated from git history by `tools/changelog.py`. Latest version: 0.4.1.
+
+## 0.4.1 (2026-12-03)
+
+- Document the core 2.13.0 and Microtune 0.4.1 upgrade (`7e793de`, 2026-12-03)
 
 ## 0.4.0 (2026-12-03)
 
 - Add isolated MAIN pitch service and POLY-aware Microtune (`8c9a17d`, 2026-12-03)
+- Record Microtune 0.4.0 and core 2.12.0 changelogs (`406250c`, 2026-12-03)

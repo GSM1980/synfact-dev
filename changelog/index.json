@@ -26,7 +26,7 @@
       "slug": "core-st",
       "id": "core",
       "title": "core",
-      "latest": "2.12.0",
+      "latest": "2.13.0",
       "path": "mods/core-st"
     },
     {
@@ -96,7 +96,7 @@
       "slug": "microtune-st",
       "id": "microtune-st",
       "title": "Microtune",
-      "latest": "0.4.0",
+      "latest": "0.4.1",
       "path": "mods/microtune-st"
     },
     {
