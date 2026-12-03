@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.11.0.
 
 ## 1.11.0 (2026-12-01)
 
+- Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
 - Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
 - POLY 1.11.0: UNISON SPREAD, 2-cent detune steps (`3a29529`, 2026-12-01)
 - Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)

@@ -1,6 +1,6 @@
 """Build Microtune with the device's ColdFire flags and run it in Unicorn.
 
-Checks host API 24 registration, SETTINGS, preferences, scale interpolation,
+Checks host API 25 registration, SETTINGS, preferences, scale interpolation,
 absolute A4, POLY ownership and detune. The host API is a test double.
 """
 import argparse, math, os, shutil, struct, subprocess, sys, tempfile
@@ -160,7 +160,7 @@ SWEEP2 = [(60 << 16) + 0x8000, (61 << 16) + 0x1234, (35 << 16) + 0xffff, -(3 << 
           (72 << 16) + 0x4000, (59 << 16) + 0xc000, (64 << 16) + 1, (71 << 16) + 0xfff0, (55 << 16), (66 << 16) + 0x8001]
 
 
-def start(image, sym, offs, version=24, stored=None, stored_a4=None, pitch_api=True):
+def start(image, sym, offs, version=25, stored=None, stored_a4=None, pitch_api=True):
     u = Unit(image, sym)
     if stored is not None:
         u.prefs[4] = list(stored)
@@ -193,7 +193,7 @@ def press(u, name, *args):
 
 
 def check_init(image, sym, offs):
-    for version in (10, 21, 23):
+    for version in (10, 21, 23, 24):
         u = start(image, sym, offs, version)
         assert u.rc == 1 and not u.subscriptions and not u.interest, version
     assert start(image, sym, offs, pitch_api=False).rc == 1
@@ -207,7 +207,7 @@ def check_init(image, sym, offs):
                                            'mt_draw', f'mt_{key}_change')))
         for key in names
     ]
-    print('init: API 24 required, SETTINGS only, registers with pitch service disabled')
+    print('init: API 25 required, SETTINGS only, registers with pitch service disabled')
 
 
 def check_map(image, sym, offs):

@@ -11,6 +11,11 @@
           "sha": "2926bea",
           "date": "2026-12-03",
           "subject": "SP GRAIN 0.1.0, core 2.11.0 display marks, System info 1.2.0"
+        },
+        {
+          "sha": "cddaf24",
+          "date": "2026-12-03",
+          "subject": "Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0"
         }
       ]
     }

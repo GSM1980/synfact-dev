@@ -21,6 +21,8 @@ typedef unsigned char u8;
 
 #ifndef ST_SYSTEM_INFO_MODULE
 extern void core_clock_snapshot(u32 *);
+extern void core_clock_peak(u32 *);
+#define SI_CLOCK_PEAK(out) (core_clock_peak(out),1)
 extern void core_additem(void *,const void *);
 extern void fw_invalidate(void *);
 extern void fw_fillrect(void *,int,int,int,int,u32);
@@ -35,15 +37,15 @@ extern const unsigned char *core_bank_info;
 #define SI_CORE_INFO core_mod_info
 #define SI_BANK_INFO core_bank_info
 #endif
-#include "ram.c"
-static u32 enabled,ticks,page_ticks,page,primed,header_dirty;
-static u32 previous[3],audio_previous[3],audio_primed;
+static u32 enabled,ticks,primed,header_dirty;
+static u32 previous[3],peak_previous[2],audio_previous[3],audio_primed;
 /* audio: busy ticks, last exit, stack, blocks, on, and (core 2.11) the longest
- * block since the last reply. values: CPU M, CPU A, RAM M, RAM A, and CPU A's
- * worst block as a share of one block period (PK: above 100 the block was late). */
+ * block since the last reply. values: CPU M, MAIN's worst audio interrupt
+ * (core 2.12), CPU A, AUDIO's worst block; a worst is a share of one period
+ * (PK: above 100 it was late). */
 static u32 audio[6],audio_age,seq,pending;
-static u32 values[5]={UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN};
-static char line[32]="CPU M --% A --% PK --%";
+static u32 values[4]={UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN};
+static char line[32]="M--% MPK--% / A--% APK--%";
 static u32 list_open,cursor,top,list_dirty,swallowed;
 
 const char *si_label_text(void) {return enabled?"SYSTEM INFO: ON":"SYSTEM INFO: OFF";}
@@ -51,10 +53,10 @@ struct capture {void *data;u32 unused,manager,invoke;};
 static void set_enabled(u32 on)
 {
     u32 i;
-    enabled=on;ticks=page_ticks=page=primed=audio_primed=0;
+    enabled=on;ticks=primed=audio_primed=0;
     header_dirty=1;
     audio_age=0;pending=0;
-    for(i=0;i<5;i++)values[i]=UNKNOWN;
+    for(i=0;i<4;i++)values[i]=UNKNOWN;
     /* Stop publication when OFF; leave the native timer mode untouched. */
     if(core_pool_query_owner[0]==2){WIN[0]=0;core_pool_query_owner[0]=0;}
 }
@@ -125,31 +127,38 @@ static u32 percent(u32 busy,u32 elapsed)
     n=busy/divisor;if(n>1000u)n=1000u;
     return (n+5u)/10u;
 }
+/* The longest block over one block period (elapsed / blocks), in percent. */
+static u32 peak(u32 longest,u32 blocks,u32 elapsed)
+{
+    u32 pk;
+    if(!blocks || elapsed<100u || longest>0xffffffffu/blocks)return UNKNOWN;
+    pk=longest*blocks/(elapsed/100u);return pk>999u?999u:pk;
+}
 static void update(void)
 {
-    u32 now[3],elapsed,idle,render,i;
-    struct si_ram_result ram;
+    u32 now[3],worst[3],elapsed,idle,render,i,has_peak;
     core_clock_snapshot(now);
+    has_peak=SI_CLOCK_PEAK(worst);
     elapsed=now[0]-previous[0];idle=now[1]-previous[1];render=now[2]-previous[2];
+    values[1]=UNKNOWN;
     if(primed) {
         idle=idle>render?idle-render:0;
         values[0]=idle<=elapsed?percent(elapsed-idle,elapsed):UNKNOWN;
+        /* core 2.12: MAIN's longest audio interrupt over one interrupt period */
+        if(has_peak)values[1]=peak(worst[2],worst[1]-peak_previous[1],worst[0]-peak_previous[0]);
     }
     for(i=0;i<3;i++)previous[i]=now[i];
-    primed=1;values[1]=values[3]=values[4]=UNKNOWN;
+    if(has_peak){peak_previous[0]=worst[0];peak_previous[1]=worst[1];}
+    primed=1;values[2]=values[3]=UNKNOWN;
     if(audio[4] && audio_age<90 && audio[3]!=audio_previous[2]) {
         if(audio_primed){
-            u32 elapsed_a=audio[1]-audio_previous[1],blocks=audio[3]-audio_previous[2];
-            values[1]=percent(audio[0]-audio_previous[0],elapsed_a);
-            /* the longest block over one block period: elapsed / blocks */
-            if(blocks && elapsed_a>=100u && audio[5]<=0xffffffffu/blocks){
-                u32 pk=audio[5]*blocks/(elapsed_a/100u);values[4]=pk>999u?999u:pk;}
+            u32 elapsed_a=audio[1]-audio_previous[1];
+            values[2]=percent(audio[0]-audio_previous[0],elapsed_a);
+            values[3]=peak(audio[5],audio[3]-audio_previous[2],elapsed_a);
         }
         audio_previous[0]=audio[0];audio_previous[1]=audio[1];audio_previous[2]=audio[3];
         audio_primed=1;
-        si_ram_audio(audio[2],&ram);values[3]=si_ram_percent(&ram);
     } else audio_primed=0;
-    si_ram_main(&ram);values[2]=si_ram_percent(&ram);
 }
 static char *number(char *p,u32 n)
 {
@@ -167,12 +176,12 @@ static char *number3(char *p,u32 n)
     if(n>=10u)*p++='0'+n/10u%10u;
     *p++='0'+n%10u;return p;
 }
+/* One line: M% MPK% / A% APK% (at most 29 characters: M100% MPK999% ...). */
 static int format(void)
 {
     char next[sizeof(line)],*p=next;u32 i;
-    p=word(p,page?"RAM M ":"CPU M ");p=number(p,values[2*page]);
-    p=word(p,page?"% RAM A ":"% A ");p=number(p,values[2*page+1]);
-    if(!page){p=word(p,"% PK ");p=number3(p,values[4]);}
+    p=word(p,"M");p=number(p,values[0]);p=word(p,"% MPK");p=number3(p,values[1]);
+    p=word(p,"% / A");p=number(p,values[2]);p=word(p,"% APK");p=number3(p,values[3]);
     *p++='%';*p=0;
     for(i=0;next[i]==line[i];i++)if(!next[i])return 0;
     for(i=0;(line[i]=next[i])!=0;i++){}
@@ -255,15 +264,14 @@ void si_tick(void *ctrl)
     }
     query_audio();
     if(++ticks>=30){ticks=0;update();refresh=1;}
-    if(++page_ticks>=60){page_ticks=0;page^=1;refresh=1;}
     if(refresh){
         header_dirty=0;
         if(format() || force)((u8 *)ctrl)[0x20]=1;
     }
 }
-/* A 3x5 font: digits, A-Z, and - % : . Each row uses three low bits, left first.
+/* A 3x5 font: digits, A-Z, and - % : . / Each row uses three low bits, left first.
  * Draw through the native clipping primitive. */
-static const u8 font[40][5]={
+static const u8 font[41][5]={
  {7,5,5,5,7},{2,6,2,2,7},{7,1,7,4,7},{7,1,7,1,7},{5,5,7,1,1},
  {7,4,7,1,7},{7,4,7,5,7},{7,1,1,1,1},{7,5,7,5,7},{7,5,7,1,7},
  {2,5,7,5,5},{6,5,6,5,6},{7,4,4,4,7},{6,5,5,5,6},{7,4,6,4,7},
@@ -272,19 +280,22 @@ static const u8 font[40][5]={
  {6,5,6,4,4},{7,5,5,7,1},{6,5,6,5,5},{7,4,7,1,7},{7,2,2,2,2},
  {5,5,5,5,7},{5,5,5,5,2},{5,5,7,7,5},{5,5,2,5,5},{5,5,2,2,2},
  {7,1,2,4,7},
- {0,0,7,0,0},{5,1,2,4,5},{0,2,0,2,0},{0,0,0,0,2}};
+ {0,0,7,0,0},{5,1,2,4,5},{0,2,0,2,0},{0,0,0,0,2},{1,1,2,4,4}};
 static const u8 *glyph(char c)
 {
     if(c>='0'&&c<='9')return font[c-'0'];
     c=upper(c);
     if(c>='A'&&c<='Z')return font[10+c-'A'];
     switch(c){case '-':return font[36];case '%':return font[37];
-    case ':':return font[38];case '.':return font[39];default:return 0;}
+    case ':':return font[38];case '.':return font[39];case '/':return font[40];
+    default:return 0;}
 }
-static void draw_text(void *bmp,int base,const char *s,u32 ink)
+/* space: a space's advance (the header's is 2, so its 29 characters fit). */
+static void draw_text(void *bmp,int x,int base,const char *s,u32 ink,int space)
 {
-    int x=2,r,c;const u8 *g;
-    while(*s && x<=124){g=glyph(*s++);if(g)for(r=0;r<5;r++)for(c=0;c<3;c++)
+    int r,c;const u8 *g;
+    while(*s && x<=124){if(*s==' '){s++;x+=space;continue;}
+        g=glyph(*s++);if(g)for(r=0;r<5;r++)for(c=0;c<3;c++)
         if(g[r]&(4u>>c))fw_fillrect(bmp,x+c,base-r,x+c,base-r,ink);
         x+=4;}
 }
@@ -295,17 +306,15 @@ static void draw_list(void *bmp)
     for(k=0;k<LIST_LINES && top+k<n;k++){
         row=top+k;base=60-6*(int)k;
         row_text(row,text_line);
-        if(row==cursor){fw_fillrect(bmp,0,base-5,127,base+1,1);draw_text(bmp,base,text_line,0);}
-        else draw_text(bmp,base,text_line,1);
+        if(row==cursor){fw_fillrect(bmp,0,base-5,127,base+1,1);draw_text(bmp,2,base,text_line,0,4);}
+        else draw_text(bmp,2,base,text_line,1,4);
     }
 }
 void si_draw(void *bmp,void *ctrl)
 {
-    int x=20,r,c;const char *s=line;const u8 *g;(void)ctrl;
+    (void)ctrl;
     if(list_open){draw_list(bmp);return;}
     if(!enabled)return;
     fw_fillrect(bmp,18,54,127,63,0);
-    while(*s && x<=124){g=glyph(*s++);if(g)for(r=0;r<5;r++)for(c=0;c<3;c++)
-        if(g[r]&(4u>>c))fw_fillrect(bmp,x+c,60-r,x+c,60-r,1);
-        x+=4;}
+    draw_text(bmp,20,60,line,1,2);
 }

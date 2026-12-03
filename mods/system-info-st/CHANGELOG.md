@@ -1,10 +1,15 @@
 # Changelog: System info
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.2.0.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.0.
+
+## 1.3.0 (2026-12-03)
+
+- Core 2.12.0 and System info 1.3.0: one line with MAIN and AUDIO peaks (`1ee1a92`, 2026-12-03)
 
 ## 1.2.0 (2026-12-03)
 
 - SP GRAIN 0.1.0, core 2.11.0 display marks, System info 1.2.0 (`2926bea`, 2026-12-03)
+- Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
 
 ## 1.1.3 (2026-11-23)
 

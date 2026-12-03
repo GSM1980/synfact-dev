@@ -1,9 +1,21 @@
-# Syntakt core 2.12.0
+# Syntakt core 2.13.0
 
-Host API 24 adds [MAIN pitch callbacks](../../docs/ADAPTING.md#syntakt-core-212-main-pitch)
+Host API 25 adds [MAIN pitch callbacks](../../docs/ADAPTING.md#syntakt-core-213-main-pitch)
 after the stock pitch loop and before digital and analog voice processing.
 The core runs the enabled callbacks in registration order. A block with no
 enabled callbacks takes the assembly fast path.
+
+## Core 2.12.0
+
+**The worst MAIN audio interrupt in System info.** The core now times every
+MAIN audio interrupt (`accounting.s`: from `core_render_in` to the end of
+`core_render_out`) and keeps the count and the longest. Host API 24 appends
+`clock_peak` at offset 124: `{MAIN timer, interrupts, longest since the
+previous call}`, after which the longest starts over. System info 1.3.0 shows
+it as MPK, the longest over one interrupt period (above 100 MAIN was late for
+a block), beside AUDIO's APK, on one line `M% MPK% / A% APK%`. The cost is a
+counter, a compare and the timer read the idle accounting already did, inside
+each MAIN audio interrupt.
 
 ## Core 2.11.1
 

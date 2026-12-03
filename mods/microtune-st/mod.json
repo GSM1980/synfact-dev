@@ -1,6 +1,6 @@
 {
-  "id": "microtune-st", "version": "0.4.0", "title": "Microtune",
-  "description": "Microtuning for digital and analog audio tracks, including POLY groups. SETTINGS selects a factory tuning, root, tracks and A4 reference. Preferences survive power-off. Requires Synfact core 2.12.0 or later.",
+  "id": "microtune-st", "version": "0.4.1", "title": "Microtune",
+  "description": "Microtuning for digital and analog audio tracks, including POLY groups. SETTINGS selects a factory tuning, root, tracks and A4 reference. Preferences survive power-off. Requires Synfact core 2.13.0 or later.",
   "author": "Safie Flato (steveflato)",
   "device": "syntakt", "os": "1.42", "license": "GPL-2.0-or-later",
   "sources": ["main.c"],

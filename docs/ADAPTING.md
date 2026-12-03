@@ -1,8 +1,8 @@
 # How to adapt your mod to the Syntakt
 
-## Syntakt core 2.12: MAIN pitch
+## Syntakt core 2.13: MAIN pitch
 
-Host API 24 appends `host->pitch` (`syntakt/pitch.h`). A bank module
+Host API 25 appends `host->pitch` at offset 128 (`syntakt/pitch.h`). A bank module
 registers a callback during init and enables its token from the task that owns
 its settings. Registration publishes only after the bank is accepted.
 Callbacks run in registration order once per 32-frame MAIN audio block.
@@ -914,3 +914,9 @@ entry. POLY calls `scope` under MAIN exclusion with its shared slave mask and
 the native guarded fallback. Only shared controller modulation uses `apply`.
 The stock path remains the entry for independent tracks and banks without a
 shared group. The core clears the cache slot if binding the bank fails.
+
+Host API 24 (core 2.12) appends `clock_peak` at offset 124. It writes three
+words: the MAIN timer, the MAIN audio interrupts counted so far and the
+longest since the previous call, in timer ticks, then starts the longest
+over. It is task-only and has one reader, System info; a module that calls
+it too takes part of System info's MPK window.

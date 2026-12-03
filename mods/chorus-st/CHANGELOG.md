@@ -1,9 +1,15 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.2.2.
+Generated from git history by `tools/changelog.py`. Latest version: 1.2.3.
+
+## 1.2.3 (2026-12-03)
+
+- Fix: expose Chorus Send as an LFO destination and fix sample free-space reporting (`0bf5ccf`, 2026-12-03)
+- Initialize Chorus after other bank modules accept (`3d6c0ac`, 2026-12-03)
 
 ## 1.2.2 (2026-11-20)
 
+- Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
 - Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
 - Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
 - Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)

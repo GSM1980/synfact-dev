@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * microtune-st: microtuning on the 12 audio tracks. See README.md.
  *
- * The host API 24 pitch service supplies the final MAIN pitches, voice
+ * The host API 25 pitch service supplies the final MAIN pitches, voice
  * owners and detune. The IRQ reads the active tuning table; SETTINGS
  * prepares the other table and publishes it in one pointer store.
  *
@@ -216,7 +216,7 @@ void mt_settings(void *menu)
 static int initialize(const struct st_smz_api *api)
 {
     const struct st_machine_host_api *h;
-    if (!api || !api->ui || !(h = api->ui->host) || h->version < 24 || !h->pitch ||
+    if (!api || !api->ui || !(h = api->ui->host) || h->version < 25 || !h->pitch ||
         !h->pitch->subscribe || !h->pitch->enable || !h->pitch->owners) return 1;
     mt_token = h->pitch->subscribe(mt_pitch);
     if (!mt_token) return 1;

@@ -1,11 +1,11 @@
 {
   "id": "system-info-st",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "title": "System info",
   "category": "Interface",
   "author": "GSM1980; Synfact; digihealth (irpina)",
   "license": "GPL-2.0-or-later",
-  "description": "SETTINGS switch and icon; header alternates CPU M / CPU A and RAM M / RAM A every two seconds. AUDIO readings require the companion built by build.py.",
+  "description": "SETTINGS switch and icon; one header line M% MPK% / A% APK%: MAIN and AUDIO load and their worst interrupt. AUDIO readings require the companion built by build.py.",
   "device": "syntakt",
   "os": "1.42",
   "sources": [

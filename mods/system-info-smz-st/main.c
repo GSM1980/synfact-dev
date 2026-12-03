@@ -6,6 +6,8 @@
 static const struct st_machine_host_api *si_host;
 #define ST_SYSTEM_INFO_MODULE 1
 #define core_clock_snapshot si_host->clock_snapshot
+/* Host API 24 (core 2.12): MAIN's worst audio interrupt; older cores show MPK --. */
+#define SI_CLOCK_PEAK(out) (si_host->version>=24 && si_host->clock_peak?(si_host->clock_peak(out),1):0)
 #define core_additem si_host->additem
 #define core_pool_busy si_host->pool_busy
 #define core_pool_query_owner si_host->query_owner

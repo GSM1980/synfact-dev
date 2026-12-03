@@ -8,9 +8,9 @@
       "date": "2026-12-03",
       "commits": [
         {
-          "sha": "8c9a17d",
+          "sha": "1ee1a92",
           "date": "2026-12-03",
-          "subject": "Add isolated MAIN pitch service and POLY-aware Microtune"
+          "subject": "Core 2.12.0 and System info 1.3.0: one line with MAIN and AUDIO peaks"
         }
       ]
     },

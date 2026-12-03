@@ -3,8 +3,8 @@
 Microtuning for the Syntakt's twelve audio tracks. Each factory scale sets
 twelve pitch-class offsets relative to the selected root.
 
-Build it with `--module mods/microtune-st` and use Synfact core 2.12.0 or later
-(host API 24).
+Build it with `--module mods/microtune-st` and use Synfact core 2.13.0 or later
+(host API 25). Update the experimental Microtune bank to 0.4.1 when upgrading.
 
 ## Use
 
@@ -45,7 +45,7 @@ python tools/microtune.py scl my-scale.scl --c NAME # as a C row
 
 ## How it works
 
-The [core pitch service](../../docs/ADAPTING.md#syntakt-core-212-main-pitch)
+The [core pitch service](../../docs/ADAPTING.md#syntakt-core-213-main-pitch)
 calls the module after stock note, glide and modulation processing. Microtune
 looks up each physical track's owner, maps the pitch without its UNISON
 detune, then restores that voice's offset. A new tuning is prepared in a

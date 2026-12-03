@@ -1,12 +1,33 @@
 {
   "id": "chorus-st",
   "title": "Chorus",
-  "latest": "1.2.2",
+  "latest": "1.2.3",
   "entries": [
+    {
+      "version": "1.2.3",
+      "date": "2026-12-03",
+      "commits": [
+        {
+          "sha": "0bf5ccf",
+          "date": "2026-12-03",
+          "subject": "Fix: expose Chorus Send as an LFO destination and fix sample free-space reporting"
+        },
+        {
+          "sha": "3d6c0ac",
+          "date": "2026-12-03",
+          "subject": "Initialize Chorus after other bank modules accept"
+        }
+      ]
+    },
     {
       "version": "1.2.2",
       "date": "2026-11-20",
       "commits": [
+        {
+          "sha": "cddaf24",
+          "date": "2026-12-03",
+          "subject": "Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0"
+        },
         {
           "sha": "3865c4b",
           "date": "2026-12-02",

@@ -1,0 +1,78 @@
+{
+  "id": "livemute-st",
+  "title": "Live mute",
+  "latest": "0.3.2",
+  "entries": [
+    {
+      "version": "0.3.2",
+      "date": "2026-12-02",
+      "commits": [
+        {
+          "sha": "d89c6c5",
+          "date": "2026-12-03",
+          "subject": "Document LIVE MUTE default and fix SGDK test"
+        },
+        {
+          "sha": "fa64e84",
+          "date": "2026-12-02",
+          "subject": "livemute-st 0.3.2: LIVE MUTE starts OFF"
+        }
+      ]
+    },
+    {
+      "version": "0.3.1",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "9ab83fb",
+          "date": "2026-11-26",
+          "subject": "livemute-st 0.3.1: version and README for the arrow fix Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01XXxBEEmGe97ZrHt79RzcVC"
+        }
+      ]
+    },
+    {
+      "version": "0.3.0",
+      "date": "2026-11-25",
+      "commits": [
+        {
+          "sha": "3aee5fb",
+          "date": "2026-11-26",
+          "subject": "livemute-st: LEFT/RIGHT read the amount from the right argument"
+        },
+        {
+          "sha": "00f26fe",
+          "date": "2026-11-25",
+          "subject": "livemute-st 0.3.0: keep LIVE MUTE in the core 2.9 preferences"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-11-24",
+      "commits": [
+        {
+          "sha": "e60e5de",
+          "date": "2026-11-24",
+          "subject": "livemute-st 0.2.0: SETTINGS > LIVE MUTE turns it on and off"
+        },
+        {
+          "sha": "49ebe48",
+          "date": "2026-11-24",
+          "subject": "livemute-st: tried on a unit"
+        }
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-11-24",
+      "commits": [
+        {
+          "sha": "4b435b7",
+          "date": "2026-11-24",
+          "subject": "livemute-st 0.1.0: muted tracks also ignore live notes"
+        }
+      ]
+    }
+  ],
+  "slug": "livemute-st"
+}
