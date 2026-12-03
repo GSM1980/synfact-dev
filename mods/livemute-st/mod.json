@@ -1,0 +1,8 @@
+{
+  "id": "livemute-st", "version": "0.3.2", "title": "Live mute",
+  "description": "With SETTINGS > LIVE MUTE enabled, muted tracks ignore live note-ons from MIDI in and the keys. Note-offs still pass. Defaults to OFF and keeps the selected value across power-off with core 2.9 or later.",
+  "author": "Safie Flato (steveflato)",
+  "device": "syntakt", "os": "1.42", "license": "GPL-2.0-or-later",
+  "sources": ["main.c"],
+  "smz_module": {"descriptor": "livemute_module"}
+}
