@@ -1,9 +1,14 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.10.1.
+Generated from git history by `tools/changelog.py`. Latest version: 2.11.0.
+
+## 2.11.0 (2026-12-03)
+
+- SP GRAIN 0.1.0, core 2.11.0 display marks, System info 1.2.0 (`2926bea`, 2026-12-03)
 
 ## 2.10.1 (2026-12-01)
 
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
 - Core 2.10.1: a missing library sample no longer blocks the pool (`727f607`, 2026-12-01)
 - Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
 

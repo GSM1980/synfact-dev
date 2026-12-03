@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.4.
 
 ## 0.4 (2026-12-01)
 
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
 - MD 0.4: sustain eight PI, TRX and EFM voices (`fdf364a`, 2026-12-01)
 - Update the MD 0.4 changelog (`3158535`, 2026-12-01)
 - Verify MD 0.4 against the validated DSP output (`4a4cc9a`, 2026-12-01)

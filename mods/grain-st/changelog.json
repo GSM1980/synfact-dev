@@ -1,0 +1,19 @@
+{
+  "id": "grain-st",
+  "title": "SP GRAIN",
+  "latest": "0.1.0",
+  "entries": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-03",
+      "commits": [
+        {
+          "sha": "2926bea",
+          "date": "2026-12-03",
+          "subject": "SP GRAIN 0.1.0, core 2.11.0 display marks, System info 1.2.0"
+        }
+      ]
+    }
+  ],
+  "slug": "grain-st"
+}

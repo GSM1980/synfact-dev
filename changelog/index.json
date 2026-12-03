@@ -26,7 +26,7 @@
       "slug": "core-st",
       "id": "core",
       "title": "core",
-      "latest": "2.10.1",
+      "latest": "2.11.0",
       "path": "mods/core-st"
     },
     {
@@ -42,6 +42,13 @@
       "title": "SY FM DTONE",
       "latest": "1.1.2",
       "path": "mods/fm-tone-st"
+    },
+    {
+      "slug": "grain-st",
+      "id": "grain-st",
+      "title": "SP GRAIN",
+      "latest": "0.1.0",
+      "path": "mods/grain-st"
     },
     {
       "slug": "icache-lock-st",
@@ -138,14 +145,14 @@
       "slug": "system-info-smz-st",
       "id": "system-info-smz-st",
       "title": "System info",
-      "latest": "1.1.3",
+      "latest": "1.2.0",
       "path": "mods/system-info-smz-st"
     },
     {
       "slug": "system-info-st",
       "id": "system-info-st",
       "title": "System info",
-      "latest": "1.1.3",
+      "latest": "1.2.0",
       "path": "mods/system-info-st"
     },
     {

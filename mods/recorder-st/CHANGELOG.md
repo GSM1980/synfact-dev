@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.4.3.
 
 ## 1.4.3 (2026-11-30)
 
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
 - Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
 - Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
 - Recorder 1.4.3: take in fixed high RAM, FX TRK source, slower knobs (`f72a95c`, 2026-11-30)

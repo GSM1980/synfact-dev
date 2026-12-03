@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.9.0.
 ## 0.9.0 (2026-12-02)
 
 - SY MnM 0.9.0: eight tracks of any TYPE (`f3e6bf4`, 2026-12-02)
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
 
 ## 0.8.2 (2026-11-24)
 

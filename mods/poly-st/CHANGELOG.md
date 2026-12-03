@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.11.0.
 
 ## 1.11.0 (2026-12-01)
 
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
 - POLY 1.11.0: UNISON SPREAD, 2-cent detune steps (`3a29529`, 2026-12-01)
 - Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
 - Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)

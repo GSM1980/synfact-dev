@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.6.2.
 
 ## 1.6.2 (2026-11-24)
 
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
 - Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
 - Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
 - Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
