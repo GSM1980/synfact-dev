@@ -32,11 +32,16 @@ void *fw_malloc(u32 n)
 {allocations++;return VirtualAlloc((void *)0x47000000u,n,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);}
 void fw_free(void *p){assert(VirtualFree(p,0,MEM_RELEASE));}
 void core_event_publish(const u32 *p)
-{u32 n=0,end;while(p[2*n])n++;end=2*n;assert(n==6+ST_NATIVE_OPERATION_LIMIT+(ST_NATIVE_OPERATION_LIMIT+3)/4+3);for(n=0;n<3;n++)*(const u32 **)p[4*n+2]=(const u32 *)p[4*n+3];
+{u32 n=0,end;while(p[2*n])n++;end=2*n;assert(n==6+ST_NATIVE_OPERATION_LIMIT+(ST_NATIVE_OPERATION_LIMIT+3)/4+4);for(n=0;n<3;n++)*(const u32 **)p[4*n+2]=(const u32 *)p[4*n+3];
  /* Route words first, then interest bytes and the page view. */
  for(n=12;n<12+2*ST_NATIVE_OPERATION_LIMIT;n+=2){assert(p[n+1]==((n-12)/2-ST_NATIVE_OPERATION_COUNT<2u?~0u:0));*(u32 *)p[n]=p[n+1];}
- for(;n<end-4;n+=2){assert(!p[n+1]);*(u32 *)p[n]=p[n+1];}
- for(;n<end;n+=2){assert(p[n+1]==~0u);*(u32 *)p[n]=p[n+1];}publish_calls++;}
+ for(;n<end-6;n+=2){assert(!p[n+1]);*(u32 *)p[n]=p[n+1];}
+ for(;n<end-2;n+=2){assert(p[n+1]==~0u);*(u32 *)p[n]=p[n+1];}
+ assert(!p[n+1]);*(u32 *)p[n]=p[n+1];publish_calls++;}
+#include <syntakt/pitch.h>
+const int *core_note_pitch_bias;
+unsigned char core_pitch_owners[ST_PITCH_TRACKS];
+#include "../mods/core-st/pitch.c"
 #include "../mods/core-st/modules.c"
 static int init(const struct st_smz_api *a){assert(a->version==2 && a->ui->version==4);init_calls++;return 0;}
 static int legacy_init(const struct st_smz_api *a){assert(a->version==1 && a->ui->version==4);init_calls++;return 0;}

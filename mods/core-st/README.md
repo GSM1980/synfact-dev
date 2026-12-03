@@ -1,4 +1,11 @@
-# Syntakt core 2.11.1
+# Syntakt core 2.12.0
+
+Host API 24 adds [MAIN pitch callbacks](../../docs/ADAPTING.md#syntakt-core-212-main-pitch)
+after the stock pitch loop and before digital and analog voice processing.
+The core runs the enabled callbacks in registration order. A block with no
+enabled callbacks takes the assembly fast path.
+
+## Core 2.11.1
 
 Chorus initializes after the other bank modules. If a module rejects the bank,
 the native LFO destinations stay intact.

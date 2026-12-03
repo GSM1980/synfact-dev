@@ -175,6 +175,20 @@ The stock-stream test itself uses ordinary integer instructions.
 
 ## Syntakt
 
+`test_st_pitch_emu.py --core BUILD --bank BANK --out REPORT` runs the
+linked pitch site, the real Microtune and POLY initializers, and the real
+core route and owner publication. It checks pitch edits, native register and
+branch replay, callback gating, independence from native interests, and
+detune across grouped voices. The owner map models a POLY group commit and
+the fixture supplies preference records. It reports executed instructions
+per block and during IRQ exclusion. Physical CPU percentage requires
+measurement on the instrument.
+
+`test_st_microtune.py` compares the factory tables and interpolation against
+an independent reference. `test_st_microtune_module.py` checks SETTINGS,
+preference records, whole-group selection, signed pitch excursions and the
+A4 anchor with the compiled ColdFire module.
+
 `tests/test_st_stock_stream_emu.py --core BUILD --out BUILD/stock-stream.json`
 executes the actual boot replacement, native sender loop, target page/wave
 code, task release hook and native CPU2 descriptor parser. It compares all

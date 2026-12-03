@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "2.11.1",
+  "version": "2.12.0",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -63,7 +63,9 @@
     "kit-meta.c",
     "kit-meta.s",
     "menu-events.s",
-    "preferences.c"
+    "preferences.c",
+    "pitch.c",
+    "pitch-hook.s"
   ],
   "defsym": {
     "DRAWALL": "0x40100992",
@@ -658,6 +660,12 @@
       "stock": "49f9800046884285",
       "op": "jmp",
       "target": "core_native_publish"
+    },
+    {
+      "addr": "0x400a4bb8",
+      "stock": "203943bdd4c8",
+      "op": "jmp",
+      "target": "core_pitch_hook"
     },
     {
       "addr": "0x400a4c46",

@@ -400,6 +400,9 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
         if 'poly_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
             run('POLY UNISON SPREAD publication (Unicorn)',[unicorn_python,'-B','tests/test_st_poly_spread_emu.py',
                 '--bank',out/'synfact-machines.smz4'])
+            if 'microtune_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+                run('MAIN pitch hook, Microtune and POLY (Unicorn)',[unicorn_python,'-B','tests/test_st_pitch_emu.py',
+                    '--core',out,'--bank',out/'synfact-machines.smz4','--out',out/'pitch.json'])
         run('module startup after native clearing (Unicorn)',[unicorn_python,'-B','tests/test_st_module_startup_emu.py',
             '--core',out,'--bank',out/'synfact-machines.smz4','--out',out/'module-startup.json'])
         if 'core:core_native_route_fill' in json.loads((out/'verification.json').read_text())['symbols']:

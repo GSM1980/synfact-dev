@@ -18,6 +18,10 @@ and verified before success; unchanged values cause no write. Native bank
 metadata is never changed. A valid committed legacy `/mods` file overlapping
 either sector prevents preference access/writes, preserving that file.
 
+Microtune uses key 4 for three words `{tuning, root, track_mask}` and key 5
+for one word `{a4_hz}`. Host API 24 adds the pitch service without changing
+the SMZ4 format or the preferences record layout.
+
 Core 2.7 / host API 18 adds SMZ module events **16, PATTERN_MENU** and **17,
 RELOAD_MENU**, with the same subscription record geometry; older core parsers
 reject them. Bank contract, envelope and feature bits are unchanged. See

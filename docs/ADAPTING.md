@@ -1,5 +1,24 @@
 # How to adapt your mod to the Syntakt
 
+## Syntakt core 2.12: MAIN pitch
+
+Host API 24 appends `host->pitch` (`syntakt/pitch.h`). A bank module
+registers a callback during init and enables its token from the task that owns
+its settings. Registration publishes only after the bank is accepted.
+Callbacks run in registration order once per 32-frame MAIN audio block.
+The core intercepts `400a4bb8`, after MAIN writes twelve Q16 pitches at
+`80004688`. It replays the displaced load and resumes at `400a4bbe`.
+
+The callback can edit the twelve physical-track pitches in place. The owner
+array maps each voice to the group's master, or to itself for a standalone
+track. The optional detune array lets transforms preserve native UNISON
+spacing by applying their map before restoring the voice's detune. The
+arrays are borrowed for the callback. Use bounded IRQ work and preserve
+the signed Q16 pitch representation, including modulation excursions.
+
+Microtune uses this service for per-track scale and A4 settings. The
+preferences in keys 4 and 5 retain the prototype's record layouts.
+
 ## Syntakt core 2.9: autonomous parameter storage
 
 Host API 20 appends `host->persistence` (`syntakt/persist.h`): borrowed

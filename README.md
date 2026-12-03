@@ -41,6 +41,7 @@ bank that can change without reinstalling the firmware:
 | [Third LFO](mods/lfo3-st) | a third LFO on every track |
 | [Arpeggiator](mods/arp-st) | a Digitone-style arpeggiator on the audio tracks |
 | [POLY](mods/poly-st) | polyphonic play for digital and compatible analog tracks |
+| [Microtune](mods/microtune-st) | per-track microtuning and A4 reference, with POLY group support |
 | [System info](mods/system-info-smz-st) | CPU and memory pages |
 | [Sample Manager](mods/sample-manager-st) | the sample pool and library, in folders |
 | [Kit bank](mods/kitload-st) | draft: the 128 kits of a chosen project (SETTINGS > KIT BANK, off by default) in RELOAD FROM PROJ, load and save; long press SETTINGS opens it |

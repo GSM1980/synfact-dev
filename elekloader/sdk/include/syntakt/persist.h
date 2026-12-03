@@ -18,4 +18,6 @@ struct st_persistence_api {
 #define ST_PREF_RECORDER 1u
 #define ST_PREF_KIT_BANK 2u
 #define ST_PREF_LIVE_MUTE 3u
+#define ST_PREF_MICROTUNE 4u
+#define ST_PREF_MICROTUNE_A4 5u
 #endif

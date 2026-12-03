@@ -68,7 +68,8 @@ and `memcpy` calls, which the freestanding core does not have).
 
 - Files: `sample-pool.c`, `hzfs.c`, `files.c`, `smz.c`, `storage.c`,
   `machine-boot.c`, `high-storage.c`, `boot-preimages.c`, `preferences.c`,
-  `factory-erase.c` (2.10: the factory erase, a storage transaction).
+  `factory-erase.c` (2.10: the factory erase, a storage transaction),
+  and `pitch.c` (2.12: the pitch subscriber registry and task controls).
   `preferences.c` is a storage transaction; its public encoder/task entry
   `core_preferences` is `CORE_HOT`, its bounded sector/CRC helpers are cold.
 - A function of those files that a tick, a draw, a key, an encoder or a native
@@ -77,7 +78,8 @@ and `memcpy` calls, which the freestanding core does not have).
   name, wave storage, code-used, readiness, validity, empty, stock-changed,
   wavetable (2.8),
   memory snapshot; the
-  bank's auto-confirm tick; the sample write guard. GCC does not inline a
+  bank's auto-confirm tick; the sample write guard; and `core_pitch_apply`,
+  the MAIN pitch dispatcher. GCC does not inline a
   function compiled at another level, so a hot function that calls a cold
   helper now calls it instead of inlining it (a few bytes either way).
 - Nothing else: machines, modules, pages, parameters, the UI (`sample-wave.c`,
@@ -156,6 +158,9 @@ Core 2.7+: the kit bank goes after COMP (or after Chorus without COMP):
 Optional Live mute (host API 10, core 0.12.22+; its setting persists from
 core 2.9): append `--module mods/livemute-st` after the kit bank (after COMP,
 or after Chorus, without it). See [livemute-st](../mods/livemute-st/README.md).
+
+Optional Microtune (core 2.12+) goes before the three MAIN optimization
+modules. Append `--module mods/microtune-st` there to build it into the bank.
 
 ```bash
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \

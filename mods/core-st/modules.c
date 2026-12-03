@@ -217,6 +217,9 @@ int core_event_native(u32 operation,const u32 *args,u32 *result)
 #endif
 u32 core_module_count,core_module_subscriptions;
 const struct st_modulation_cache *volatile core_modulation_cache;
+extern volatile u32 core_pitch_active;
+extern void core_pitch_begin(u32 *,u32);
+extern u32 core_pitch_finish(u32);
 /* STATE, LFO3 and MODULATION SKIP have a read-only boot preflight and
  * initialize after the ordinary modules. Chorus updates the native Sound
  * descriptor and falls back to native controls on refusal. Run its infallible
@@ -246,7 +249,7 @@ int core_event_view(u32 event,void *view,void *data,u32 id)
 }
 int core_modules_bind(const struct st_smz_module *mods,u32 count)
 {
-    u32 i,j,k,e,phase,old[ST_EV_COUNT],add[ST_EV_COUNT],used=0,total=0,patches[4*ST_EV_COUNT+2*NATIVE_WORDS+2*ST_NATIVE_OPERATION_LIMIT+7],n=0;
+    u32 i,j,k,e,phase,old[ST_EV_COUNT],add[ST_EV_COUNT],used=0,total=0,patches[4*ST_EV_COUNT+2*NATIVE_WORDS+2*ST_NATIVE_OPERATION_LIMIT+9],n=0;
     u32 *memory,*dst,*lists[ST_EV_COUNT];struct st_smz_api api={1,&core_machine_ui_api};
     core_machine_input_reset();
     core_audio_idle_reset();
@@ -254,8 +257,9 @@ int core_modules_bind(const struct st_smz_module *mods,u32 count)
     for(e=0;e<ST_EV_COUNT;e++){old[e]=add[e]=0;while(events[e].list[old[e]])old[e]++;}
     for(i=0;i<count;i++)for(j=0;j<mods[i].count;j++)add[ST_EV_INDEX(mods[i].subscriptions[j].event)]++;
     for(e=0;e<ST_EV_COUNT;e++)if(add[e])total+=old[e]+add[e]+1;
-    memory=total?fw_malloc(total*4):0;
-    if(total && (u32)memory<0x40000000u)return 0;
+    memory=(total+count)?fw_malloc((total+count)*4):0;
+    if((total+count) && (u32)memory<0x40000000u)return 0;
+    core_pitch_begin(memory?memory+total:0,count);
     for(phase=0;phase<3;phase++)for(i=0;i<count;i++){
         if(module_init_phase(mods[i].name)!=phase)continue;
         /* Legacy initializers may require exactly version 1. Only a module
@@ -268,6 +272,7 @@ int core_modules_bind(const struct st_smz_module *mods,u32 count)
         }
         if((u32)mods[i].init!=0xffffffffu && mods[i].init(&api)){
             core_machine_input_reset();core_audio_idle_reset();core_modulation_cache=0;
+            core_pitch_finish(0);
             if(memory)fw_free(memory);return 0;}
     }
     for(e=0;e<ST_EV_COUNT;e++)if(add[e]){
@@ -295,6 +300,7 @@ int core_modules_bind(const struct st_smz_module *mods,u32 count)
      scope=relation_scope(list);
      *q++=(u32)&core_relation_scope;*q++=scope;
      *q++=(u32)&core_relation_offsets;*q++=scope==~0u?~0u:relation_offsets;n=(u32)(q-patches);}
+    patches[n++]=(u32)&core_pitch_active;patches[n++]=core_pitch_finish(1);
     patches[n]=0;core_event_publish(patches);
     /* Both C context/native lists and assembly operands publish inside the
      * SAME IRQ exclusion. A new render subscriber must never observe an old
