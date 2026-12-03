@@ -1,6 +1,7 @@
 # System info for Syntakt OS 1.41
 
-Desktop OS 1.42 release: **1.1.2**, based on remote main `f48f3ab`.
+Desktop OS 1.42 release: **1.3.0** (core 2.12): one line, MAIN's worst
+interrupt, no RAM. Previous: 1.1.2, based on remote main `f48f3ab`.
 Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).
 
 Current desktop target: **Syntakt OS 1.42 / core 2.0**. Rebuild this mod in a
@@ -9,16 +10,19 @@ new bank; older hardware measurements below refer to the previous OS. See
 
 Adds an info icon and `SYSTEM INFO: OFF/ON` to SETTINGS. Press YES on the
 row to toggle. OFF is the power-on default; the setting is temporary.
-The header alternates every two seconds between:
+The header shows one line, always the same (1.3.0; it no longer alternates
+with a RAM page):
 
 ```
-CPU M xx% A xx% PK xx%
-RAM M xx% RAM A xx%
+Mxx% MPKxx% / Axx% APKxx%
 ```
 
-Both labels fit in the title area using a 3x5 font. Values update about
-once per second; `--%` means unavailable, warming up, or rejected by the
-collector's checks. The left track/level area is retained.
+M and A are the MAIN and AUDIO load, MPK and APK the worst interrupt of each
+since the last reading. It fits in the title area in a 3x5 font, with
+2-pixel spaces: the widest line, `M100% MPK999% / A100% APK999%`, ends at the
+screen's last column. Values update about once per second; `--%` means
+unavailable, warming up, or rejected by the collector's checks (MPK reads
+`--%` on a core before 2.12). The left track/level area is retained.
 
 ## Current placement (core 0.12)
 
@@ -63,16 +67,14 @@ interrupt separately. The telemetry layer adds no machines or project fields.
 
 | Reading | Meaning |
 |---|---|
-| CPU M | 100% minus parked idle time; time in the MAIN audio interrupt during idle counts as busy. Other interrupts are not separately attributed. |
-| CPU A | Time in AUDIO's instrumented block interrupt divided by elapsed AUDIO timer ticks; work outside that path is excluded. |
-| PK | 1.2.0 (core 2.11): the longest AUDIO block interrupt since the last reading, as a share of one block period (the elapsed AUDIO timer ticks over the blocks in between). CPU A is a mean over hundreds of blocks; a single block above 100 here was late, which is heard as a break even when CPU A reads well under 100. Shown up to 999. |
-| RAM M | Native committed DDR reservations minus validated free buddy blocks, counted once; the heap is inspected under its own native mutex. |
-| RAM A | Static AUDIO reservation plus the stack depth observed at the meter entry; not a full deepest-stack scan or sample occupancy. |
+| M | 100% minus parked idle time; time in the MAIN audio interrupt during idle counts as busy. Other interrupts are not separately attributed. |
+| A | Time in AUDIO's instrumented block interrupt divided by elapsed AUDIO timer ticks; work outside that path is excluded. |
+| APK | 1.2.0 (core 2.11): the longest AUDIO block interrupt since the last reading, as a share of one block period (the elapsed AUDIO timer ticks over the blocks in between). A is a mean over hundreds of blocks; a single block above 100 here was late, which is heard as a break even when A reads well under 100. Shown up to 999. |
+| MPK | 1.3.0 (core 2.12, host API 24 `clock_peak`): the same for MAIN. The core times every MAIN audio interrupt (`core_render_in` to the end of `core_render_out`, the `ev_render_in`/`ev_render_out` handlers and the stock interrupt between them, with any higher interrupt that cuts in) and keeps the longest and the count; MPK is the longest over one interrupt period (elapsed MAIN timer ticks over the interrupts in between). MAIN's audio interrupt is most of MAIN's load, so above 100 MAIN was late for a block even if M reads lower. Shown up to 999. |
 
-RAM uses 128 MiB per processor. Native reservations make a high idle value
-normal (MAIN roughly 85% minimum, AUDIO roughly 50%). RAM is committed memory,
-not a count of active sounds or samples. Neither RAM collector claims unused
-addresses are safe for allocation.
+1.3.0 removes the RAM readings (and the buddy-heap walk behind RAM M): they
+showed committed reservations, high and nearly constant, not what a project
+uses.
 
 MAIN sends only read-only CMD4 queries via the post-boot FPGA page window
 (`MAIN 10000800`, `AUDIO 00000800`). Each query clears the extension, commits
@@ -114,7 +116,7 @@ The accounting was inspired by irpina/digihealth, reference commit
 
 The 9x9 info icon is a hand-rasterized adaptation of Google
 Material Symbols “info” (outlined), Apache-2.0; see `LICENSE-icon.txt`.
-This port removes the additional peak/FM/version pages, replaces the native
+This port removes the additional FM/version pages, replaces the native
 text renderer with a compact font, uses elekloader subscriptions, and reduces
 the AUDIO bridge to a read-only meter. Firmware-derived outputs are not source
 files and must never be committed.

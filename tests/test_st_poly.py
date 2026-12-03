@@ -59,9 +59,10 @@ def verify(folder,synfact=None):
            'core_pool_busy','core_pool_query_owner','core_native_original','core_machine_telemetry',
            'core_native_profile','core_native_interest_set','core_native_page_view_set']
     names+=['core_parameter_provider_set','core_native','core_sample_pool_api']
-    assert read(address('core_machine_host_api'),92)==struct.pack('>23I',23,*[address(n) for n in names])
-    assert read(address('core_machine_host_api')+108,16)==struct.pack('>4I',*[address(n) for n in (
-        'core_native_relation_scope','core_voice_groups','core_voice_groups_set','core_modulation_cache')])
+    assert read(address('core_machine_host_api'),92)==struct.pack('>23I',24,*[address(n) for n in names])
+    assert read(address('core_machine_host_api')+108,20)==struct.pack('>5I',*[address(n) for n in (
+        'core_native_relation_scope','core_voice_groups','core_voice_groups_set','core_modulation_cache',
+        'core_clock_peak')])   # host API 24 (core 2.12): clock_peak
     assert not any(n.startswith('system-info-st:') for n in symbols)
     for name in ['native.c','native.s','view-draw.s']:
         assert r['instructions'][name]['instructions']>0

@@ -1,12 +1,17 @@
-/* Actual System info C; only the native clock/RAM/UI boundaries are doubled. */
+/* Actual System info C; only the native clock/UI boundaries are doubled. */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
-static unsigned int snapshots,ram_calls,invalidations,draws;
+static unsigned int snapshots,peaks,peak_longest=95,peak_on=1,invalidations,draws;
 static unsigned int core_pool_busy[1]={1},core_pool_query_owner[1];
 static void core_clock_snapshot(unsigned int *out)
 {snapshots++;out[0]=snapshots*100000u;out[1]=snapshots*20000u;out[2]=0;}
+/* Host API 24: 1000 MAIN audio interrupts per 100000 timer ticks, so a period
+ * of 100 ticks; the longest starts over at each call. */
+static int clock_peak(unsigned int *out)
+{if(!peak_on)return 0;peaks++;out[0]=peaks*100000u;out[1]=peaks*1000u;out[2]=peak_longest;return 1;}
+#define SI_CLOCK_PEAK(out) clock_peak(out)
 static void core_additem(void *menu,const void *row){(void)menu;(void)row;}
 static void fw_invalidate(void *view){(void)view;invalidations++;}
 static void fw_fillrect(void *b,int a,int c,int d,int e,unsigned int f)
@@ -40,17 +45,23 @@ int main(void)
     memcpy(bank_list,"arp-st",6);memcpy(bank_list+24,"1.1",3);bank_ptr=bank_list;
     assert(!step() && !snapshots);toggle_meters();assert(enabled && !list_open);
     /* First paint is immediate, even though the first measurement is later. */
-    assert(step() && !strcmp(line,"CPU M --% A --% PK --%"));
+    assert(step() && !strcmp(line,"M--% MPK--% / A--% APK--%"));
     for(i=2;i<=1800;i++)paints+=!!step();
-    assert(snapshots==60 && ram_calls==60 && paints==30 && !page);
-    assert(values[0]==80 && !strcmp(line,"CPU M 80% A --% PK --%"));
+    /* One line now: it repaints once, when the first readings arrive. */
+    assert(snapshots==60 && peaks==60 && paints==1);
+    assert(values[0]==80 && values[1]==95 && !strcmp(line,"M80% MPK95% / A--% APK--%"));
+    peak_longest=130;update();assert(values[1]==130); /* a late MAIN interrupt reads above 100 */
+    peak_longest=95;update();
     ctrl[0x20]=7;si_tick(ctrl);assert(ctrl[0x20]==7); /* Keep native invalidations. */
     before=draws;si_draw(0,0);assert(draws>before);before=draws;
     si_draw(0,0);assert(draws>before); /* Never suppress a requested native draw. */
-    page=0;values[0]=values[1]=100;values[4]=250;assert(format());
-    assert(!strcmp(line,"CPU M 100% A 100% PK 250%") && strlen(line)<sizeof(line));
-    assert(!format());values[4]=UNKNOWN;page=1;values[2]=values[3]=100;assert(format());
-    assert(!strcmp(line,"RAM M 100% RAM A 100%"));
+    values[0]=values[2]=100;values[1]=values[3]=999;assert(format());
+    assert(!strcmp(line,"M100% MPK999% / A100% APK999%") && strlen(line)<sizeof(line));
+    assert(!format());values[1]=values[3]=UNKNOWN;assert(format());
+    assert(!strcmp(line,"M100% MPK--% / A100% APK--%"));
+    /* The longest line fits the header: its last glyph starts at x 124. */
+    {int x=20;const char *s="M100% MPK999% / A100% APK999%";for(;s[1];s++)x+=*s==' '?2:4;assert(x==124 && glyph(*s));}
+    assert(glyph('/')==font[40]);
     /* Polling/acceptance of the AUDIO query still occurs between UI updates. */
     core_pool_busy[0]=0;step();generation=pending;assert(generation && core_pool_query_owner[0]==2);
     step();assert(pending==generation && audio_age==1);
@@ -60,9 +71,11 @@ int main(void)
     /* Core 2.11, PK: the longest block over one block period (elapsed / blocks). */
     audio_primed=1;audio_previous[0]=0;audio_previous[1]=0;audio_previous[2]=0;audio_age=0;
     audio[0]=65000;audio[1]=100000;audio[2]=0x48000000u;audio[3]=1000;audio[4]=1;audio[5]=98;
-    update();assert(values[1]==65 && values[4]==98);
+    update();assert(values[2]==65 && values[3]==98);
     audio_previous[0]=0;audio_previous[1]=0;audio_previous[2]=0;audio[3]=1000;audio[5]=150;audio_primed=1;
-    update();assert(values[4]==150);
+    update();assert(values[3]==150);
+    /* A core before 2.12 (host API 23) has no clock_peak: MPK stays --. */
+    peak_on=0;update();assert(values[1]==UNKNOWN && values[0]==80);peak_on=1;
     step();assert(pending && pending!=generation);
     /* OFF requests one removal paint and cancels its own mailbox lease. */
     toggle_meters();assert(!enabled && !pending && !core_pool_query_owner[0]);
@@ -70,7 +83,7 @@ int main(void)
     for(i=0;i<120;i++)assert(!step());
     assert(snapshots==before);before=draws;si_draw(0,0);assert(draws==before);
     core_pool_busy[0]=1;toggle_meters();assert(step());
-    assert(!strcmp(line,"CPU M --% A --% PK --%"));
+    assert(!strcmp(line,"M--% MPK--% / A--% APK--%"));
     /* The list: METERS, the core, then each bank mod; ENC A and the arrows move the cursor,
      * YES on METERS toggles it, NO closes. Its screen paints. */
     {char text_line[48];
@@ -85,5 +98,5 @@ int main(void)
     assert(key(KEY_NO,1)==1 && !list_open);assert(key(KEY_NO,0)==1);assert(key(KEY_YES,0)==0);
     assert(enc(1,1)==0);
     }
-    puts("PASS: 1800 ticks / 60 unchanged measurement windows / 30 redraw requests; identical text suppressed; page flips, first paint, OFF cleanup, 100%, AUDIO polling and native redraws retained");
+    puts("PASS: 1800 ticks / 60 measurement windows / 1 redraw request for steady readings; one line M% MPK% / A% APK%, MAIN and AUDIO peaks, first paint, OFF cleanup, 100%/999%, AUDIO polling and native redraws retained");
 }

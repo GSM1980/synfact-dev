@@ -1,4 +1,16 @@
-# Syntakt core 2.11.1
+# Syntakt core 2.12.0
+
+**The worst MAIN audio interrupt in System info.** The core now times every
+MAIN audio interrupt (`accounting.s`: from `core_render_in` to the end of
+`core_render_out`) and keeps the count and the longest. Host API 24 appends
+`clock_peak` at offset 124: `{MAIN timer, interrupts, longest since the
+previous call}`, after which the longest starts over. System info 1.3.0 shows
+it as MPK, the longest over one interrupt period (above 100 MAIN was late for
+a block), beside AUDIO's APK, on one line `M% MPK% / A% APK%`. The cost is a
+counter, a compare and the timer read the idle accounting already did, inside
+each MAIN audio interrupt.
+
+## Core 2.11.1
 
 Chorus initializes after the other bank modules. If a module rejects the bank,
 the native LFO destinations stay intact.

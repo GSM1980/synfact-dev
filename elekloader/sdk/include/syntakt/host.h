@@ -180,5 +180,11 @@ struct st_machine_host_api {
     /* API 23: one retained cache descriptor, installed at bank init. A failed
      * bank bind clears the slot. A null slot leaves group modulation native. */
     const struct st_modulation_cache *volatile *modulation_cache;
+    /* API 24 (core 2.12): MAIN's worst audio interrupt. out[3] = {MAIN
+     * timer, MAIN audio interrupts counted, the longest since the previous
+     * call in timer ticks}; the longest starts over. Task-only, one reader
+     * (System info). The longest times the interrupts over the elapsed timer
+     * is that interrupt as a share of its period. */
+    void (*clock_peak)(unsigned int *);
 };
 #endif

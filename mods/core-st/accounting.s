@@ -3,9 +3,11 @@
 | OS 1.42 only. The scheduler has saved all registers before this site.
 | D2-D4 are scratch here; A0 is the incoming TCB and must survive.
 | core_clock_snapshot(out[3]) -> {timer, idle, MAIN audio IRQ inside idle}.
+| core_clock_peak(out[3]) (core 2.12) -> {timer, MAIN audio IRQs, the longest
+| since the last call}; the longest starts over.
 | UI/task context; a short SR critical section makes the snapshot consistent.
         .section .run,"ax"
-        .globl core_task_switch, core_clock_snapshot
+        .globl core_task_switch, core_clock_snapshot, core_clock_peak
 core_task_switch:
         move.l 0xfc07000c,%d2
         move.l 0x454e49a8,%d3
@@ -56,6 +58,21 @@ core_clock_snapshot:
         move.w %d1,%sr
         rts
 
+core_clock_peak:
+        move.l 4(%sp),%a0
+        moveq #0,%d1
+        move.w %sr,%d1
+        move.w #0x2700,%sr
+        move.l 0xfc07000c,%d0
+        move.l %d0,(%a0)+
+        move.l core_clock+28,%d0
+        move.l %d0,(%a0)+
+        move.l core_clock+24,%d0
+        move.l %d0,(%a0)
+        clr.l core_clock+24
+        move.w %d1,%sr
+        rts
+
 | ev_render_in/out: void f(void), MAIN audio interrupt, level 5.
 | Both preserve the stock register frame; handlers must be bounded, no heap/IO.
         .globl core_render_in,core_render_out
@@ -93,14 +110,18 @@ core_render_out_table:
         movea.l %d0,%a0
         jsr (%a0)
         bra.s 1b
-2:      tst.l core_clock+20
-        beq.s 3f
-        move.l 0xfc07000c,%d0
+2:      move.l 0xfc07000c,%d0          | this interrupt's length
         sub.l core_clock+12,%d0
+        addq.l #1,core_clock+28        | core 2.12: count it, keep the longest
+        cmp.l core_clock+24,%d0
+        bls.s 5f
+        move.l %d0,core_clock+24
+5:      tst.l core_clock+20
+        beq.s 3f
         add.l %d0,core_clock+16
 3:      movem.l -164(%a6),%d0-%a5
         jmp 0x400a551e
 
         .section .bss
         .balign 4
-core_clock: .skip 24
+core_clock: .skip 32                   | +24 longest IRQ, +28 IRQs (core 2.12)

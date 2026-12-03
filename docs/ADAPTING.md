@@ -895,3 +895,9 @@ entry. POLY calls `scope` under MAIN exclusion with its shared slave mask and
 the native guarded fallback. Only shared controller modulation uses `apply`.
 The stock path remains the entry for independent tracks and banks without a
 shared group. The core clears the cache slot if binding the bank fails.
+
+Host API 24 (core 2.12) appends `clock_peak` at offset 124. It writes three
+words: the MAIN timer, the MAIN audio interrupts counted so far and the
+longest since the previous call, in timer ticks, then starts the longest
+over. It is task-only and has one reader, System info; a module that calls
+it too takes part of System info's MPK window.
