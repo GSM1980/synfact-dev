@@ -217,18 +217,17 @@ int core_event_native(u32 operation,const u32 *args,u32 *result)
 #endif
 u32 core_module_count,core_module_subscriptions;
 const struct st_modulation_cache *volatile core_modulation_cache;
-/* These two audited modules write resident code during init. Their stock
- * preimages are checked by machine-boot.c before any initializer runs, and
- * they initialize after every module that may reject for an API/resource
- * reason. Subscription order below stays in the bank's original order. */
-/* Initialization only: the two names have different initial bytes. Select
- * one candidate, then compare the complete string in a shared pointer loop;
- * avoid duplicating the comparison in the resident initializer. */
-static int patching_module(const char *name)
+/* STATE, LFO3 and MODULATION SKIP have a read-only boot preflight and
+ * initialize after the ordinary modules. Chorus updates the native Sound
+ * descriptor and falls back to native controls on refusal. Run its infallible
+ * initializer last so a rejected bank cannot expose CHO without its mixer
+ * subscribers. Subscription order stays in the bank's original order. */
+static u32 module_init_phase(const char *name)
 {
-    const char *wanted=*name=='L'?"LFO3":*name=='S'?"STATE":"MODULATION SKIP";
+    u32 phase=*name=='C'?2u:1u;
+    const char *wanted=phase==2?"CHORUS":*name=='L'?"LFO3":*name=='S'?"STATE":"MODULATION SKIP";
     while(*name && *name==*wanted){name++;wanted++;}
-    return *name==*wanted;
+    return *name==*wanted?phase:0;
 }
 /* Reuse the published collection, selecting only subscribers that requested
  * its native-view context. No module scan, input registry or retained view. */
@@ -257,8 +256,8 @@ int core_modules_bind(const struct st_smz_module *mods,u32 count)
     for(e=0;e<ST_EV_COUNT;e++)if(add[e])total+=old[e]+add[e]+1;
     memory=total?fw_malloc(total*4):0;
     if(total && (u32)memory<0x40000000u)return 0;
-    for(phase=0;phase<2;phase++)for(i=0;i<count;i++){
-        if((u32)patching_module(mods[i].name)!=phase)continue;
+    for(phase=0;phase<3;phase++)for(i=0;i<count;i++){
+        if(module_init_phase(mods[i].name)!=phase)continue;
         /* Legacy initializers may require exactly version 1. Only a module
          * explicitly requesting native-view events needs service version 2. */
         api.version=1;

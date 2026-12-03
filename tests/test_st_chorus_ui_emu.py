@@ -34,6 +34,7 @@ LONG_NAMES = ['Depth', 'Speed', 'High-pass', 'Width', 'Delay Send', 'Reverb Send
 SLOTS = [0x1a, 0x24, 0x27, 0x29, 0x2a, 0x37, 0x46]
 STUBS = {0x401bf31e: 'string', 0x4010394c: 'new', 0x40103958: 'free', 0x4003a244: 'page_draw',
          0x401036d0: 'new', 0x401038d6: 'free',
+         0x4018837a: 'stock_format',  # needs the native text runtime beyond this call
          0x400f72be: 'bitmap', 0x400f8f70: 'blit', 0x40011e7c: 'stock_dial', 0x40042ce8: 'stock_reverb_draw'}
 CALLEE = [UC_M68K_REG_D2, UC_M68K_REG_D3, UC_M68K_REG_D4, UC_M68K_REG_D5, UC_M68K_REG_D6, UC_M68K_REG_D7,
           UC_M68K_REG_A2, UC_M68K_REG_A3, UC_M68K_REG_A4, UC_M68K_REG_A5, UC_M68K_REG_A6]
@@ -187,9 +188,15 @@ def test_install_refusal(core, bank):
     assert m.word(m.sym['chorus_refused']) == 2
     assert m.read(record, 52) == descriptor
     assert [(at, m.read(at, len(raw))) for at, raw in before] == before
-    for fn, args in ((0x40012b24, (0, SEND)), (0x40011a82, (W, SEND)),
-                     (0x4007ba2a, (SEND,)), (0x4007bbe2, (SEND, 0x4080))):
+    for fn, args in ((0x40012b24, (0, SEND)), (0x40011a82, (W, SEND)), (0x4007ba2a, (SEND,))):
         assert m.call(fn, *args) == stock.call(fn, *args), hex(fn)
+    formats = []
+    for c in (m, stock):
+        c.log.clear()
+        assert c.call(0x4007bbe2, SEND, 0x4080) == 0x41b9fbcc
+        assert len(c.log) == 1 and c.log[0][0] == 'stock_format'
+        formats.append(c.log[0][1][:3])
+    assert formats[0] == formats[1] and formats[0][1] == 0x4080
     dial_logs = []
     for c in (m, stock):
         c.log.clear()
@@ -197,6 +204,31 @@ def test_install_refusal(core, bank):
         dial_logs.append(c.log[:])
     assert dial_logs[0] == dial_logs[1]
     print('PASS: unexpected CHO descriptor refuses atomically before all five hook sites')
+
+
+def test_bank_activation(core, bank):
+    modules, name, lfo_init = W + 0x1000, W + 0x1080, W + 0x1100
+    record = 0x4022d83c + 52 * SEND
+    for accepted in (False, True):
+        m = Machine(core, bank)
+        m.u.mem_write(name, b'LFO3\0')
+        m.u.mem_write(lfo_init, struct.pack('>HH', 0x7000 if accepted else 0x7001, 0x4e75))
+        # Chorus comes first in file order. Substitute a controlled return
+        # value for the late LFO3 initializer and run the real Chorus init.
+        row = m.read(m.sym['chorus_module'], 16)
+        m.u.mem_write(modules, row + struct.pack('>4I', name, lfo_init, 0xffffffff, 0))
+        descriptor = m.read(record, 52)
+        send_list = m.cs['core:events'] + 12 * 8
+        old_list = m.word(send_list)
+        assert m.call(m.cs['core:core_modules_bind'], modules, 2) == int(accepted)
+        if accepted:
+            assert m.word(record + 0x24) == 0xe00
+            assert m.string(m.word(record + 0x30)) == 'CHO'
+            assert m.word(m.word(send_list)) == m.sym['chorus_sends']
+        else:
+            assert m.read(record, 52) == descriptor
+            assert m.word(send_list) == old_list
+    print('PASS: failed bank bind preserves the native CHO descriptor and mixer list')
 
 
 def test_metadata(m, stock):
@@ -385,6 +417,7 @@ def main():
     p.add_argument('--bank', type=Path, required=True)
     a = p.parse_args()
     m, stock = Machine(a.core, a.bank), Machine(a.core)
+    test_bank_activation(a.core, a.bank)
     test_install_refusal(a.core, a.bank)
     init(m)
     test_sites(m, stock)

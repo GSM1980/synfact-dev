@@ -19,6 +19,7 @@ from elekloader.sdk import elf
 from unicorn.m68k_const import *
 
 BANK,DESCRIPTORS=0x47080000,0x49000000
+PATCHERS=('STATE','LFO3','MODULATION SKIP')
 
 class Startup(Core):
     def __init__(self,folder,bank,mode):
@@ -63,7 +64,7 @@ class Startup(Core):
                 self.modules.append((label,init,subscriptions))
                 if init!=0xffffffff:self.init_entries[init]=label
             self.count=len(self.modules)
-            if mode=='reject':self.fail_name=next(n for n,_,_ in self.modules if n not in ('STATE','LFO3','MODULATION SKIP'))
+            if mode=='reject':self.fail_name=next(n for n,_,_ in self.modules if n not in PATCHERS and n!='CHORUS')
         self.fail_alloc=mode=='no_memory'
 
     def c_string(self,at):
@@ -118,9 +119,11 @@ class Startup(Core):
             assert self.word(self.sym['core:core_module_count'])==self.count
             assert self.word(self.sym['core:core_module_subscriptions'])==sum(len(x) for _,_,x in self.modules)
             if mode!='empty':
-                ordinary=[n for n,init,_ in self.modules if init!=0xffffffff and n not in ('STATE','LFO3','MODULATION SKIP')]
-                patchers=[n for n,init,_ in self.modules if init!=0xffffffff and n in ('STATE','LFO3','MODULATION SKIP')]
-                assert self.initialized==ordinary+patchers
+                names=[n for n,init,_ in self.modules if init!=0xffffffff]
+                ordinary=[n for n in names if n not in PATCHERS and n!='CHORUS']
+                patchers=[n for n in names if n in PATCHERS]
+                chorus=[n for n in names if n=='CHORUS']
+                assert self.initialized==ordinary+patchers+chorus
                 for i in range(self.event_count):
                     ptr=self.word(self.sym['core:events']+8*i)
                     if i!=11:

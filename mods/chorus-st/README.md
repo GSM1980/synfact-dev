@@ -4,6 +4,8 @@ Version **1.2.3** exposes the track's AMP chorus send as **CHO** in the LFO
 destination list, including LFO3 when installed. It uses the existing Sound
 slot, so routing follows the track. The seven settings on REVERB page 2 are
 shared across the kit. Rebuild the Chorus bank to get the change.
+Core 2.11.1 initializes Chorus after the other modules have accepted the
+bank, so a failed bank load leaves the native LFO destinations intact.
 
 On host API 16 (core 2.4 and later), Chorus uses shared global Kit
 has/get/set rather than installing those three sites. Use core 2.2 or later
