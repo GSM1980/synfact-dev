@@ -1,11 +1,18 @@
 # Live mute (livemute-st)
 
-**0.3.1.** 0.2.0 was tried on a unit (OS 1.42, core 2.7.0, an OXI ONE mk2 sequencing over MIDI): muted tracks go quiet, LIVE MUTE OFF restores the stock behaviour. 0.3.0 (the setting kept in the core 2.9 preferences) was tried on a unit too. 0.3.1 fixes the row's LEFT and RIGHT arrows (the OS passes the step as the third argument of the change callback) and was tried on a unit. 0.3.2 starts OFF: nothing changes until LIVE MUTE is turned on, and a choice already kept in the preferences stays as it is.
+**0.3.2.** LIVE MUTE defaults to OFF. A choice already saved in the core's
+preferences is used at startup.
+
+0.2.0 was tried on a unit (OS 1.42, core 2.7.0, an OXI ONE mk2 sequencing
+over MIDI): muted tracks go quiet, LIVE MUTE OFF restores the stock behaviour.
+0.3.0 (the setting kept in the core 2.9 preferences) was tried on a unit too.
+0.3.1 fixes the row's LEFT and RIGHT arrows (the OS passes the step as the
+third argument of the change callback) and was tried on a unit.
 
 On the Syntakt, MUTE stops a track's sequencer trigs but not live notes:
 a track played from MIDI in (an external sequencer such as an OXI ONE) or
-from the trig keys in KEYBOARD mode keeps sounding while muted. With this
-module in the bank, a muted track also ignores live notes.
+from the trig keys in KEYBOARD mode keeps sounding while muted. When LIVE
+MUTE is enabled, a muted track also ignores live note-ons.
 
 - **What counts as muted** is exactly what the sequencer itself mutes: the
   track mutes, every track but the soloed ones while a solo is on, and the
@@ -15,10 +22,10 @@ module in the bank, a muted track also ignores live notes.
   note already sounding when you mute keeps its tail, as with the sequencer.
 - **Sequencer trigs** are untouched: the OS already mutes them.
 - **SETTINGS > LIVE MUTE** turns it on and off: YES toggles, LEFT/RIGHT
-  set OFF/ON. It is OFF until you turn it on, so a bank with the module
-  behaves as stock at first. With core 2.9 (host API 20) the choice is kept across power-off in
-  the core's preferences, key `ST_PREF_LIVE_MUTE` (3); on older cores it
-  lasts until power-off. OFF is the stock behaviour. Leaving the module out of the bank is OFF too.
+  set OFF/ON. It defaults to OFF. With core 2.9 or later (host API 20 or
+  later), the choice is kept across power-off in the core's preferences,
+  key `ST_PREF_LIVE_MUTE` (3). On older cores it lasts until power-off.
+  OFF is the stock behaviour. Leaving the module out of the bank is OFF too.
 - ARP on a muted track: its live arps are muted too (their notes are live
   notes); sequence arps were already muted by the OS.
 

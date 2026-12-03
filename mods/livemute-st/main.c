@@ -10,10 +10,10 @@
  * trigs and every other event pass, so nothing is left hanging. MAIN IRQ;
  * reads three OS words, writes nothing.
  *
- * SETTINGS > LIVE MUTE turns it on and off (YES, or LEFT/RIGHT). ON until
- * changed, since a bank with the module asks for it. With host API 20 (core
- * 2.9) the choice is kept in the core's preferences (key ST_PREF_LIVE_MUTE)
- * across power-off; before it, until power-off.
+ * SETTINGS > LIVE MUTE turns it on and off (YES, or LEFT/RIGHT). It defaults
+ * to OFF. From core 2.9 (host API 20), the choice is kept across power-off in
+ * the core's preferences (key ST_PREF_LIVE_MUTE). On older cores it lasts
+ * until power-off.
  */
 #include <syntakt/modules.h>
 #include <syntakt/host.h>

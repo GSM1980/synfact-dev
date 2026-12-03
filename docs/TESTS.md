@@ -948,8 +948,8 @@ against the OS's mute words (80003048, 8000304c, 43bdd828): a live note-on on
 a muted track is consumed; unmuted tracks, sequencer trigs, releases, the FX
 track and other operations pass; solo and the pattern/song mute count; init
 refuses host API < 10 and registers NOTE_ACCEPT only; SETTINGS > LIVE MUTE
-starts ON, YES toggles, LEFT/RIGHT set it, each redraws, and OFF passes every
-note; with host API 20 the setting is read from the core preferences (key 3)
-at start and written on each change, a stored value other than 0/1 is
-ignored, and older hosts leave the preferences alone. Without a ColdFire
-compiler it is skipped.
+starts OFF, YES toggles, LEFT/RIGHT set it, each redraws, and OFF passes every
+note. With host API 20 or later, the setting is read from the core preferences
+(key 3) at startup and written on each change. An absent or invalid preference
+leaves LIVE MUTE OFF, and a saved ON or OFF is restored. Older hosts leave the
+preferences alone. Without a ColdFire compiler it is skipped.
