@@ -87,6 +87,23 @@ Deletion removes the entry and its reserved associations, then commits the
 catalogue. PCM is left in place. An extent still referenced by the other
 valid copy remains reserved until that copy is replaced by a later commit.
 
+### Optional waveform records
+
+When a loaded sample leaves at least two unused sectors at the end of its
+allocated extent, the boot sender can keep a `WAV1` record there. It contains
+the original SAMP CRC, file code, frame and channel counts, and the 96 min/max
+pairs per channel. A record CRC guards the cache data. MAIN checks the whole
+SAMP against the catalogue CRC before publishing the descriptor and peaks.
+
+The record occupies only the last 1024 bytes of the extent, beyond the last
+SAMP sector. It is written after a successful PCM load when the two sectors
+are blank (`00`/`FF`) or already hold the `WAV1` marker. On a miss, an IO error,
+or an extent with too little padding, MAIN can calculate the peaks from the
+PCM it is already sending. File sizes, catalogue CRCs, extent allocation and
+legacy readers are unaffected. File exports or compaction may drop the record,
+which the boot sender can regenerate. Native stock sample slots only cache
+peaks in RAM.
+
 ## Native Data transport and SDK
 
 Raw high-zone windows use `/samples/(8185+k)`, for `600 <= k < 2000`.

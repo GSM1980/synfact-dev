@@ -43,7 +43,7 @@ static struct pool_state *state;
  * Released after the final native sender memcpy, before the completion kick. */
 struct boot_buffers {u8 page[2048],read[3072];};
 static struct boot_buffers *boot;
-static u32 stock_last=0xffffffffu;
+static u32 stock_last=0xffffffffu,boot_stock_wave;
 u32 core_pool_stock_bytes=256;
 u32 core_pool_boot_pages,core_pool_busy,core_pool_query_owner;
 u32 core_pool_report[8]; /* available, planned files, loaded files, missing, bytes, errors, used, free */
@@ -153,7 +153,7 @@ void core_pool_prepare(void)
     struct st_hzfs fs;struct st_sample_entry e;u32 i,j,pos=0,frames,n,room;
     int opened;
     if(state)return;
-    core_pool_boot_pages=0;core_pool_stock_bytes=256;stock_last=0xffffffffu;
+    core_pool_boot_pages=0;core_pool_stock_bytes=256;stock_last=0xffffffffu;boot_stock_wave=0;
     state=fw_malloc(sizeof(*state));if(!state){core_pool_report[5]++;return;}
     if((u32)state<0x40000000u){state=0;core_pool_report[5]++;return;}
     zero(state,sizeof(*state));state->last_ordinal=0xffffffffu;
@@ -208,9 +208,20 @@ const void *core_pool_stock_page(u32 ordinal)
         while(offset<4 && out<2048){boot->page[out++]=(u8)(state->stock_frames[i]>>(8*(3-offset)));offset++;at++;}
         if(offset<4 || out==2048 || !bytes)continue;
         offset-=4;n=bytes-offset;if(n>2048-out)n=2048-out;
+        if(!offset && !state->stock_changed[i] && core_pool_code_used(i+1)){
+            core_pool_wave_begin(i+1,state->stock_frames[i],1);
+            boot_stock_wave=i+1;
+        }
         skip=(64+offset)&511u;physical=(skip+n+511)&~511u;
         if(fw_mmc_read(((i+8)<<10)+((64+offset)>>9),physical,boot->read)){
             zero(boot->read+skip,n);state->stock_changed[i]=1;core_pool_report[5]++;
+        }
+        if(boot_stock_wave==i+1){
+            if(!state->stock_changed[i])core_pool_wave_feed(boot->read+skip,n);
+            if(state->stock_changed[i] || offset+n==bytes){
+                core_pool_wave_finish(!state->stock_changed[i]);
+                boot_stock_wave=0;
+            }
         }
         cp(boot->page+out,boot->read+skip,n);
         out+=n;at+=n;
@@ -255,14 +266,22 @@ const void *core_pool_boot_page(u32 ordinal,u32 *wire)
         at=offset*2048;bytes=2*f->frames-at;n=bytes<2048?bytes:2048;
         skip=(64+at)&511u;physical=(skip+n+511)&~511u;
         if(fw_mmc_read((f->first<<10)+((64+at)>>9),physical,boot->read)){
-            f->bad=1;core_pool_report[5]++;return boot->page;
+            f->bad=1;core_pool_report[5]++;core_pool_wave_finish(0);return boot->page;
         }
         if(!offset){
             if(rd(boot->read)!=0x53414d50u || rd(boot->read+8)!=f->frames){f->bad=1;return boot->page;}
             f->sum=crc(0,boot->read,64);
         }
         f->sum=crc(f->sum,boot->read+skip,n);
-        cp(boot->page,boot->read+skip,n);return boot->page;
+        cp(boot->page,boot->read+skip,n);
+        if(!offset){
+            u32 channels=kind_count(f->channels);
+            core_pool_wave_boot_begin(CORE_POOL_HZ|f->id,f->frames/channels,channels,
+                                      f->first<<10,f->crc,boot->read);
+        }
+        core_pool_wave_feed(boot->page,n);
+        if(offset+1==f->pages)core_pool_wave_boot_finish(~f->sum==f->crc,f->crc,boot->read);
+        return boot->page;
     }return boot->page;
 }
 #ifndef CORE_POOL_SLEEP

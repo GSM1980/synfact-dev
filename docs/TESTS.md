@@ -181,8 +181,9 @@ code, task release hook and native CPU2 descriptor parser. It compares all
 64 five-second samples byte-for-byte, split-page cases, an optional machine
 batch and a disabled pool-service image. It verifies code preservation, exact
 CPU2 pointer agreement and scratch release, with poisoned freed memory.
-Core 2.0.1 also requires zero boot calls to the waveform builder and no cache
-allocation during transfer, then executes lazy disk reads and cache reuse.
+It also checks that a successful stock transfer leaves exact peaks in RAM for
+the first display, with zero further disk reads and no cache when the pool
+service is absent.
 Core 2.1.1 also requires the bank file holding the machine batch's AUDIO section
 to be freed exactly once, by the same hook, after its pages reached the
 receiver. `tests/test_core_st_trial_boot.c` (the regressions' `trial-boot`)
@@ -307,7 +308,8 @@ Disk, heap, semaphore, notification and mailbox delivery are boundaries, not a f
 RTOS boot or hardware validation. The host project-pool fixture additionally
 covers empty/oversized headers, missing disk, read/allocation failures, exact
 stock peaks after release, lazy HZFS CRC refusal/retry, source changes during
-partial scans, and HZFS mono/stereo boot/runtime behavior.
+partial scans, HZFS mono/stereo boot/runtime behavior, and HZFS waveform-record
+reuse, corrupt records, write failure, occupied padding and extent bounds.
 
 `tests/test_st_stock_blob_emu.py --stock OS1.41.syx --stock OS1.42.syx
 --out out/sample-memory/reproduction.json` reproduces native sample writes

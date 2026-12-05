@@ -27,7 +27,7 @@ static void receiver_sleep(u32 delay)
 {assert(delay==500);receiver_calls++;audio_pool_receive();}
 static unsigned char disk[6][0x80000],sample[64+2200];
 static unsigned char project_sector[512];
-static u32 io_fail,live,id,allocations;
+static u32 io_fail,live,id,allocations,wave_reads,wave_writes,fail_wave_write;
 static u32 stock_lengths[64],stock_reads,stock_peaks,stock_io_fail;
 static u32 fail_allocations,fail_boot;
 static void *owned[64];
@@ -60,10 +60,17 @@ int fw_mmc_read(u32 lba,u32 n,void *p)
         }return 0;
     }
     u32 at=(lba-(0x600u<<10))*512;assert(lba>=(0x600u<<10) && at+n<=sizeof(disk));
+    if((lba&1023u)==1022 && n==WAVE_RECORD_BYTES)wave_reads++;
     if(io_fail)return -1;memcpy(p,(u8 *)disk+at,n);return 0;
 }
 static int write_sector(u32 lba,u32 n,const void *p)
 {u32 at=(lba-(0x600u<<10))*512;assert(at+n<=sizeof(disk));memcpy((u8 *)disk+at,p,n);return 0;}
+int fw_mmc_write(u32 lba,u32 n,const void *p)
+{
+    assert(lba>=(ST_HZ_DATA<<10) && (lba&1023u)==1022 && n==WAVE_RECORD_BYTES);
+    wave_writes++;
+    return fail_wave_write?-1:write_sector(lba,n,p);
+}
 static u32 sectors(void){return fw_mmc_sectors[0];}
 static void *allocate_mem(u32 n){return malloc(n);}
 const struct st_storage_io core_hzfs_native_io={fw_mmc_read,write_sector,sectors,allocate_mem,free};
@@ -76,6 +83,8 @@ static int sample_source(void *ctx,u32 at,u32 n,void *dst)
 static unsigned char table_body[64+2*ST_WT_FRAMES];
 static int table_source(void *ctx,u32 at,u32 n,void *dst)
 {(void)ctx;memcpy(dst,table_body+at,n);return 0;}
+static int stereo_source(void *ctx,u32 at,u32 n,void *dst)
+{memcpy(dst,(const u8 *)ctx+at,n);return 0;}
 static void set_flags(u32 file,u32 flags)
 {
     u32 i,k;for(i=0;i<2;i++)if(rd(disk[i])==0x485a4653u){
@@ -178,20 +187,18 @@ int main(void)
     /* A missing catalogue still preserves every native stock source. */
     io_fail=1;core_pool_prepare();io_fail=0;assert(core_pool_boot_pages==2);
     core_pool_boot_page(0,&wire);assert(state->frames[0]==4 && !state->frames[64]);reset_state();
-    /* Boot does no envelope work. Lazy UI slices reread disk after release;
-     * exact cached peaks then require no further reads. */
+    /* Boot feeds the exact bytes it sends to AUDIO, once despite page retries.
+     * The first display needs no more reads, even after a stock write. */
     stock_lengths[0]=5000;stock_peaks=1;core_pool_prepare();
     for(i=0;i<(core_pool_stock_bytes+2047)/2048;i++){
         const void *p=core_pool_stock_page(i);u32 before=stock_reads;
         assert(core_pool_stock_page(i)==p && stock_reads==before);
     }
-    assert(!waves && !core_pool_wave(0));
     {u32 before=stock_reads,frames;const u8 *pcm;
      core_pool_boot_release();assert(!boot);
      assert(core_pool_sample_source(0,&pcm,&frames)==1 && !pcm && frames==5000);
-     for(i=0;i<3;i++)core_pool_wave_idle(0,2048);
-     wave=core_pool_wave(0);assert(stock_reads>before && wave && wave->ready==2 && wave->hi[95]==20000);
-     before=stock_reads;core_pool_wave_idle(0,2048);assert(stock_reads==before);
+     wave=core_pool_wave(0);assert(wave && wave->ready==2 && wave->hi[95]==20000);
+     core_pool_wave_idle(0,2048);assert(stock_reads==before);
      core_pool_stock_changed(0x400000);core_pool_wave_idle(0,2048);assert(stock_reads==before && wave->ready==2);}
     reset_state();
     stock_lengths[0]=4;stock_peaks=0;
@@ -202,18 +209,54 @@ int main(void)
     {u32 before=stock_reads;core_pool_stock_changed(0x400000);core_pool_wave_idle(0,2048);
      assert(stock_reads==before && !wave->ready);}
     reset_state();stock_lengths[0]=4;
-    /* Long samples also defer envelopes and independently cache lazy reads. */
+    /* Two long samples independently build and persist envelopes at boot. */
     assert(core_hzfs_put(&core_hzfs_native_io,"two",sizeof(sample),0,sample_source,0,&id)==1 && id==2);
     memset(PROJECT,0,512);core_pool_read(PROJECT,entries);entries[64]=0x8001;entries[65]=0x8002;
     core_pool_write(PROJECT,entries);core_pool_prepare();assert(state && state->files==2);
-    for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
-    assert(!waves);core_pool_boot_release();core_pool_wave_idle(64,2048);core_pool_wave_idle(65,2048);
+    {u32 before=wave_writes;
+     for(i=0;i<state->files;i++)
+         memset(disk[state->file[i].first-ST_HZ_FIRST]+ST_HZ_WINDOW-WAVE_RECORD_BYTES,0,WAVE_RECORD_BYTES);
+     for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
+     assert(wave_writes==before+2);}
+    core_pool_boot_release();
     {const struct st_machine_wave *a=core_pool_wave(64),*b=core_pool_wave(65);
      assert(a && b && a!=b && a->ready==2 && b->ready==2 && a->code==0x8001 && b->code==0x8002);}
     reset_state();
+    {u32 before=wave_writes,reads=wave_reads;
+     core_pool_prepare();core_pool_boot_page(0,&wire);
+     assert(position==1100 && work<128 && !waves[work].ready); /* Restored, awaiting PCM CRC. */
+     for(i=1;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
+     core_pool_boot_release();
+     assert(wave_reads==reads+2 && wave_writes==before);
+     assert(core_pool_wave(64)->ready==2 && core_pool_wave(65)->ready==2);}
+    reset_state();
+    {u32 before=wave_writes;
+     core_pool_prepare();core_pool_boot_page(0,&wire);
+     assert(position==1100 && !waves[work].ready);
+     disk[2][64+2048]^=1;
+     for(i=1;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
+     disk[2][64+2048]^=1;
+     core_pool_boot_release();
+     assert(!core_pool_wave(64) && core_pool_wave(65)->ready==2 && wave_writes==before);}
+    reset_state();
+    {u8 *record=disk[2]+ST_HZ_WINDOW-WAVE_RECORD_BYTES;
+     u32 before=wave_writes;
+     record[sizeof(struct wave_record)-1]^=1;
+     fail_wave_write=1;
+     core_pool_prepare();for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
+     core_pool_boot_release();
+     assert(wave_writes==before+1 && core_pool_wave(64)->ready==2);
+     reset_state();fail_wave_write=0;
+     record[0]=0x20; /* Unknown padding stays untouched, even after a miss. */
+     core_pool_prepare();for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
+     core_pool_boot_release();
+     assert(wave_writes==before+1 && record[0]==0x20 && core_pool_wave(64)->ready==2);}
+    reset_state();
     /* The boot CRC still validates AUDIO. If disk contents later change,
      * a lazy HZFS scan must reject its new CRC rather than cache that wave. */
-    core_pool_prepare();for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
+    core_pool_prepare();fail_allocations=1;
+    for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
+    fail_allocations=0;
     core_pool_boot_release();disk[2][100]^=1;core_pool_wave_idle(64,2048);
     wave=core_pool_wave(64);assert(wave && !wave->ready);disk[2][100]^=1;
     core_pool_wave_idle(64,2048);assert(wave->ready==2);reset_state();
@@ -230,7 +273,7 @@ int main(void)
     core_pool_boot_page(0,&wire);core_pool_boot_page(1,&wire);core_pool_boot_page(2,&wire);
     assert(rd(state->image+0xc00+64*8)==550 && rd(state->image+0xc04+64*8)==CORE_POOL_PCM);
     assert(state->image[0xb80+64]==2 && state->image[0xb80]==1 && state->channels[64]==2);
-    assert(!waves);core_pool_boot_release();core_pool_wave_idle(64,2048);
+    core_pool_boot_release();
     wave=core_pool_wave(64);assert(wave && wave->frames==550 && wave->ready==2 && wave->channels==2);
     assert(core_pool_sample_channels(64)==2 && core_pool_sample_channels(0)==1 && core_pool_sample_channels(65)==1);
     /* L (even bytes 64+4k..) and R keep their own peaks: the pattern is i&255,
@@ -363,10 +406,11 @@ int main(void)
             for(u32 k=n;k<2048;k++)assert(!page[k]);
         }
         for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
-        assert(!waves);core_pool_boot_release();
+        core_pool_boot_release();
         if(!variant)for(i=0;i<64;i++){
-            for(u32 k=0;k<118;k++)core_pool_wave_idle(i,2048);
+            u32 before=stock_reads;
             wave=core_pool_wave(i);assert(wave && wave->ready==2 && wave->frames==240000);
+            core_pool_wave_idle(i,ST_MACHINE_WAVE_IDLE_FRAMES);assert(stock_reads==before);
             for(u32 k=0;k<96;k++)assert(wave->lo[k]==(short)(i*257) && wave->hi[k]==(short)(i*257));
         }
         core_pool_boot_release();assert(!boot);core_pool_boot_release();free(expected);reset_state();
@@ -377,7 +421,8 @@ int main(void)
     page=core_pool_stock_page(0);for(i=0;i<2048;i++)assert(!page[i]);reset_state();stock_io_fail=0;
     for(i=0;i<64;i++)stock_lengths[i]=4;
     core_pool_prepare();stock_io_fail=1;core_pool_stock_page(0);stock_io_fail=0;
-    core_pool_boot_release();{u32 before=stock_reads;core_pool_wave_idle(0,2048);assert(stock_reads==before && !waves);}reset_state();
+    core_pool_boot_release();{u32 before=stock_reads;core_pool_wave_idle(0,2048);
+      wave=core_pool_wave(0);assert(stock_reads==before && (!wave || !wave->ready));}reset_state();
     fail_allocations=1;core_pool_prepare();assert(!state && !boot && core_pool_stock_bytes==256);
     page=core_pool_stock_page(0);for(i=0;i<2048;i++)assert(!page[i]);fail_allocations=0;
     fail_boot=1;core_pool_prepare();assert(!state && !boot);fail_boot=0;reset_state();
@@ -409,6 +454,38 @@ int main(void)
      memcpy(disk,saved,sizeof(saved));}
     ui_files_allowed=1;assert(core_pool_sync()==1);ui_files_allowed=0;
     assert(state->frames[65]==1100 && receiver_table[130]==1100 && !state->frames[64]);
+    reset_state();
+    {u8 scratch[WAVE_RECORD_BYTES] __attribute__((aligned(16)));
+     u32 before=wave_reads;
+     /* Two sectors in an owned extent are required. Crossing into either
+      * sector with the logical SAMP body disallows even a cache probe. */
+     core_pool_wave_boot_begin(CORE_POOL_HZ|1,(ST_HZ_WINDOW-WAVE_RECORD_BYTES-64)/2+1,
+                               1,ST_HZ_DATA<<10,0,scratch);
+     core_pool_wave_boot_finish(0,0,scratch);
+     assert(wave_reads==before);}
+    reset_state();
+    /* A stereo file crosses the byte cap twice. The tail peaks must land in
+     * the last bin, and corruption past the first read must fail the CRC. */
+    {static u8 stereo[64+4*16385];u8 *pcm;
+     wr(stereo,0x53414d50);wr(stereo+8,2*16385);
+     wr(stereo+sizeof(stereo)-4,0x7fff8000);
+     assert(core_hzfs_put(&core_hzfs_native_io,"stereo",sizeof(stereo),0,stereo_source,stereo,&id)==1);
+     set_flags(id,ST_HZ_STEREO);
+     memset(PROJECT,0,512);core_pool_read(PROJECT,entries);entries[64]=(u16)(CORE_POOL_HZ|id);
+     core_pool_write(PROJECT,entries);core_pool_prepare();
+     fail_allocations=1;
+     for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
+     fail_allocations=0;
+     core_pool_boot_release();assert(state->frames[64]==16385);
+     pcm=disk[state->first[64]-0x600]+64;
+     pcm[32768]^=1;
+     for(i=0;i<3;i++)core_pool_wave_idle(64,ST_MACHINE_WAVE_IDLE_FRAMES);
+     wave=core_pool_wave(64);assert(wave && !wave->ready);
+     pcm[32768]^=1;
+     core_pool_wave_idle(64,ST_MACHINE_WAVE_IDLE_FRAMES);assert(!wave->ready);
+     core_pool_wave_idle(64,ST_MACHINE_WAVE_IDLE_FRAMES);assert(!wave->ready);
+     core_pool_wave_idle(64,ST_MACHINE_WAVE_IDLE_FRAMES);
+     assert(wave->ready==2 && wave->channels==2 && wave->hi[95]==32767 && wave->lo_r[95]==-32768);}
     reset_state();assert(VirtualFree((void *)(CORE_POOL_PCM&~0xffffu),0,MEM_RELEASE));
     if(waves)fw_free(waves);if(saved_record)fw_free(saved_record);assert(!live);
     assert(VirtualFree(project_ram,0,MEM_RELEASE));

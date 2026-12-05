@@ -91,6 +91,9 @@ struct core_machine_def {
 /* lo/hi: min/max per bin (a stereo sample: of L). UI API 8 (core 1.8)
  * appends channels and R's own bins; read them only when version >= 8. */
 struct st_machine_wave {st_u32 code,frames,ready;short lo[96],hi[96];st_u32 channels;short lo_r[96],hi_r[96];};
+/* Suggested frame budget for one visible waveform update. The core also
+ * caps the byte count; a budget of zero only polls AUDIO's display records. */
+#define ST_MACHINE_WAVE_IDLE_FRAMES 16384u
 struct st_machine_cursor {st_u32 pointer,frames,position,active;};
 /* Core 2.11: a digital track's display marks, published by its machine on
  * AUDIO and lent to MAIN (ui api->marks) while pointer and frames are the

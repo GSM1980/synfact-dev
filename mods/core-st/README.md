@@ -1,4 +1,11 @@
-# Syntakt core 2.12.0
+# Syntakt core 2.12.1
+
+**Waveforms during sample loading.** MAIN fills the 96-bin waveform cache from
+the PCM it already sends to AUDIO. HZFS can reuse peaks from a checksummed
+record in the file extent's spare sectors. A cache miss or a failed record
+write leaves playback independent of the cache. See [SAMPLE-POOL.md](SAMPLE-POOL.md).
+
+## Core 2.12.0
 
 **The worst MAIN audio interrupt in System info.** The core now times every
 MAIN audio interrupt (`accounting.s`: from `core_render_in` to the end of

@@ -95,8 +95,8 @@ def run_case(folder, frames, machine_pages=0, service=True):
         elif pc == sym['core:fw_mmc_read']:
             lba, n, dest = struct.unpack('>3I', u.mem_read(sp+4, 12))
             assert 8*1024 <= lba < 72*1024, hex(lba)
-            limit = 5120 if total_pages is not None and len(kicks) == total_pages else 3072
-            assert n <= limit and not n % 512
+            assert n <= 3072 and not n % 512
+            assert total_pages is None or len(kicks) < total_pages, 'no lazy reads expected'
             slot, offset = (lba>>10)-8, (lba & 1023)*512
             payload = samples[slot][offset:offset+n]
             u.mem_write(dest, payload+bytes(n-len(payload)))
@@ -168,8 +168,8 @@ def run_case(folder, frames, machine_pages=0, service=True):
     if machine_pages:  # freed once, after its last page reached the mailbox (the receiver's copy checks it)
         assert freed.count(bank_file) == 1
         assert word(sym['core:core_machine_transfer']) == 0 and word(sym['core:core_machine_audio']) == 0
-    assert wave_calls == 0  # no sample waveform work during boot
-    assert all(n < 100000 for n in allocations.values())  # no waveform cache allocation yet
+    assert bool(wave_calls) == service  # no waveform work when the pool service is absent
+    assert sum(n == 128*784 for n in allocations.values()) == int(service)
     assert word(0x41bb32b0) == 4  # native final state after the last mailbox copy
     assert bytes(audio.mem_read(STOCK_AUDIO, len(expected))) == expected
     padded = stock_pages*2048-len(expected)
@@ -203,14 +203,12 @@ def run_case(folder, frames, machine_pages=0, service=True):
         offset += 2*n
     if service:
         wave = call(sym['core:core_pool_wave'], 0)
-        assert wave == 0
+        assert wave and word(wave+4) == frames[0] and word(wave+8) == 2
+        # Empty bins retain sentinels. The last bin always holds the last frame.
+        assert struct.unpack('>h', u.mem_read(wave+12+2*95, 2))[0] == 257
+        assert struct.unpack('>h', u.mem_read(wave+12+192+2*95, 2))[0] == 257
         before = reads
-        for _ in range((frames[0]+2047)//2048):
-            call(sym['core:core_pool_wave_idle'], 0, 2048)
-        wave = call(sym['core:core_pool_wave'], 0)
-        assert reads > before and wave and word(wave+4) == frames[0] and word(wave+8) == 2
-        before = reads
-        call(sym['core:core_pool_wave_idle'], 0, 2048)
+        call(sym['core:core_pool_wave_idle'], 0, 16384)
         assert reads == before  # cached waveform needs no IO
     call(sym['core:core_pool_boot_release'])  # idempotent
     call(sym['core:core_machine_audio_release'])  # idempotent
@@ -219,7 +217,7 @@ def run_case(folder, frames, machine_pages=0, service=True):
         stock_pages=stock_pages, machine_pages=machine_pages, service=service,
         native_sender_and_audio_parser=True, core_code_preserved=True,
         transient_pcm_bytes=allocations[scratch], scratch_freed=True, bank_file_freed=bool(machine_pages),
-        boot_waveform_calls=0, lazy_waveform_verified=service,
+        boot_waveform_calls=wave_calls, cached_waveform_verified=service,
         disk_reads=reads, full_boot=False, hardware_validated=False)
 
 
