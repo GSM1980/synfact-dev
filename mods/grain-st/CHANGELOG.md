@@ -4,5 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.1.0.
 
 ## 0.1.0 (2026-12-03)
 
+- Core 2.12.1: prepare sample waveforms during AUDIO loads (`44b9120`, 2026-12-05)
 - SP GRAIN 0.1.0, core 2.11.0 display marks, System info 1.2.0 (`2926bea`, 2026-12-03)
 - Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)

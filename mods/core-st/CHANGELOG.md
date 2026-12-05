@@ -1,10 +1,15 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.12.0.
+Generated from git history by `tools/changelog.py`. Latest version: 2.12.1.
+
+## 2.12.1 (2026-12-05)
+
+- Core 2.12.1: prepare sample waveforms during AUDIO loads (`44b9120`, 2026-12-05)
 
 ## 2.12.0 (2026-12-03)
 
 - Core 2.12.0 and System info 1.3.0: one line with MAIN and AUDIO peaks (`1ee1a92`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
 
 ## 2.11.1 (2026-12-03)
 
