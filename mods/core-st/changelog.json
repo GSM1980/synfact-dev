@@ -1,8 +1,19 @@
 {
   "id": "core",
   "title": "core",
-  "latest": "2.12.1",
+  "latest": "2.12.2",
   "entries": [
+    {
+      "version": "2.12.2",
+      "date": "2026-12-06",
+      "commits": [
+        {
+          "sha": "4b2869e",
+          "date": "2026-12-06",
+          "subject": "Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block"
+        }
+      ]
+    },
     {
       "version": "2.12.1",
       "date": "2026-12-05",
@@ -11,6 +22,11 @@
           "sha": "44b9120",
           "date": "2026-12-05",
           "subject": "Core 2.12.1: prepare sample waveforms during AUDIO loads"
+        },
+        {
+          "sha": "fab2ff4",
+          "date": "2026-12-05",
+          "subject": "Changelogs: core 2.12.1 sample waveform cache"
         }
       ]
     },

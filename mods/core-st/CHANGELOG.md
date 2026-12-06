@@ -1,10 +1,15 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.12.1.
+Generated from git history by `tools/changelog.py`. Latest version: 2.12.2.
+
+## 2.12.2 (2026-12-06)
+
+- Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block (`4b2869e`, 2026-12-06)
 
 ## 2.12.1 (2026-12-05)
 
 - Core 2.12.1: prepare sample waveforms during AUDIO loads (`44b9120`, 2026-12-05)
+- Changelogs: core 2.12.1 sample waveform cache (`fab2ff4`, 2026-12-05)
 
 ## 2.12.0 (2026-12-03)
 

@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.3.0.
 ## 1.3.0 (2026-12-03)
 
 - Core 2.12.0 and System info 1.3.0: one line with MAIN and AUDIO peaks (`1ee1a92`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
 
 ## 1.2.0 (2026-12-03)
 

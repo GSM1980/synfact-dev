@@ -26,7 +26,7 @@
       "slug": "core-st",
       "id": "core",
       "title": "core",
-      "latest": "2.12.1",
+      "latest": "2.12.2",
       "path": "mods/core-st"
     },
     {
@@ -103,7 +103,7 @@
       "slug": "modulation-skip-st",
       "id": "modulation-skip-st",
       "title": "Skip unchanged modulation per track",
-      "latest": "1.2.6",
+      "latest": "1.2.7",
       "path": "mods/modulation-skip-st"
     },
     {

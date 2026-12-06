@@ -13,6 +13,11 @@
           "subject": "Core 2.12.1: prepare sample waveforms during AUDIO loads"
         },
         {
+          "sha": "fab2ff4",
+          "date": "2026-12-05",
+          "subject": "Changelogs: core 2.12.1 sample waveform cache"
+        },
+        {
           "sha": "cddaf24",
           "date": "2026-12-03",
           "subject": "Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0"

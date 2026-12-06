@@ -6,6 +6,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.2.3.
 
 - Fix: expose Chorus Send as an LFO destination and fix sample free-space reporting (`0bf5ccf`, 2026-12-03)
 - Initialize Chorus after other bank modules accept (`3d6c0ac`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
 
 ## 1.2.2 (2026-11-20)
 

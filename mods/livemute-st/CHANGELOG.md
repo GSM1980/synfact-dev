@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.3.2.
 ## 0.3.2 (2026-12-02)
 
 - Document LIVE MUTE default and fix SGDK test (`d89c6c5`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
 - livemute-st 0.3.2: LIVE MUTE starts OFF (`fa64e84`, 2026-12-02)
 
 ## 0.3.1 (2026-11-26)
