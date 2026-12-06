@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.2.7.
 ## 1.2.7 (2026-12-06)
 
 - Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block (`4b2869e`, 2026-12-06)
+- Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 
 ## 1.2.6 (2026-11-28)
 

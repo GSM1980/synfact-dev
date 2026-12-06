@@ -1,10 +1,15 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.12.2.
+Generated from git history by `tools/changelog.py`. Latest version: 2.12.3.
+
+## 2.12.3 (2026-12-06)
+
+- Core 2.12.3: unlink the idle native bridges (`bfeea9f`, 2026-12-06)
 
 ## 2.12.2 (2026-12-06)
 
 - Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block (`4b2869e`, 2026-12-06)
+- Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 
 ## 2.12.1 (2026-12-05)
 

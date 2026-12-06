@@ -11,6 +11,11 @@
           "sha": "4b2869e",
           "date": "2026-12-06",
           "subject": "Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block"
+        },
+        {
+          "sha": "99911cf",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.2, modulation-skip 1.2.7"
         }
       ]
     },
