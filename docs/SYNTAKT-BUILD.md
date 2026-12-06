@@ -68,7 +68,8 @@ and `memcpy` calls, which the freestanding core does not have).
 
 - Files: `sample-pool.c`, `hzfs.c`, `files.c`, `smz.c`, `storage.c`,
   `machine-boot.c`, `high-storage.c`, `boot-preimages.c`, `preferences.c`,
-  `factory-erase.c` (2.10: the factory erase, a storage transaction).
+  `factory-erase.c` (2.10: the factory erase, a storage transaction),
+  `modules.c` (2.12.3: bind, startup and native interest changes).
   `preferences.c` is a storage transaction; its public encoder/task entry
   `core_preferences` is `CORE_HOT`, its bounded sector/CRC helpers are cold.
 - A function of those files that a tick, a draw, a key, an encoder or a native
@@ -77,7 +78,8 @@ and `memcpy` calls, which the freestanding core does not have).
   name, wave storage, code-used, readiness, validity, empty, stock-changed,
   wavetable (2.8),
   memory snapshot; the
-  bank's auto-confirm tick; the sample write guard. GCC does not inline a
+  bank's auto-confirm tick; the sample write guard; `core_event_view` (2.12.3,
+  every draw, key and encoder). GCC does not inline a
   function compiled at another level, so a hot function that calls a cold
   helper now calls it instead of inlining it (a few bytes either way).
 - Nothing else: machines, modules, pages, parameters, the UI (`sample-wave.c`,

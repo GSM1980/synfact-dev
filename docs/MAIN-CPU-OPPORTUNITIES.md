@@ -10,8 +10,8 @@ estaban hechos el modulation skip, el bloqueo de I-cache (icache-lock) y los
 kernels de mezcla rápidos (mix-fast 0.1). La pregunta era qué más se puede
 quitar, por poco que sea, **sin cambiar el resultado** (bit a bit).
 
-Lo que gana y es exacto ya está hecho: core 2.12.2 y modulation-skip 1.2.7
-(abajo, "Lo implementado"). El resto de la página dice qué queda y por qué no
+Lo que gana y es exacto ya está hecho: core 2.12.2 y modulation-skip 1.2.7,
+y core 2.12.3 (abajo, "Lo implementado"). El resto de la página dice qué queda y por qué no
 se ha hecho.
 
 Todo son estimaciones del emulador con el modelo de
@@ -59,6 +59,7 @@ módulo que cambia:
 | modulation-skip 1.2.7: el estado que lee la entrada de ceros es un registro de 40 bytes leído con un registro base, y la proyección va en línea en vez de llamar a `modulation_skip_project_all` | una llamada y unas líneas de código | −80 |
 | core 2.12.2: los caminos calientes de `core_machine_raw`/`_length`, `core_native_type`/`_src_type` y `core_audio_idle_begin` caen hacia delante; el código frío va detrás | líneas de I-cache | −84 |
 | **total** | | **128.255 → 126.797 (−1.458; 77,0 % → 76,1 %)** |
+| core 2.12.3: los puentes de PUBLISH y de los dos cursores de TYPE se desenlazan mientras nadie quiere la operación (el core vuelve a escribir los bytes de stock en el sitio y enlaza el puente de nuevo cuando alguien la pide) | tres `jmp` al core que solo reproducían los bytes de stock, en cada bloque | −383 |
 
 Los dos últimos pasos están dentro del ruido de disposición de un banco
 distinto (±0,5 %), pero por función bajan donde deben: la entrada de ceros
@@ -82,6 +83,29 @@ Cómo se comprobó que el resultado es el mismo:
   ejecuciones): misma salida, registros, flags, pila viva, memoria y
   llamadas. `test_st_modulation_skip_cfbench.py` sigue agotando las 65.536
   entradas de la proyección.
+
+**Core 2.12.3, los puentes ociosos.** Los puentes de PUBLISH (`0x400a4b56`) y
+de los dos cursores de TYPE (`0x400a4c46`, `0x400a4d0e`) solo observan: con su
+byte de interés a 0 reproducen los 8 bytes de stock y vuelven. El core los
+desenlaza (escribe los bytes de stock en el sitio) mientras el byte es 0 y los
+enlaza otra vez en cuanto un suscriptor lo pide: al arrancar
+(`core_native_initialize`), con la API 5 (`core_native_interest_set`) y en el
+bind, con `core_event_publish` (IRQ enmascaradas, D-cache volcada, I-cache
+invalidada) y solo si un sitio cambia. Se ejecutan las mismas instrucciones
+de stock en los dos casos. El fichero sigue llevando los puentes enlazados.
+Para que quepa, `modules.c` se compila para tamaño (`cold.h`) salvo
+`core_event_view`: quedan 612 bytes libres en la reserva residente (antes 20).
+`tests/test_st_native_hooks_emu.py` comprueba los sitios tras cada camino.
+Medido: con `--poke` de los bytes de stock sobre 2.12.2, −383 ciclos, solo en
+los tres puentes; con la compilación 2.12.3, los tres puentes pasan a 0
+(−368) y el total del modelo baja a 125.725 (75,4 %), pero unos −700 de esa
+bajada son la nueva disposición del core en la caché (`core_track_send_table`
+−304, stock −557): ruido de disposición, que en la unidad puede ir en
+cualquier sentido.
+
+No se pueden desenlazar igual `core_native_modulation`/`_lfo` (miran primero
+`core_audio_idle_active`, estado por bloque) ni `core_render_out` (lleva la
+contabilidad del reloj de MAIN).
 
 Que el modelo diga −1,0 punto no quiere decir eso en la unidad: casi todo es
 fallos de caché, que allí cuestan menos. La comparación en la unidad (core
@@ -205,3 +229,14 @@ que sea exacto:
   grande para unos 15 fallos por bloque. Se hizo la parte barata (los caminos
   calientes de cada rutina, contiguos).
 - Otro conjunto de bloqueo de I-cache: el actual ya es el mejor.
+- Llevar modulation-skip, icache-lock y mix-fast al core (ampliando la reserva
+  residente): no gana. El core y el banco están en la misma DDR con las mismas
+  cachés, así que el sitio no cambia el coste. Los kernels de mix-fast se
+  alcanzan con un `jmp` directo desde el sitio de stock, sin pegamento que
+  quitar. icache-lock no cuesta nada por bloque (reaplica el bloqueo cada 30
+  ticks de UI); recalcular sus 256 líneas con el perfil del sistema real da
+  270 fallos por bloque contra 267. Fundir la entrada de modulation-skip con
+  `core_native_modulation` ahorraría unos 150-200 ciclos a cambio de una
+  versión del core, del banco y de su API; no se ha hecho. Ampliar la reserva
+  toca la ventana fijada en `elekloader/devices/syntakt.py`, `js/` y sus
+  tests, y el contenedor flash solo tiene unos 22,6 KB de margen.

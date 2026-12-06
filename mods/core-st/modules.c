@@ -7,6 +7,9 @@
 #include <syntakt/native.h>
 #include <syntakt/host.h>
 #include "smz.h"
+/* Core 2.12.3: boot, bind and interest changes only, so the file is compiled
+ * for size; core_event_view runs per draw, key and encoder and stays CORE_HOT. */
+#include "cold.h"
 typedef st_u32 u32;
 extern void *fw_malloc(u32);extern void fw_free(void *);
 extern const struct st_machine_ui_api core_machine_ui_api;
@@ -167,14 +170,55 @@ __attribute__((noinline)) static void native_merge(unsigned char *bytes,const u3
         bytes[op]=(unsigned char)(w==~0u?128u:w>>7?127u:w);
     }
 }
-/* Words first, then the bytes: a positive byte always finds a current word. */
+#ifdef __mcoldfire__
+/* Core 2.12.3: the observe-only bridges of PUBLISH and TYPE (both type
+ * cursors) only replay their stock bytes, once per audio block, while their
+ * operation byte is 0. Then the core writes the stock bytes back at the site,
+ * and links the bridge again (jmp, nop) as soon as the byte is nonzero: the
+ * same instructions run either way. Only the aligned longs that change are
+ * written, through core_event_publish (IRQs masked, D-cache pushed, I-cache
+ * invalidated), with the bytes that decide them. Sites and stock bytes are
+ * mod.json's patches; the linker installs the bridges in the file. */
+extern const char core_native_publish[],core_native_type[],core_native_src_type[];
+static const struct {u32 site,stock[2];const char *bridge;u32 op;} native_hooks[]={
+    {0x400a4b56u,{0x49f98000u,0x46884285u},core_native_publish,ST_NATIVE_PUBLISH},
+    {0x400a4c46u,{0x7119e188u,0x3140003eu},core_native_type,ST_NATIVE_TYPE},
+    {0x400a4d0eu,{0x712b0da0u,0x7225b280u},core_native_src_type,ST_NATIVE_TYPE}};
+typedef char native_hook_ops[ST_NATIVE_PUBLISH==3 && ST_NATIVE_TYPE==4?1:-1];
+#define NATIVE_HOOKS (sizeof native_hooks/sizeof native_hooks[0])
+#define NATIVE_HOOK_PAIRS (3*NATIVE_HOOKS)
+__attribute__((noinline)) static u32 *native_hook_pairs(u32 *q,const unsigned char *bytes)
+{
+    u32 h,a,b,at,site,t,cur,v,want[2];
+    for(h=0;h<NATIVE_HOOKS;h++){
+        site=native_hooks[h].site;t=(u32)native_hooks[h].bridge;
+        if(bytes[native_hooks[h].op]){want[0]=0x4ef90000u|t>>16;want[1]=t<<16|0x4e71u;}
+        else {want[0]=native_hooks[h].stock[0];want[1]=native_hooks[h].stock[1];}
+        for(a=site&~3u;a<site+8u;a+=4){
+            v=cur=*(const volatile u32 *)a;
+            for(b=0;b<4;b++)if((at=a+b-site)<8u)
+                v=(v&~(0xffu<<(24-8*b)))|(want[at>>2]>>(24-8*(at&3u))&0xffu)<<(24-8*b);
+            if(v!=cur){*q++=a;*q++=v;}
+        }
+    }
+    return q;
+}
+#else
+#define NATIVE_HOOK_PAIRS 0
+#define native_hook_pairs(q,bytes) (q)
+#endif
+/* Words first, then the bytes: a positive byte always finds a current word.
+ * The sites follow the bytes; callers are serialized with the audio IRQ
+ * (native_set), so a block sees either the old or the new pair. */
 static u32 native_refresh(void)
 {
-    u32 view;
+    u32 view,pairs[2*NATIVE_HOOK_PAIRS+1],*q;
     native_routes(core_native_routes,events[ST_EV_NATIVE].list);
     view=native_fill(core_native_interest,events[ST_EV_NATIVE].list);
     native_merge(core_native_interest,core_native_routes);
     relation_refresh();
+    q=native_hook_pairs(pairs,core_native_interest);
+    if(q!=pairs){*q=0;core_event_publish(pairs);}
     return view;
 }
 void core_native_initialize(void)
@@ -231,7 +275,7 @@ static u32 module_init_phase(const char *name)
 }
 /* Reuse the published collection, selecting only subscribers that requested
  * its native-view context. No module scan, input registry or retained view. */
-int core_event_view(u32 event,void *view,void *data,u32 id)
+CORE_HOT int core_event_view(u32 event,void *view,void *data,u32 id)
 {
     const u32 *p=events[event].list;u32 fn,mask=VIEW_ENTRY,wanted=VIEW_ENTRY;int taken;
     int consuming=event==ST_EV_ENC || (event==ST_EV_KEY && id==1);
@@ -246,7 +290,7 @@ int core_event_view(u32 event,void *view,void *data,u32 id)
 }
 int core_modules_bind(const struct st_smz_module *mods,u32 count)
 {
-    u32 i,j,k,e,phase,old[ST_EV_COUNT],add[ST_EV_COUNT],used=0,total=0,patches[4*ST_EV_COUNT+2*NATIVE_WORDS+2*ST_NATIVE_OPERATION_LIMIT+7],n=0;
+    u32 i,j,k,e,phase,old[ST_EV_COUNT],add[ST_EV_COUNT],used=0,total=0,patches[4*ST_EV_COUNT+2*NATIVE_WORDS+2*ST_NATIVE_OPERATION_LIMIT+2*NATIVE_HOOK_PAIRS+7],n=0;
     u32 *memory,*dst,*lists[ST_EV_COUNT];struct st_smz_api api={1,&core_machine_ui_api};
     core_machine_input_reset();
     core_audio_idle_reset();
@@ -294,7 +338,8 @@ int core_modules_bind(const struct st_smz_module *mods,u32 count)
      *q++=(u32)&core_native_page_view;*q++=view;
      scope=relation_scope(list);
      *q++=(u32)&core_relation_scope;*q++=scope;
-     *q++=(u32)&core_relation_offsets;*q++=scope==~0u?~0u:relation_offsets;n=(u32)(q-patches);}
+     *q++=(u32)&core_relation_offsets;*q++=scope==~0u?~0u:relation_offsets;
+     q=native_hook_pairs(q,next.b);n=(u32)(q-patches);}
     patches[n]=0;core_event_publish(patches);
     /* Both C context/native lists and assembly operands publish inside the
      * SAME IRQ exclusion. A new render subscriber must never observe an old

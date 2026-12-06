@@ -1,4 +1,20 @@
-# Syntakt core 2.12.2
+# Syntakt core 2.12.3
+
+**Idle native bridges unlinked.** The bridges of PUBLISH (0x400a4b56) and of
+both TYPE cursors (0x400a4c46, 0x400a4d0e) only replay their stock bytes,
+once per audio block, while their operation byte of `core_native_interest` is
+0. The core now writes the stock bytes back at those three sites while the
+byte is 0, and links the bridge again (jmp, nop) as soon as a subscriber wants
+the operation: at startup (`core_native_initialize`), on host API 5
+(`core_native_interest_set`) and in bind, in the same `core_event_publish` as
+the bytes (IRQs masked, D-cache pushed, I-cache invalidated), and only when a
+site changes. The same instructions run either way. The file still holds the
+linked bridges. `modules.c` is now compiled for size (`cold.h`); only
+`core_event_view` stays `-O3`, which leaves 612 bytes of the resident reserve
+free. The emulator model puts the saving at about 380 cycles per block in the
+default project. See `tests/test_st_native_hooks_emu.py`.
+
+## Core 2.12.2
 
 **Less MAIN work per audio block, same output.** The parameter sender's first
 rejection (no extended machine, sender inactive, gate 43bdd824 closed, no
