@@ -17,7 +17,36 @@
          }
      }
  
-@@ -605,6 +608,46 @@
+@@ -578,6 +581,28 @@ impl Cpu {
+             if !hooked && self.history.is_none() && self.bus.in_code_window(pc) {
+                 let i = crate::fast::build_block(self, pc);
+                 self.run_block(pc, i);
++            } else if self.xprof.is_some() && self.history.is_none() {
++                // XPROF also accounts code outside the block window (core,
++                // bank): one instruction at a time, same call tracking.
++                let a7 = self.a[7];
++                let tcb = self.bus.peek32(0x454E_49A8);
++                self.xprof_enter(pc, a7, tcb);
++                let (im0, dm0) = self.bus.cm.as_ref().map_or((0, 0), |c| (c.im, c.dm));
++                if let Some(c) = &mut self.bus.cm {
++                    if pc >= 0x4000_0000 && pc < 0x4800_0000 { c.i(pc & !15); }
++                }
++                self.op_pc = pc;
++                self.bus.pc = pc;
++                self.bus.io.now = now + 1;
++                self.execute();
++                let (mut im, mut dm) = (0u64, 0u64);
++                if let Some(c) = &self.bus.cm { im = c.im - im0; dm = c.dm - dm0; }
++                let a7b = self.a[7];
++                let npc = self.pc;
++                let ret = if a7b < a7 && a7.wrapping_sub(a7b) <= 0x200 { Some(self.bus.peek32(a7b)) } else { None };
++                let x = self.xprof.as_mut().unwrap();
++                x.account(pc, 1, tcb, im, dm);
++                x.leave(pc, a7b, npc, ret, tcb);
+             } else {
+                 self.op_pc = pc;
+                 self.bus.pc = pc;
+@@ -605,6 +630,46 @@
      /// if it has some (compiling it once it runs hot), else its ops.
      #[inline(always)]
      fn run_block(&mut self, pc: u32, i: usize) {
@@ -64,7 +93,7 @@
          if let Some(p) = &mut self.profile {
              if self.bus.io.now >= self.next_sample {
                  *p.entry(pc).or_insert(0) += 1;
-@@ -650,6 +693,7 @@
+@@ -650,6 +715,7 @@
                  || self.last_fault.is_some()
                  || self.bus.flush_pending
                  || self.profile.is_some()
@@ -72,7 +101,7 @@
              {
                  return;
              }
-@@ -2155,3 +2199,71 @@
+@@ -2155,3 +2221,71 @@
          }
      }
  }

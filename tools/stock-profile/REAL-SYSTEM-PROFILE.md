@@ -7,10 +7,17 @@ measurement reflects what actually ships, not stock alone.
 
 It was built to answer whether a better I-cache lock set (one that covers the
 mods' per-block code, not just stock) could recover more than the device's
-1-2 points. The answer turned out to be no (the per-block hot code is the
-stock audio block; the mods are not a cache-miss source, and the 8 KB I-cache
-vs ~22 KB working set caps locking at ~16-19% coverage). But the capability is
-reusable for any future MAIN/AUDIO CPU question, so it is kept here.
+1-2 points. The answer is still no: the 8 KB I-cache against a ~22 KB
+working set caps locking at ~16-19% coverage, and the current lock set is
+already the best one. An earlier version of this page also said the mods are
+not a cache-miss source. That was wrong, an artifact of the profiler: XPROF
+only accounted code that runs through the emulator's block compiler, and the
+core (0x46...) and the bank (DDR) run outside its code window, one instruction
+at a time. The patch now accounts that path too (2026-12-06). With it, the
+core's and the bank's per-block glue is about 8-9 % of MAIN in the default
+project; see [docs/MAIN-CPU-OPPORTUNITIES.md](../../docs/MAIN-CPU-OPPORTUNITIES.md).
+The capability is reusable for any future MAIN/AUDIO CPU question, so it is
+kept here.
 
 ## Why it needs a patched emulator
 
@@ -63,11 +70,19 @@ cargo build --release --bin dtboot
 
 ## Notes and limits
 
-- A fresh project is near-idle: the stock audio block dominates and the mods'
-  code shows ~0 cache misses (confirmed empty and with injected `--midi`
-  notes). For an active-mod profile, program a pattern (trigs, an LFO, POLY)
-  with `--press`/`--midi`; the stock mixer/reverb/delay cost is the same
-  either way.
+- A fresh project is near-idle: the stock audio block dominates, but the
+  core's hook dispatch and the idle modules' per-block subscribers still run
+  every block (about 1,100 instructions and 200 cache misses in the core, and
+  a few hundred cycles per idle subscriber). For an active-mod profile,
+  program a pattern (trigs, an LFO, POLY) with `--press`/`--midi`; the stock
+  mixer/reverb/delay cost is the same either way.
+- Profiles taken with a patch from before 2026-12-06 miss the core and bank
+  code entirely (see above); retake them.
+- To read a live list or operand, `DTBOOT_PEEK=ADDR,...` prints words on each
+  status line. The core's per-block event lists are reached through the LEA
+  operands of its dispatch stubs (`core_*_table + 2`, `.run` at 0x46000000),
+  which the bank's module loader repoints to lists in the heap; `--poke
+  ADDR=0` on a list's first word empties it, for an upper-bound measurement.
 - The MAIN parameter smoother's arrays live in SRAM (uncached), and the smoother
   runs with `MACSR=0x28`; its one-pole has a history-dependent dead band, so
   "converged" is not a single comparable value. Both facts matter for anyone
