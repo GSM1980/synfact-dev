@@ -66,7 +66,12 @@ test('runtime catalogs need rules and the actual pinned parser even without outp
  const run=(value:any,selected=ids,fetch=get)=>{const raw=encode(value);return buildSmzSelection(raw,sha(raw),selected,fetch,donors)}
  assert.equal((await run(c)).sha256,golden)
  await assert.rejects(run(c,ids.filter((id:string)=>id!=='mix-fast-st')),/always-included/)
- await assert.rejects(run(c,ids.filter((id:string)=>id!=='lfo3-st')),/requirements or conflicts/)
+ const withoutLfo=ids.filter((id:string)=>id!=='lfo3-st')
+ assert.deepEqual((await run(c,withoutLfo)).selected,withoutLfo)
+ const linked=structuredClone(c)
+ const arp=linked.modules.find((m:any)=>m.id==='arp-st')
+ arp.requires=[...arp.requires,'lfo3-st']
+ await assert.rejects(run(linked,withoutLfo),/requirements or conflicts/)
  const bad=structuredClone(c);bad.modules[0].requires=['missing-mod']
  await assert.rejects(run(bad),/Invalid SMZ module rules/)
  const parser=structuredClone(c);parser.validation.sha256='0'.repeat(64)
