@@ -171,9 +171,40 @@ core_machine_menu_finish:
         move.l %a2,%d0
         movem.l 8(%sp),%d2-%d5/%a2-%a4
         jmp 0x400265be
+| Core 2.12.2: publish_block's first rejection is made here, without the
+| call, the timer reads or the register frame: no machine directory, no
+| project, or no digital track of type 64 or more (bit 6 of its type byte).
+| The same stores as publish_block's (core_machine_sender: both stale words,
+| then published, active, routed and cadence cleared) and the tail byte;
+| the blocks counter still counts the block. Only the sender's time counter
+| (telemetry[1]) no longer adds the few ticks the rejection took.
 core_machine_frame_tail:
         tst.l core_machine_extended
         beq.s 1f
+        move.l %d0,-(%sp)
+        tst.l core_machine_active
+        beq.s 3f
+        tst.l 0x43bdd824
+        beq.s 3f
+        move.l 0x80002f50,%d0
+        or.l 0x80002f54,%d0
+        andi.l #0x40404040,%d0
+        bne.s 4f
+3:      moveq #-1,%d0
+        lea core_machine_sender,%a0
+        move.l %d0,(%a0)+
+        move.l %d0,(%a0)+
+        clr.l (%a0)+
+        clr.l (%a0)+
+        clr.l (%a0)+
+        clr.l (%a0)
+        move.l (%sp)+,%d0
+        addq.l #1,core_machine_telemetry
+1:      clr.b 0x800021a9
+2:
+        lea 0x402d7360,%a0           | exact displaced native clock-tail pointer
+        rts
+4:      move.l (%sp)+,%d0
         lea -16(%sp),%sp
         movem.l %d0-%d1/%a0-%a1,(%sp)
         move.l %d3,-(%sp)            | this block's per-track trig mask (native, preserved)
@@ -181,8 +212,4 @@ core_machine_frame_tail:
         addq.l #4,%sp
         movem.l (%sp),%d0-%d1/%a0-%a1
         lea 16(%sp),%sp
-        bra.s 2f
-1:      clr.b 0x800021a9
-2:
-        lea 0x402d7360,%a0           | exact displaced native clock-tail pointer
-        rts
+        bra.s 2b

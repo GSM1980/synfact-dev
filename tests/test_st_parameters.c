@@ -28,7 +28,17 @@ static u32 fake_timer,test_tempo=14400;
 #define CORE_MACHINE_TEMPO() test_tempo
 #include "../mods/core-st/machine-params.c"
 #define TEL core_machine_telemetry
-#define SNAP() (cadence=0,core_machine_snapshot(0))   /* a full compare block */
+/* Core 2.12.2: the frame tail (machine-boot.s) makes the first rejection
+ * before it calls the snapshot: inactive sender, closed gate or no type with
+ * bit 6 set. Its effect, as tests/test_st_machine_frame_tail_emu.py checks
+ * on the linked assembly: the sender restarts and the block still counts. */
+static void frame_tail_reject(void)
+{stale[0]=stale[1]=~0u;published=active=routed=cadence=0;
+ *(volatile unsigned char *)0x800021a9u=0;core_machine_telemetry[0]++;}
+static int frame_tail_rejects(void)
+{return !core_machine_active || !*(const volatile u32 *)0x43bdd824u ||
+        !((*(const volatile u32 *)0x80002f50u|*(const volatile u32 *)0x80002f54u)&0x40404040u);}
+#define SNAP() (frame_tail_rejects()?frame_tail_reject():(cadence=0,core_machine_snapshot(0)))   /* a full compare block */
 #define FRAME_TAG (*(const volatile u8 *)0x800021a9u)
 #define PARAM_BANK(tag) ((const volatile u32 *)(0x10000c00u+(((tag)&1)<<9)))
 #define UPPER
@@ -109,10 +119,12 @@ int main(void)
     assert(!audio_machine_params((const char *)audio_params(3)+2) && !audio_machine_params(audio_params(8)));
     /* 3. Stable values: compare every block, never touch FPGA; AUDIO reads nothing. */
     memcpy(copy,FPGA,1024);
-    assert(TEL[0]==2 && TEL[2]==1 && TEL[3]==8 && TEL[1]==14);   /* gate-off block, then one full row set */
+    /* Gate-off block, then one full row set. Since 2.12.2 the rejected block
+     * is counted (TEL[0]) but adds no sender time (TEL[1]): one timed call. */
+    assert(TEL[0]==2 && TEL[2]==1 && TEL[3]==8 && TEL[1]==7);
     for(i=0;i<1500;i++){SNAP();assert(FRAME_TAG==1);}
     assert(!memcmp(copy,FPGA,1024));
-    assert(TEL[0]==1502 && TEL[2]==1 && TEL[3]==8 && TEL[1]==1502*7);  /* compare only: no publication */
+    assert(TEL[0]==1502 && TEL[2]==1 && TEL[3]==8 && TEL[1]==1501*7);  /* compare only: no publication; the gate-off block untimed */
     memset(FPGA,0x5a,1024);audio_machine_receive();for(t=0;t<8;t++)offered(t,t);
     memcpy(FPGA,copy,1024);
     b[4+1]++;b[4+13]++;audio_machine_receive();offered(0,0);   /* valid but unannounced: unread */

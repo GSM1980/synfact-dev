@@ -244,8 +244,9 @@ EMAC kernels in `.s` files), use `--digimono-engines-changed`: the same
 machines and modules, only SY MnM's own AUDIO folder changes or grows, and
 every other AUDIO object (samplers, FM DTONE, MD KIT) is identical.
 
-`--unicorn-python` runs the linked core's safe-boot record writes in Unicorn
-(`tests/test_st_safe_boot_emu.py`; see SETUP.md for Unicorn). Expected last line: `ALL PASS; 0 optional comparisons skipped; no device access`.
+`--unicorn-python` runs the linked core's safe-boot record writes and its
+machine frame tail in Unicorn (`tests/test_st_safe_boot_emu.py`,
+`tests/test_st_machine_frame_tail_emu.py`; see SETUP.md for Unicorn). Expected last line: `ALL PASS; 0 optional comparisons skipped; no device access`.
 A comparison that needs an input you did not give is printed as skipped; it is
 not a pass. `SYNFACT_SRC`, when you use it, is read only.
 

@@ -1,6 +1,6 @@
 # Skip native modulation per track
 
-Desktop OS 1.42 version **1.2.6**. Use core 2.9.3 and POLY 1.10.2 to keep
+Desktop OS 1.42 version **1.2.7**. Use core 2.9.3 and POLY 1.10.2 to keep
 the cache active with M.MOD. Other modes retain the original stock entry on
 core 2.2 or later (SMZ4 contract `0x53594606`).
 
@@ -135,6 +135,10 @@ source order, writer hints and failure behavior stay unchanged. Optimizations:
 - The 12-of-13 dirty-track threshold uses the number of missing bits. Sparse
   eligibility is aggregated at matrix publication instead of rescanning rows
   on each decision. Dirty masks remain restricted to the same 13 track bits.
+- 1.2.7: what the leaf entries read per block (ten longs) is one 40-byte
+  record, read through one base register, and the validated zero-only
+  block runs the projection loop in line instead of calling it; the
+  decision, its stores and the projection are the same.
 - The hot address list and assembly entries are aligned. No SRAM is borrowed
   and no EMAC arithmetic is introduced or changed; the added cache lives in DDR.
 

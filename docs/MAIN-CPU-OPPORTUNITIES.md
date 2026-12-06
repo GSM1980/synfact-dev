@@ -8,7 +8,11 @@ Recorder, LFO3, ARP, POLY, System info, Sample Manager, Chorus, COMP, kitload,
 mix-fast, icache-lock, modulation-skip), proyecto por defecto en PLAY. Ya
 estaban hechos el modulation skip, el bloqueo de I-cache (icache-lock) y los
 kernels de mezcla rápidos (mix-fast 0.1). La pregunta era qué más se puede
-quitar, por poco que sea.
+quitar, por poco que sea, **sin cambiar el resultado** (bit a bit).
+
+Lo que gana y es exacto ya está hecho: core 2.12.2 y modulation-skip 1.2.7
+(abajo, "Lo implementado"). El resto de la página dice qué queda y por qué no
+se ha hecho.
 
 Todo son estimaciones del emulador con el modelo de
 [STOCK-MAIN-CPU-PROFILE.md](STOCK-MAIN-CPU-PROFILE.md) (**ciclos ≈ 0,85 ×
@@ -23,61 +27,99 @@ real cuesta menos de 40 ciclos: las cifras de fallos de abajo son un techo.
 la tarjeta con el banco, una instantánea en PLAY y 300 M instrucciones
 perfiladas sin JIT con el modelo de caché (36.000 bloques de audio).
 
-**Corrección del perfilador.** El parche XPROF solo contaba el código que pasa
-por el compilador de bloques del emulador. El core (`0x46…`) y el banco (DDR)
-quedan fuera de esa ventana y se ejecutan instrucción a instrucción, así que
-no aparecían en el perfil. De ahí salió la conclusión anterior de que "los
-mods no son fuente de fallos". El parche ahora cuenta también ese camino; con
-él, MAIN queda en **85,0 %** en el modelo, del que el core y el banco son
-unos 8-9 puntos.
+**Dos correcciones del perfilador.** El parche XPROF solo contaba el código
+que pasa por el compilador de bloques del emulador. El core (`0x46…`) y el
+banco (DDR) quedan fuera de esa ventana y se ejecutan instrucción a
+instrucción, así que no aparecían en el perfil. De ahí salió la conclusión
+anterior de que "los mods no son fuente de fallos". Además, en ese camino las
+palabras de instrucción se leían como datos: contaban fallos D (el doble de
+los reales) en vez de fallos I. El parche corrige las dos cosas. Con él, MAIN
+queda en **77,0 %** en el modelo (128.255 ciclos por bloque): stock 112.049,
+banco 10.923 (de ellos 7.900 los kernels de mix-fast), core 5.283.
 
-Para comparar dos variantes hay que usar **el mismo banco** y deshacer el
-cambio con `--poke16`/`--poke` en el lado A. Dos bancos con distinta
+Para el coste por función, `report.py rank` no sirve en el core ni en el banco:
+atribuye el código al que se entra con `jmp` (los kernels de mix-fast, las
+colas que vuelven a stock) a quien llamó. Hay que pasar las líneas
+`self`/`selfm` del perfil por los `nm` del core (`.run` en 0x46000000) y del
+banco (su base es donde cae `mixfast_k8`).
+
+Para comparar dos variantes hay que usar **el mismo banco** (o deshacer el
+cambio con `--poke16`/`--poke` en el lado A). Dos bancos con distinta
 disposición se mueven ±0,5 % solo porque las líneas de código caen en otros
 conjuntos de la caché.
 
-## Reparto por bloque
+## Lo implementado (exacto)
 
-Árbol bajo la rutina de bloque `400a38ce` (81,2 % del total; el resto son
-otras interrupciones y tareas):
+Medido paso a paso, cada paso con el mismo banco que el anterior salvo el
+módulo que cambia:
+
+| cambio | qué quita | ciclos/bloque (modelo) |
+|---|---|---:|
+| core 2.12.2: el rechazo del emisor de parámetros se hace en el ensamblador de `core_machine_frame_tail`, antes de llamar a C, con el estado del emisor en un registro contiguo (`core_machine_sender`); y `core_machine_raw` / `_length` no llaman a `core_machine_present` cuando el tipo tiene el bit 6 a cero (0..63 o −128..−65: nunca una máquina presente) | la llamada a `core_machine_snapshot` → `publish_block` en cada bloque sin máquina extendida activa, y 20 llamadas por bloque a `core_machine_present` | −1.294 |
+| modulation-skip 1.2.7: el estado que lee la entrada de ceros es un registro de 40 bytes leído con un registro base, y la proyección va en línea en vez de llamar a `modulation_skip_project_all` | una llamada y unas líneas de código | −80 |
+| core 2.12.2: los caminos calientes de `core_machine_raw`/`_length`, `core_native_type`/`_src_type` y `core_audio_idle_begin` caen hacia delante; el código frío va detrás | líneas de I-cache | −84 |
+| **total** | | **128.255 → 126.797 (−1.458; 77,0 % → 76,1 %)** |
+
+Los dos últimos pasos están dentro del ruido de disposición de un banco
+distinto (±0,5 %), pero por función bajan donde deben: la entrada de ceros
+de modulation-skip pasa de 1.076 a 946 ciclos, el pegamento del core de 4.119
+a 3.999.
+
+Cómo se comprobó que el resultado es el mismo:
+
+- `tests/test_st_machine_frame_tail_emu.py` ejecuta en Unicorn la cola de
+  marco enlazada: cada rechazo (sin máquina extendida, emisor inactivo,
+  compuerta 43bdd824 cerrada, ningún tipo con el bit 6) reinicia el emisor
+  como lo hacía el rechazo en C y cuenta el bloque; un bloque aceptado llama
+  al snapshot con D3; A0 sale con el puntero nativo y nada más cambia. El
+  test de host `test_st_parameters.c` pasa sus bloques con la compuerta
+  cerrada por el mismo contrato. La única diferencia observable es de
+  telemetría: un bloque rechazado ya no suma tiempo del emisor
+  (`machine_telemetry[1]`); el contador de bloques (`[0]`, el reloj de ARP)
+  sigue igual.
+- Las reordenaciones y la entrada de modulation-skip se compararon en Unicorn
+  con la versión anterior sobre estados aleatorios (7.500 y 40.000
+  ejecuciones): misma salida, registros, flags, pila viva, memoria y
+  llamadas. `test_st_modulation_skip_cfbench.py` sigue agotando las 65.536
+  entradas de la proyección.
+
+Que el modelo diga −1,0 punto no quiere decir eso en la unidad: casi todo es
+fallos de caché, que allí cuestan menos. La comparación en la unidad (core
+2.12.1 contra 2.12.2 con el mismo banco salvo modulation-skip) es la medida.
+
+## Reparto por bloque (core 2.12.1)
+
+Árbol bajo la rutina de bloque `400a38ce`; las filas de stock no dependen de
+las correcciones del perfilador:
 
 | qué | % de MAIN | instr/bloque | fallos I | fallos D |
 |---|---:|---:|---:|---:|
 | mezclador (`core_main_mix` → stock `4008f242`), con FX y kernels | 38,5 | 29.431 | 520 | 159 |
 | · reverb (`core_reverb_in` → `40096eb4`) | 8,6 | 8.246 | 100 | 17 |
 | · delay (`core_delay_in` → `40096908`) | 3,6 | 2.722 | 55 | 10 |
-| suavizador de parámetros `400979ca` (con la copia de cola de la prueba de abajo; 8.127 instr en stock) | 6,2 | 7.748 | 32 | 13 |
+| suavizador de parámetros `400979ca` | 6,2 | 7.748 | 32 | 13 |
 | `4009f1be` | 5,8 | 2.147 | 106 | 44 |
 | LFO `4011942a` | 5,5 | 3.798 | 53 | 54 |
 | `40090442` | 5,5 | 1.391 | 125 | 32 |
 | `4008ec34` | 4,4 | 2.603 | 85 | 7 |
-| `40095e1c` | 3,2 | 718 | 75 | 16 |
-| `40096360` | 2,7 | 2.460 | 32 | 8 |
-| `4009b73c` | 2,3 | 1.064 | 48 | 7 |
-| modulation skip (`modulation_skip_zero_decide`) | 1,4 | 289 | 19 | 23 |
 
-### El pegamento del core: 5,2 % de MAIN
+### El pegamento del core: 3,2 % de MAIN en 2.12.1, 2,4 % en 2.12.2
 
-Todo el código del core que corre en el bloque suma unos **8.650 ciclos por
-bloque**, casi todo en fallos: pocas instrucciones, pero cada función y cada
-variable está en su propia línea de caché, y el DSP de stock las expulsa entre
-bloque y bloque.
+Pocas instrucciones, pero cada función y cada variable está en su propia línea
+de caché, y el DSP de stock las expulsa entre bloque y bloque.
 
-| función del core | ciclos/bloque | instr | fallos I | fallos D |
-|---|---:|---:|---:|---:|
-| `core_track_send_table` | 1.124 | 136 | 6 | 19 |
-| `core_render_out_table` | 689 | 13 | 5 | 12 |
-| `publish_block` | 685 | 26 | 9 | 8 |
-| `core_machine_present` | 582 | 260 | 4 | 5 |
-| `core_machine_raw` | 522 | 144 | 5 | 5 |
-| `core_machine_snapshot` | 456 | 19 | 5 | 6 |
-| `core_machine_frame_tail` | 339 | 12 | 4 | 4 |
-| `st_pool_preview_mix` | 336 | 9 | 3 | 5 |
-| `core_fx_cv_table` | 333 | 31 | 5 | 3 |
-| `core_render_in` | 330 | 9 | 4 | 4 |
-| `core_machine_length` | 322 | 96 | 3 | 3 |
-| `core_native_type` / `_src_type` | 512 | 96 | 6 | 5 |
-| `core_reverb_in_table` / `core_delay_in_table` / `core_main_mix_table` / `core_render_in_table` | 790 | 90 | 9 | 9 |
+| función del core | 2.12.1 | 2.12.2 | instr | fallos I | fallos D |
+|---|---:|---:|---:|---:|---:|
+| `core_track_send_table` (escribe `core_track_sends` para Chorus) | 714 | 660 | 136 | 5 | 9 |
+| `publish_block` + `core_machine_snapshot` + `core_machine_present` | 1.077 | 0 | | | |
+| `core_render_out_table` | 294 | 321 | 13 | 5 | 3 |
+| `core_machine_frame_tail` | 172 | 275 | 24 | 6 | 0 |
+| `core_fx_cv_table` | 232 | 272 | 31 | 6 | 0 |
+| `core_machine_raw` / `_length` | 525 | 246 | 100 | 4 | 0 |
+| `core_native_type` / `_src_type` | 362 | 242 | 96 | 4 | 0 |
+| `st_pool_preview_mix` | 173 | 173 | 9 | 4 | 0 |
+| el resto (tablas de eventos, `core_native_*`, `core_meta_copy`) | ~1.700 | ~1.800 | | | |
+| **total** | **5.283** | **3.999** | | | |
 
 ### Los suscriptores del banco por bloque
 
@@ -94,91 +136,72 @@ stub del core) contienen, con el banco normal:
 
 En el proyecto por defecto ninguno hace trabajo útil (sin pistas estéreo, sin
 grabación, Chorus sin envío, sin ARP ni POLY activos), pero todos se llaman
-cada bloque. Cada llamada ociosa cuesta pocas instrucciones y unos 4-8 fallos
-I más 5-14 fallos D: entre 200 y 900 ciclos. Por ejemplo, `main_mix` del
-estéreo: 32 instrucciones, 11 fallos I y 14 D, 0,8 % de MAIN.
+cada bloque.
 
-### Techo medido: sin llamar a los suscriptores ociosos, −4,8 puntos
+### Techo medido: sin llamar a los suscriptores ociosos, −2,8 puntos
 
 Con la misma instantánea y el mismo banco, vaciando las cinco listas por bloque
 con `--poke` (la primera palabra de cada lista a 0, que es lo que ve el stub
-del core cuando no hay nadie suscrito): **85,1 % → 80,3 %**, −7.990 ciclos por
-bloque en el modelo. Reparto:
+del core cuando no hay nadie suscrito): **128.255 → 123.547 ciclos por bloque
+(77,0 % → 74,1 %)**. Reparto:
 
 | de dónde sale | ciclos/bloque |
 |---|---:|
-| stereo de los samplers (`receive`, `main_mix`, `delay_in`, `reverb_in` y su estado) | 2.170 |
-| Chorus (sus cuatro ganchos y la tabla `core_track_sends` de 196 bytes que el core escribe solo porque Chorus está suscrito) | 1.200 |
-| POLY (`poly_frame` → `poly_sync`) | 790 |
-| Recorder (`recorder_audio`) | 460 |
-| vista previa del pool del core (`st_pool_preview_mix`) | 340 |
-| ARP (`arp_frame`) | 270 |
-| los stubs de despacho del core | 350 |
-| stock: menos expulsiones de datos y código del DSP (por ejemplo, el LFO baja de 30,7 a 25,5 fallos D) | 1.900 |
+| stereo de los samplers (`receive`, `main_mix`, `delay_in`, `reverb_in` y su estado) | 1.300 |
+| POLY (`poly_frame` → `poly_sync`) | 470 |
+| Recorder (`recorder_audio`) | 220 |
+| vista previa del pool del core (`st_pool_preview_mix`) | 170 |
+| ARP (`arp_frame`) | 170 |
+| Chorus (sus ganchos y la tabla `core_track_sends`) | 120 + parte del core |
+| los stubs de despacho del core | 850 |
+| stock: menos expulsiones de datos y código del DSP | 1.340 |
 
-Es un techo para el proyecto por defecto: con una pista estéreo, una
-grabación, el Chorus enviando o un grupo de ARP/POLY, ese módulo trabaja y su
-coste se queda. Y si un fallo real cuesta menos de 40 ciclos, en la unidad
-serán menos puntos (la experiencia del icache-lock apunta a la mitad o menos).
+Es un techo, no una propuesta exacta: ver abajo por qué casi nada de él se
+puede quitar sin cambiar el resultado.
 
-## Lo que se probó y no gana
+## Lo que no gana o no es exacto
 
-Dos pruebas de reescrituras **exactas** de código stock (XDIFF sin diferencias), medidas
-con el mismo banco y el cambio deshecho por `--poke16` en el lado A:
+**Reescribir código de stock que corre una vez por bloque pierde.** Dos
+pruebas exactas (XDIFF sin diferencias), medidas con el mismo banco y el
+cambio deshecho por `--poke16` en el lado A:
 
 | cambio | instrucciones | resultado en el modelo |
 |---|---|---|
-| bucle del suavizador `400979ca` desenrollado y `bzero` rápido, juntos | 8.127 → 7.007 por llamada; 225 → 93 de media | 85,4 % → 85,7 % (peor) |
-| copia de cola del suavizador (0x64c bytes, `jsr memcpy` en `40097a38`) con MOVEM de 40 bytes | −600 por bloque | 141.629 → 141.820 ciclos (peor, +191) |
+| bucle del suavizador `400979ca` desenrollado y `bzero` rápido, juntos | 8.127 → 7.007 por llamada; 225 → 93 de media | peor |
+| copia de cola del suavizador (0x64c bytes, `jsr memcpy` en `40097a38`) con MOVEM de 40 bytes | −600 por bloque | +191 ciclos (peor) |
 
-La copia de cola ahorra unos 510 ciclos en instrucciones, pero sus 5 líneas de
-código nuevas fallan cada bloque y desplazan datos de otros (más fallos D en
-`400a1b30`, en el banco y en el core). **Con 22 KB de código caliente y 8 KB de
-I-cache, el código nuevo que corre una vez por bloque cuesta más en fallos de
-lo que ahorra**, salvo que quite cientos de instrucciones por línea añadida.
-Eso descarta casi toda la microoptimización de los bucles DSP de stock
-(reverb, delay, mezclador, LFO), que ya son EMAC bien planificado. Ninguno se
-ha quedado en la rama.
+Con unos 22 KB de código caliente y 8 KB de I-cache, el código nuevo que corre
+una vez por bloque cuesta más en fallos de lo que ahorra, salvo que quite
+cientos de instrucciones por línea añadida. Eso descarta la microoptimización
+de los bucles DSP de stock (reverb, delay, mezclador, LFO), que ya son EMAC
+bien planificado.
 
-## Oportunidades, por orden
+**Dar de baja a los suscriptores ociosos**, revisado módulo a módulo para
+que sea exacto:
 
-1. **No llamar a los suscriptores ociosos** (exacto). Cada módulo sabe cuándo
-   no tiene trabajo (sin pista estéreo, sin grabar, Chorus sin envío, ARP/POLY
-   sin grupos). Una API del core para que un módulo se dé de baja y de alta
-   de un evento por bloque (o una máscara de actividad que el stub compruebe
-   con un solo `tst`) quitaría la llamada entera. Techo medido arriba: hasta
-   4,8 puntos en el modelo con el proyecto por defecto. Pide un cambio del
-   core (API nueva) y de cada módulo afectado: stereo/samplers, Recorder,
-   Chorus, ARP, POLY. Los módulos deben volver a darse de alta
-   desde el hilo de tareas antes de que haga falta su primer bloque.
-2. **Compactar los datos calientes del core** (exacto). La mayoría de los
-   fallos del pegamento son de datos dispersos: `core_track_sends` (13 líneas
-   escritas por bloque solo porque Chorus está suscrito), `core_clock`, las
-   cabeceras de las listas, el estado de `core_machine_*`. Juntar lo que se
-   toca en cada bloque en 2-3 líneas contiguas y escribir `core_track_sends`
-   solo cuando algún suscriptor lo va a leer (Chorus activo) recortaría del
-   orden de 30-50 fallos D por bloque: 1-1,2 puntos en el modelo, solo en el
-   core. Lo mismo para el código: los stubs por bloque del core juntos en
-   unas pocas líneas.
-3. **Modulation skip más barato** (exacto). `modulation_skip_zero_decide`
-   cuesta 1,4 % por sí mismo (289 instrucciones, 19 fallos I, 23 D). Vale la
-   pena mirar si la decisión puede cachearse por bloque (no cambia mientras
-   no cambia el kit o un parámetro) en vez de recorrerse entera.
-4. **Reverb/delay dormidos cuando no se usan** (no exacto). La reverb es el
-   8,6 % y el delay el 3,6 %. Si ninguna pista envía y la cola ya ha caído por
-   debajo del ruido, saltarlos ahorraría hasta unos 12 puntos, pero la salida
-   no es idéntica bit a bit (la cola residual se corta). Es decisión del
-   usuario.
-5. **Saltar filas del suavizador** (exacto, caro). Del orden de 2-3 puntos si
-   se suavizan solo las filas que cambian, pero necesita unos 3,7 KB de SRAM
-   que ya no hay, o enganchar a todos los escritores de parámetros.
-6. **LFO con profundidad 0**: difícil de hacer exacto (estado del RNG y fase).
+- Stereo (samplers): `receive` y los demás leen estado que cambia en el mismo
+  bloque (las pistas estéreo se activan desde AUDIO), y la ventana AUDIO no
+  deja comprobarlo sin la llamada. No es exacto sin rediseñar el transporte.
+- POLY: `poly_sync` compara datos de stock cada bloque para detectar el
+  cambio; saltarlo cambia cuándo lo ve.
+- Recorder: su reloj de muestras (`sam_clock`) avanza en la llamada; un
+  bloque saltado lo desplaza.
+- ARP, la vista previa del pool y parte de Chorus sí se pueden apagar
+  exactamente, pero suman 300-500 ciclos y piden una API nueva del core (alta
+  y baja por bloque) y una versión de cada módulo. No compensa ahora; queda
+  anotado.
 
-## Qué no merece la pena
+**Otros:**
 
-- Reescribir bucles DSP de stock que corren una vez por bloque: el código
-  nuevo cuesta más fallos de I-cache que las instrucciones que ahorra (medido
-  con el suavizador y `bzero`).
+- Reverb/delay dormidos cuando no se usan (hasta unos 12 puntos): la cola
+  residual se corta, la salida no es idéntica. Es decisión del usuario.
+- Saltar filas del suavizador: necesita unos 3,7 KB de SRAM que no hay, o
+  enganchar a todos los escritores de parámetros.
+- LFO con profundidad 0: el RNG y la fase hacen difícil que sea exacto.
+- Juntar todo el código caliente del core en unas pocas líneas: el código
+  por bloque del core son unos 844 bytes repartidos en 70 líneas; juntos
+  serían unas 53. Pero parte está en `mods/core/core.s` (compartido con
+  elekloader) y el resto en una docena de ficheros; moverlo todo es un cambio
+  grande para unos 15 fallos por bloque. Se hizo la parte barata (los caminos
+  calientes de cada rutina, contiguos).
 - Otro conjunto de bloqueo de I-cache: el actual ya es el mejor.
-- Comparar bancos distintos en el emulador sin deshacer el cambio con pokes:
-  el ruido de disposición (±0,5 %) es mayor que la mayoría de ganancias.

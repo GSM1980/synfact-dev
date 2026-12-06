@@ -164,6 +164,19 @@ failures reproduce on the unmodified remote-main build; these two suites are
 not counted as passes. The focused ARP/mute/reentrant, Chorus UI, safe-boot,
 native ABI/mixer and full-catalog cases run separately.
 
+Core 2.12.2: `test_st_machine_frame_tail_emu.py <core build>` executes the
+linked `core_machine_frame_tail`, which now makes the parameter sender's first
+rejection (no extended machine, inactive sender, closed gate 43bdd824, no
+digital type with bit 6 set) before calling C. Each rejection must restart the
+sender record and count the block; an accepted block calls the snapshot with
+D3; A0 is the displaced native pointer and nothing else changes. The host
+`test_st_parameters.c` runs its closed-gate blocks through the same contract;
+a rejected block no longer adds sender time to telemetry[1].
+`test_st_fast_paths.py` follows 2.12.2's layout of `core_native_type` and
+`_src_type`: the native replay falls through the first interest test, and the
+track checks after it branch back to it; the same bytes and branches are
+pinned.
+
 Each suite takes its input files from environment variables or arguments. A
 test whose input files are not given is skipped, not passed: say which ran.
 Firmware files never go in this repository.

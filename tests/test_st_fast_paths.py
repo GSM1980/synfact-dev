@@ -52,11 +52,13 @@ def verify(folder):
         branch(at+6,0x67,address('core_stock_'+name))
         assert read(at+10,4)==bytes.fromhex('41ef0004')
     for name,native in [('type','7119e1883140003e'),('src_type','712b0da07225b280')]:
+        # Core 2.12.2: the replay falls through the first test (no interest);
+        # the track checks follow it and branch back to it.
         at=address('core_native_'+name);interest(at,ops[name])
-        stock=branch(at+6,0x67);assert read(stock,8)==bytes.fromhex(native)
-        assert read(at+8,6)==struct.pack('>HI',0x4a39,address('core_native_interest')+19)
-        slow=branch(at+14,0x66);assert slow==stock+14 and branch(stock-2,0x66)==slow
-        assert read(stock-8,6)==struct.pack('>HI',0x0139,address('core_native_interest')+18)   # btst d0,abs.l
+        active=branch(at+6,0x66);stock=at+8;assert read(stock,8)==bytes.fromhex(native)
+        assert read(active,6)==struct.pack('>HI',0x4a39,address('core_native_interest')+19)
+        slow=branch(active+6,0x66);assert branch(slow-2,0x67)==stock
+        assert read(slow-8,6)==struct.pack('>HI',0x0139,address('core_native_interest')+18)   # btst d0,abs.l
     for name,replay in [('publish','49f9800046884285'),('immediate','2479444df4344a8a'),
                         ('sound_set','4e56ffd848d704fc'),('machine_select','4fefffd848d77c7c'),
                         ('modulation','4fefffc448d77cfc'),('lfo','4fefffc048d77cfc')]:

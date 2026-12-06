@@ -1,4 +1,22 @@
-# Syntakt core 2.12.1
+# Syntakt core 2.12.2
+
+**Less MAIN work per audio block, same output.** The parameter sender's first
+rejection (no extended machine, sender inactive, gate 43bdd824 closed, no
+digital type with bit 6 set) is now made in `core_machine_frame_tail`'s
+assembly, before the call into C, with the sender's state in one record
+(`core_machine_sender`). `core_machine_raw` and `core_machine_length` skip
+`core_machine_present` when the type byte has bit 6 clear (0..63 or
+-128..-65 is never a present machine). The per-block paths of those two,
+`core_native_type`/`_src_type` and `core_audio_idle_begin` fall through, with
+their cold code after them. Every path leaves what it left before; the one
+observable difference is telemetry: a rejected block no longer adds sender
+time to `machine_telemetry[1]` (the block counter `[0]` is unchanged). The
+emulator model puts the saving at about 1,400 cycles per block in the default
+project, 0.8 points of MAIN; the device A/B is the measure. See
+[docs/MAIN-CPU-OPPORTUNITIES.md](../../docs/MAIN-CPU-OPPORTUNITIES.md) and
+`tests/test_st_machine_frame_tail_emu.py`.
+
+## Core 2.12.1
 
 **Waveforms during sample loading.** MAIN fills the 96-bin waveform cache from
 the PCM it already sends to AUDIO. HZFS can reuse peaks from a checksummed

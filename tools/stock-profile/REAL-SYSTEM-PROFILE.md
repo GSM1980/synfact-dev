@@ -13,9 +13,12 @@ already the best one. An earlier version of this page also said the mods are
 not a cache-miss source. That was wrong, an artifact of the profiler: XPROF
 only accounted code that runs through the emulator's block compiler, and the
 core (0x46...) and the bank (DDR) run outside its code window, one instruction
-at a time. The patch now accounts that path too (2026-12-06). With it, the
-core's and the bank's per-block glue is about 8-9 % of MAIN in the default
-project; see [docs/MAIN-CPU-OPPORTUNITIES.md](../../docs/MAIN-CPU-OPPORTUNITIES.md).
+at a time. The patch now accounts that path too (2026-12-06), and it sends
+the instruction words that path fetches to the I-cache model; a first version
+counted them as data reads, so it doubled the D-cache misses of core and bank
+code and missed their I-cache misses. With both fixes, the default project is
+77.0 % of MAIN in the model (core 2.12.1), of which the core's glue is about
+3 % and the bank's code (mix-fast kernels included) about 6.5 %; see [docs/MAIN-CPU-OPPORTUNITIES.md](../../docs/MAIN-CPU-OPPORTUNITIES.md).
 The capability is reusable for any future MAIN/AUDIO CPU question, so it is
 kept here.
 
@@ -77,7 +80,14 @@ cargo build --release --bin dtboot
   program a pattern (trigs, an LFO, POLY) with `--press`/`--midi`; the stock
   mixer/reverb/delay cost is the same either way.
 - Profiles taken with a patch from before 2026-12-06 miss the core and bank
-  code entirely (see above); retake them.
+  code entirely, or count its instruction fetches as data (see above); retake
+  them.
+- `report.py rank` names the function whose call tree an address falls in by
+  the call graph; code entered by `jmp` (the mix-fast kernels, the core's
+  stock-replay tails) lands under its caller. For a per-symbol cost, map the
+  `self`/`selfm` lines through the core's and the bank's `nm` instead (the
+  core's `.run` is at 0x46000000, the bank's base is where its `mixfast_k8`
+  lands).
 - To read a live list or operand, `DTBOOT_PEEK=ADDR,...` prints words on each
   status line. The core's per-block event lists are reached through the LEA
   operands of its dispatch stubs (`core_*_table + 2`, `.run` at 0x46000000),
