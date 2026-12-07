@@ -159,6 +159,15 @@ redirección desplaza el tiempo del emulador (acotado por instrucciones) y una
 copia verbatim diverge igual; en hardware, a ritmo fijo, no cambia el audio.
 Mejora de CPU pendiente de la unidad.
 
+`mix-fast-st` 0.2 añade los buses en silencio: si además todas las ganancias
+son cero (un bus que nada alimenta en el proyecto), el núcleo escribe los 32
+frames sin leer las pistas. En el proyecto de referencia 4 de las 14 llamadas
+por bloque son así: −793 ciclos por bloque (≈0,5 puntos) en el modelo de caché;
+un proyecto sin buses en silencio paga la comprobación, unos 50–120 ciclos.
+Exacto frente al stock (XDIFF, todas las llamadas). En la unidad, con el
+patrón del propietario: alrededor de 1 punto menos de MAIN, mismo sonido.
+Detalle en su README.
+
 ### C. Saltarse trabajo que no cambia nada (exacto)
 
 - `400979ca` suaviza los 938 parámetros en cada bloque (4,1 %) y luego
@@ -192,7 +201,7 @@ exactitud. No lo recomiendo como primer paso.
 | palanca | estimación (modelo) | esfuerzo | riesgo |
 |---|---:|---|---|
 | A. bloqueo de media I-cache | −5 puntos | hecho: `icache-lock-st` 0.1, pendiente de la unidad | bajo |
-| B. compactar glue C por bloque | núcleos de mezcla hechos: `mix-fast-st` 0.1, pendiente de la unidad; resto −6 a −8 | grande | medio (exactitud, ganchos del core) |
+| B. compactar glue C por bloque | núcleos de mezcla hechos: `mix-fast-st` 0.2 (con buses en silencio), pendiente de la unidad; resto −6 a −8 | grande | medio (exactitud, ganchos del core) |
 | C. saltar suavizado/FX sin cambios | hasta −4 (suavizado); −10 con FX parados | medio | medio (demostrar exactitud) |
 | D. bucles DSP | ≤ −1,5 | medio | alto |
 
