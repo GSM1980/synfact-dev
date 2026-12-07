@@ -1,10 +1,15 @@
 # Changelog: Microtune
 
-Generated from git history by `tools/changelog.py`. Latest version: 0.4.1.
+Generated from git history by `tools/changelog.py`. Latest version: 0.4.2.
+
+## 0.4.2 (2026-12-07)
+
+- Group Micro Tune settings and align menu icons (`728235a`, 2026-12-07)
 
 ## 0.4.1 (2026-12-03)
 
 - Document the core 2.13.0 and Microtune 0.4.1 upgrade (`7e793de`, 2026-12-03)
+- Regenerate core and Microtune changelogs (`1b499d3`, 2026-12-03)
 
 ## 0.4.0 (2026-12-03)
 

@@ -1,8 +1,19 @@
 {
   "id": "livemute-st",
   "title": "Live mute",
-  "latest": "0.3.2",
+  "latest": "0.3.3",
   "entries": [
+    {
+      "version": "0.3.3",
+      "date": "2026-12-07",
+      "commits": [
+        {
+          "sha": "728235a",
+          "date": "2026-12-07",
+          "subject": "Group Micro Tune settings and align menu icons"
+        }
+      ]
+    },
     {
       "version": "0.3.2",
       "date": "2026-12-02",
@@ -11,6 +22,11 @@
           "sha": "99911cf",
           "date": "2026-12-06",
           "subject": "Changelogs: core 2.12.2, modulation-skip 1.2.7"
+        },
+        {
+          "sha": "37f969e",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.3"
         },
         {
           "sha": "d89c6c5",
