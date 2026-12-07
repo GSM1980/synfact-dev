@@ -18,6 +18,8 @@ ITEM = 0x44123456          # the OS passes the MenuItem pointer between the stor
 PITCH_API, HOST, UI, API, ENABLE = (DATA + o for o in (0x100, 0x300, 0x400, 0x500, 0x600))
 ADDITEM, VIEW, PREFS, PERSIST = DATA + 0x700, DATA + 0x800, DATA + 0xa00, DATA + 0xb00
 PITCHES, OWNERS, DETUNE, SUBSCRIBE = (DATA + o for o in (0xc00, 0xd00, 0xe00, 0xf00))
+MENU, MANAGER, ALLOCATION = DATA + 0x1000, DATA + 0x1300, DATA + 0x1600
+LIST_VTABLE = DATA + 0x1900
 TOKEN = 4
 IDENTITY = bytes(range(12))
 MID_A = 69 << 16
@@ -49,10 +51,15 @@ class Unit:
         u.mem_write(CODE, image)
         self.interest, self.subscriptions, self.invalidated, self.rows = [], [], [], []
         self.prefs, self.pref_calls = {}, []
+        self.menu_calls = []
+        self.menu_allocation = ALLOCATION
         u.mem_write(OWNERS, IDENTITY)
         for at, fn in ((SUBSCRIBE, self._subscribe), (ENABLE, self._enable),
                        (0x400ffe22, self._invalidate), (ADDITEM, self._additem),
-                       (PREFS, self._prefs)):
+                       (PREFS, self._prefs), (0x4010394c, self._new_menu),
+                       (0x400f53e0, self._list_init), (0x400ffcb8, self._opaque),
+                       (0x400f9d4c, self._select), (0x40100d86, self._push),
+                       (0x4016dfac, self._drop)):
             u.mem_write(at, b'\x4e\x75')
             u.hook_add(UC_HOOK_CODE, fn, begin=at, end=at)
 
@@ -75,6 +82,37 @@ class Unit:
     def _additem(self, u, at, size, _):
         menu, row = struct.unpack('>2I', u.mem_read(u.reg_read(UC_M68K_REG_A7) + 4, 8))
         self.rows.append((menu, struct.unpack('>4I', u.mem_read(row, 16))))
+
+    def _args(self, n):
+        return struct.unpack('>%dI' % n, self.u.mem_read(self.u.reg_read(UC_M68K_REG_A7) + 4, n * 4))
+
+    def _new_menu(self, u, at, size, _):
+        self.menu_calls.append(('new', *self._args(1)))
+        u.reg_write(UC_M68K_REG_D0, self.menu_allocation)
+
+    def _list_init(self, u, at, size, _):
+        view, title, *geometry = self._args(9)
+        assert bytes(u.mem_read(title, 11)) == b'MICRO TUNE\0'
+        u.mem_write(view + 0x38, struct.pack('>I', LIST_VTABLE + 8))
+        u.mem_write(LIST_VTABLE, struct.pack('>19I', *range(19)))
+        self.menu_calls.append(('list', view, *geometry))
+
+    def _opaque(self, u, at, size, _):
+        self.menu_calls.append(('opaque', *self._args(2)))
+
+    def _select(self, u, at, size, _):
+        self.menu_calls.append(('select', *self._args(3)))
+
+    def _push(self, u, at, size, _):
+        manager, pair, flags = self._args(3)
+        shared = struct.unpack('>2I', u.mem_read(pair, 8))
+        assert struct.unpack('>4I', u.mem_read(shared[1], 16)) == (0x401c9910, 1, 1, ALLOCATION + 16)
+        self.menu_calls.append(('push', manager, *shared, flags))
+
+    def _drop(self, u, at, size, _):
+        pointer, = self._args(1)
+        assert struct.unpack('>I', u.mem_read(pointer, 4))[0] == ALLOCATION
+        self.menu_calls.append(('drop',))
 
     def text(self, fn):
         return bytes(self.u.mem_read(self.call(self.sym[fn], []), 24)).split(b'\0')[0].decode()
@@ -200,14 +238,34 @@ def check_init(image, sym, offs):
     u = start(image, sym, offs)
     assert u.rc == 0 and u.subscriptions == [sym['mt_pitch']] and not u.interest
     assert u.desc[3] == 1
-    u.call(sym['mt_settings'], [0x48009000])
+    u.call(sym['mt_settings'], [MENU])
+    assert u.rows == [(MENU, tuple(sym[s] for s in ('mt_menu_label', 'mt_open_menu',
+                                                    'mt_menu_icon', 'mt_menu_change')))]
+    assert u.text('mt_menu_text') == 'MICRO TUNE'
+    assert not u.menu_calls
+    u.u.mem_write(DATA + 0x900, struct.pack('>I', MENU))
+    u.u.mem_write(MENU + 0x64, struct.pack('>I', MANAGER))
+    u.menu_allocation = 0
+    press(u, 'mt_open_menu', ITEM)
+    assert u.menu_calls == [('new', 16 + 0x1c0)] and len(u.rows) == 1
+    u.menu_calls.clear()
+    u.menu_allocation = ALLOCATION
+    press(u, 'mt_open_menu', ITEM)
+    view = ALLOCATION + 16
     names = ('tuning', 'root', 'tracks', 'a4')
-    assert u.rows == [
-        (0x48009000, tuple(sym[s] for s in (f'mt_{key}_label', f'mt_{key}_select',
+    assert u.rows[1:] == [
+        (view, tuple(sym[s] for s in (f'mt_{key}_label', f'mt_{key}_select',
                                            'mt_draw', f'mt_{key}_change')))
         for key in names
     ]
-    print('init: API 25 required, SETTINGS only, registers with pitch service disabled')
+    assert u.menu_calls == [('new', 16 + 0x1c0), ('list', view, 128, 0, 0, 127, 53, 10, 1),
+                            ('opaque', view + 0x38, 1), ('select', view, 0, 0),
+                            ('push', MANAGER, view + 0x38, ALLOCATION, 0), ('drop',)]
+    assert struct.unpack('>I', u.u.mem_read(view + 0x84, 4))[0] == 17
+    expected_vtable = list(range(19))
+    expected_vtable[6] = sym['mt_draw_menu']
+    assert struct.unpack('>19I', u.u.mem_read(sym['mt_list_vtable'], 76)) == tuple(expected_vtable)
+    print('init: API 25, pitch disabled, one SETTINGS row opens a native list with four controls')
 
 
 def check_map(image, sym, offs):
@@ -244,19 +302,19 @@ def check_tracks(image, sym, offs):
     offsets = factory()[1]
     u = start(image, sym, offs, stored=[2, 0, 0xfff])
     u.u.mem_write(DATA + 0x900, struct.pack('>I', VIEW))
-    assert u.text('mt_tracks_text') == 'ALL ON'
+    assert u.text('mt_tracks_text') == 'TRACKS: ALL ON'
     u.u.mem_write(OWNERS, bytes([0, 0, 0, *range(3, 12)]))
     press(u, 'mt_tracks_change', ITEM, 1)  # ALL -> master T1
-    assert u.text('mt_tracks_text') == 'T1 ON'
+    assert u.text('mt_tracks_text') == 'TRACKS: T1 ON'
     press(u, 'mt_tracks_select')
-    assert u.text('mt_tracks_text') == 'T1 OFF'
+    assert u.text('mt_tracks_text') == 'TRACKS: T1 OFF'
     assert u.pitch(SWEEP) == SWEEP[:3] + [expected(offsets, 0, p) for p in SWEEP[3:]]
     before = len(u.pref_calls)
     press(u, 'mt_tracks_change', ITEM, 1)  # T2 follows T1
-    assert u.text('mt_tracks_text') == 'T2 T1 OFF'
+    assert u.text('mt_tracks_text') == 'TRACKS: T2 T1 OFF'
     assert len(u.pref_calls) == before and u.invalidated[-1] == VIEW + 0x38
     press(u, 'mt_tracks_select')
-    assert u.text('mt_tracks_text') == 'T2 T1 ON' and u.prefs[4] == [2, 0, 0xfff]
+    assert u.text('mt_tracks_text') == 'TRACKS: T2 T1 ON' and u.prefs[4] == [2, 0, 0xfff]
     bias = [-3277, 0, 3277, *[0] * 9]
     base = [(64 << 16) + 16384] * 12
     values = [p + d for p, d in zip(base, bias)]
@@ -270,11 +328,11 @@ def check_tracks(image, sym, offs):
     assert u.pitch(base)[1:3] == [expected(offsets, 0, p) for p in base[1:3]]
     for _ in range(11):
         press(u, 'mt_tracks_change', ITEM, 1)
-    assert u.text('mt_tracks_text') == 'ALL SOME'
+    assert u.text('mt_tracks_text') == 'TRACKS: ALL SOME'
     press(u, 'mt_tracks_select')
-    assert u.text('mt_tracks_text') == 'ALL ON'
+    assert u.text('mt_tracks_text') == 'TRACKS: ALL ON'
     press(u, 'mt_tracks_select')
-    assert u.text('mt_tracks_text') == 'ALL OFF' and u.pitch(SWEEP) == SWEEP
+    assert u.text('mt_tracks_text') == 'TRACKS: ALL OFF' and u.pitch(SWEEP) == SWEEP
     assert u.interest == [(TOKEN, 1), (TOKEN, 0)]
     print('tracks: owners select whole groups, slaves follow the master, UNISON intervals kept, ALL turns off')
 

@@ -1,6 +1,6 @@
 # Live mute (livemute-st)
 
-**0.3.2.** LIVE MUTE defaults to OFF. A choice already saved in the core's
+**0.3.3.** A muted-speaker icon marks LIVE MUTE in SETTINGS. LIVE MUTE defaults to OFF. A choice already saved in the core's
 preferences is used at startup.
 
 0.2.0 was tried on a unit (OS 1.42, core 2.7.0, an OXI ONE mk2 sequencing

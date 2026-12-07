@@ -293,8 +293,10 @@ class Unit:
         self.call(fn[3], [any_, string, 0])
 
     def bmctor(self, a):                        # bitmap(this, width, height, columns, mask)
-        self.bitmap = (a[1], a[2], struct.unpack('>12I', self.u.mem_read(a[3], 48)),
-                       struct.unpack('>12I', self.u.mem_read(a[4], 48)))
+        width, height = a[1:3]
+        words = width * ((height + 31) // 32)
+        self.bitmap = (width, height, struct.unpack(f'>{words}I', self.u.mem_read(a[3], 4 * words)),
+                       struct.unpack(f'>{words}I', self.u.mem_read(a[4], 4 * words)))
 
     def blit(self, a):
         self.blits = getattr(self, 'blits', []) + [(a[0], a[2], a[3], a[4])]
@@ -526,12 +528,12 @@ def check(image, sym):
     assert src == data and src[TAIL[0]:TAIL[1]] == m.encoded[TAIL[0]:TAIL[1]]   # ... and handed back to the decoder
     print('save/load: the whole record, Kit tail [14e0,15f8) included, round-trips through the bank')
 
-    # the KIT BANK row's icon: 12x11 column bitmap, blitted at the row's x/y
+    # The KIT BANK row's icon: 9x9 column bitmap, blitted at the row's x/y.
     m.call(m.sym['kl_bank_draw'], [0, 0, 0x48060000, 3, 17])
     w, h, cols, mask = m.bitmap
-    assert (w, h) == (12, 11) and m.blits == [(0x48060000, 3, 17, 0)] and m.calls['bmdtor'] == 1
-    assert all(c & ~0xffe00000 == 0 for c in cols) and set(mask) == {0xffe00000} and cols[5] == cols[11] == 0
-    print('icon: a 12x11 kit icon in the OS column format, its own mask, blitted at the row and released')
+    assert (w, h) == (9, 9) and m.blits == [(0x48060000, 3, 17, 0)] and m.calls['bmdtor'] == 1
+    assert all(c & ~0xff800000 == 0 for c in cols) and set(mask) == {0xff800000} and cols[4] == 0
+    print('icon: a 9x9 kit icon in the OS column format, blitted at the row and released')
 
     # another bank project
     p = Unit(image, sym)
