@@ -25,6 +25,7 @@
 #include <syntakt/modules.h>
 #include <syntakt/stereo.h>
 #include <syntakt/host.h>
+#include <syntakt/output.h>
 #include <syntakt/sram.h>
 typedef st_u32 u32;typedef int s32;
 #ifndef WIN
@@ -65,6 +66,7 @@ static u32 (*resolve_kernel)(void)=st_stereo_resolve;
  * four buses; a silent track for padding. */
 static s32 wide[8][32];
 static const s32 silent[32];
+static const volatile unsigned int *main_replacing;
 /* Keep the assembly's private struct offsets checked by the compiler. */
 _Static_assert(__builtin_offsetof(struct block,mask)==4,"assembly mask offset");
 _Static_assert(__builtin_offsetof(struct block,shift)==8,"assembly shift offset");
@@ -320,7 +322,11 @@ static __attribute__((always_inline)) __inline__ void add_nonempty(u32 k,s32 *bu
 static __attribute__((noinline)) void delay_nonempty(u32 m){add_nonempty(0,SEND_BUS,DELAY_GAIN,m);}
 static __attribute__((noinline)) void reverb_nonempty(u32 m){add_nonempty(1,SEND_BUS,REVERB_GAIN,m);}
 static __attribute__((noinline)) void main_nonempty(u32 m)
-{add_nonempty(2,MAIN_BUS,MAIN_GAIN,m);add_nonempty(3,DIRECT_BUS,DIRECT_GAIN,m);remember_all_gains();}
+{
+    add_nonempty(2,MAIN_BUS,MAIN_GAIN,m);
+    if(!main_replacing || !*main_replacing)add_nonempty(3,DIRECT_BUS,DIRECT_GAIN,m);
+    remember_all_gains();
+}
 /* Internal kernel-oracle entry: unlike the event sequence, a standalone add
  * has no later MAIN callback to commit its gain row. Keep its original
  * postcondition for independent arbitrary-bus EMAC/model checks. */
@@ -390,8 +396,11 @@ static void main_mix(void){add(2,MAIN_BUS,MAIN_GAIN);add(3,DIRECT_BUS,DIRECT_GAI
 static int initialize(const struct st_smz_api *api)
 {
 #ifdef __mcoldfire__
-    if(api && api->ui && api->ui->version>=5 && api->ui->host && api->ui->host->version>=12)
+    if(api && api->ui && api->ui->version>=5 && api->ui->host && api->ui->host->version>=12){
         stereo_host=api->ui->host;
+        if(stereo_host->version>=21 && stereo_host->main_output)
+            main_replacing=stereo_host->main_output->replacing;
+    }
 #else
     (void)api;
 #endif

@@ -158,5 +158,7 @@ struct st_machine_host_api {
      * the PATTERN and RELOAD FROM PROJ menus' build events. */
     /* Core 2.8 adds no field either: ST_MACHINE_TEMPO_PARAMETER controls
      * receive the tempo on AUDIO (machines.h). */
+    /* API 21: final MAIN output substitution (syntakt/output.h). */
+    const struct st_main_output_api *main_output;
 };
 #endif

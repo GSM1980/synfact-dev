@@ -2,10 +2,10 @@
 
 # Tests
 
-Beat Repeat 0.3 / core 2.10: the [module README](../mods/beat-repeat-st/README.md#integration-tests-and-build)
+Beat Repeat 0.4 / core 2.11: the [module README](../mods/beat-repeat-st/README.md#integration-tests-and-build)
 lists the linked USB and physical output checks, the standalone engine bench,
-and the analog-emu comparison with the OS 1.42 native gain, polarity and
-physical EMAC state.
+and the analog-emu comparisons for the linked mixer, USB stem scaling, stereo
+FX sends, release PCM and physical EMAC state.
 
 Core 2.7: `tests/test_st_menu_events.py [--as AS --ld LD] [--stock STOCK]`
 checks the PATTERN menu events' manifest entries, SMZ event numbers 16/17,

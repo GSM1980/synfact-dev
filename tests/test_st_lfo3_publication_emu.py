@@ -35,9 +35,14 @@ class Runtime:
         self.report = json.loads(Path(str(path)+'.json').read_text())
         e = elf.Elf.load(path.parent/(path.stem+'.work')/'main.elf')
         self.sym = {s.name: BANK+s.value for s in e.symbols if s.name and s.bind == 1}
-        self.local = {name: BANK+next(s.value for s in e.symbols if s.name == name)
-                      for name in ('frame', 'dest_raw', 'shadow_owners')}
-        self.frame_bytes = next(s.size for s in e.symbols if s.name == 'frame')
+        # The bank can also contain the Beat Repeat assembler's absolute
+        # `frame` counter. Resolve the LFO3 objects independently of link order.
+        objects = {}
+        for name in ('frame', 'dest_raw', 'shadow_owners'):
+            obj, = (s for s in e.symbols if s.name == name and s.type == elf.STT_OBJECT)
+            objects[name] = obj
+        self.local = {name: BANK + obj.value for name, obj in objects.items()}
+        self.frame_bytes = objects['frame'].size
         assert self.frame_bytes == 282
         u = self.u = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
         u.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)

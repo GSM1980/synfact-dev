@@ -1,5 +1,13 @@
 # Chorus
 
+Experimental 1.2.3 with core 2.11.1 omits the VOL return during complete
+MAIN replacement. The delay and reverb sends, modulation, ring, return
+gain and interpolation history continue. The normal return starts again
+with the first live mix. The Chorus differential matches the delay and
+reverb sends. In the full-bank comparison, the direct MAIN pair matched
+and the modelled analog FX signal diverged after release. Confirm the analog
+transition on the unit.
+
 Desktop OS 1.42 release: **1.2.2**. With host API 16 (core 2.4), Chorus uses
 shared global Kit has/get/set rather than installing those three sites;
 its two UI sites, DSP, settings and older-core fallback are unchanged.

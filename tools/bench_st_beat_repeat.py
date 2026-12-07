@@ -107,9 +107,17 @@ def main():
             assert fast < reference, (fast, reference)
         counts[label] = dict(optimized_entry=fast, c_worker_entry=reference)
         print('COUNTS', label, counts[label], flush=True)
+    effects = {}
+    for effect, name in enumerate(('scatter','brake','crush_gate','spinback'),1):
+        effects[name]={}
+        for case, label in enumerate(('steady','edge')):
+            prepare=f"{symbols['br_probe_prepare_fx']:x}:{effect:x},{case:x}"
+            replay=f"{symbols['br_engine_replay']:x}:{args}"
+            effects[name][label]=calls(binary,[prepare,replay])[1][1]
+        print('PUNCH-IN',name,effects[name],flush=True)
     source_sha256 = {name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
                      for name in sources+['mods/beat-repeat-st/kernels.s', 'tests/st_stereo_cfbench.s']}
-    result = dict(ok=True, host=host_result, exact_checks=checks, production_counts=counts,
+    result = dict(ok=True, host=host_result, exact_checks=checks, production_counts=counts,punch_in_counts=effects,
                   source_sha256=source_sha256, instruction_audit=functions, device_access=False,
                   limits=['Instructions exclude callback/core dispatch and are not cycles or physical CPU percentages.',
                           'No real cache, DDR/DMA contention, codec latency or analog-output control is measured.'])

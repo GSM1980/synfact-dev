@@ -38,8 +38,8 @@ def static_checks():
     smz = (CORE / 'smz.c').read_text()
     assert '!(x<ST_EV_COUNT ||' in smz
     host = (CORE / 'machine-host.c').read_text()
-    assert re.search(r'core_machine_host_api=\{\s*20,', host)
-    print('static: manifest, event numbers 16/17, shared parser bound, host API 20')
+    assert re.search(r'core_machine_host_api=\{\s*22,', host)
+    print('static: manifest, event numbers 16/17, shared parser bound, host API 22')
 
 
 def stock_checks(path):

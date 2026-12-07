@@ -25,6 +25,7 @@ DEFAULT=[0x7f00,0x1800,0x2000,0x4000,0x300,0,0]
 NAMES=['THR','ATK','REL','MUP','RAT','MIX','SCF']
 SCF=6
 HOLD,LP=48,60   # comp_runtime offsets (comp.h)
+INT_TO_MAIN=0x8000313d
 
 
 class NativeStrings(Machine):
@@ -105,7 +106,9 @@ def block(m,left,right,cv=(40000,50000),through_core=False):
 
 
 def fixture(core,bank):
-    m=Machine(core,bank);initialize(m);return m
+    m=Machine(core,bank);initialize(m)
+    m.u.mem_write(INT_TO_MAIN,b'\x02')
+    return m
 
 
 def rat_limit_frames():
@@ -210,6 +213,41 @@ def test_fx_site(core,bank):
     m.w(W+0x1d00,0)
     assert block(m,[2**29]*32,[2**28]*32,through_core=True)==(40000,50000)
     print('PASS FX site: only two FX CV words changed; MIX 0 and no subscriber replay stock')
+
+
+def test_muted_vca(core,bank):
+    cases=0
+    for scf in (0,0x4100):
+        expected,muted=(fixture(core,bank) for _ in range(2))
+        for m in (expected,muted):
+            m.w(W+0x1d00,m.sym['comp_audio']);m.w(W+0x1d04,0)
+            m.w(m.cs['core:core_fx_cv_table']+2,W+0x1d00)
+        loops=[m.word(m.sym['comp_hot']) for m in (expected,muted)]
+        for n in range(160):
+            if n%40==0:
+                preset=[0x6000 if n==0 else 0x2000,0x1000,0x4300,0x2500,0x700,0x4000,scf]
+                for m in (expected,muted):set_values(m,preset)
+            signal=1<<29 if 40<=n<120 else 0
+            left=[int(signal*math.sin(0.11*(32*n+i))) for i in range(32)]
+            right=[int(signal*math.sin(0.21*(32*n+i))) for i in range(32)]
+            off=n%40<32
+            muted.u.mem_write(INT_TO_MAIN,bytes([0 if off else 2]))
+            ref=block(expected,left,right,through_core=True)
+            got=block(muted,left,right,through_core=True)
+            state=[m.read(hot+HOLD,20) for m,hot in zip((expected,muted),loops)]
+            assert state[0]==state[1],(scf,n)
+            assert got==((40000,50000) if off else ref),(scf,n,ref,got)
+            if off:
+                # Run the real gate on both candidates. The stock control
+                # frame discards the already calculated pair on this block.
+                for m in (expected,muted):
+                    m.u.mem_write(INT_TO_MAIN,b'\x00')
+                    m.u.reg_write(UC_M68K_REG_A3,CV)
+                    m.u.emu_start(0x400908b4,0x400908ea,count=1000)
+                    assert (m.half(CV+70),m.half(CV+72))==(0,0)
+                expected.u.mem_write(INT_TO_MAIN,b'\x02')
+            cases+=1
+    print(f'PASS FX gate: {cases} blocks, SCF and GR state intact, exact live CV pair on unmute')
 
 
 def test_scf(core,bank):
@@ -458,7 +496,7 @@ def test_page(core,bank,out):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--core',type=Path,required=True);p.add_argument('--bank',type=Path,required=True);p.add_argument('--preview',type=Path);a=p.parse_args()
     m=fixture(a.core,a.bank);test_controls(m);test_math(a.core,a.bank);test_fx_site(a.core,a.bank)
-    test_scf(a.core,a.bank)
+    test_muted_vca(a.core,a.bank);test_scf(a.core,a.bank)
     test_persistence(fixture(a.core,a.bank))
     test_mirror_power_cycle(a.core,a.bank)
     test_native_codec(a.core,a.bank);test_page(a.core,a.bank,a.preview)

@@ -153,7 +153,12 @@ Core 2.7+: the kit bank goes after COMP (or after Chorus without COMP):
 `--module mods/kitload-st`. See [kitload-st](../mods/kitload-st/README.md).
 
 Optional Beat Repeat (core 2.10+): add `--module mods/beat-repeat-st` before
-Mix Fast. See [Beat Repeat](../mods/beat-repeat-st/README.md).
+Playhead so the latched effect receives its A–D and NO events first.
+Core 2.11 enables the reduced CPU path while an effect is active.
+Beat Repeat 0.4.2 uses the unrolled parameter smoother. The owner measured
+the MAIN CPU reduction on core 2.11.2 with Chorus 1.2.3 and COMP 1.1.3.
+The separate 0.4.1 experimental bank exercised the adaptive smoother.
+See [Beat Repeat](../mods/beat-repeat-st/README.md).
 
 ```bash
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \

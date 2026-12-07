@@ -25,6 +25,19 @@ REGS=(UC_M68K_REG_D0,UC_M68K_REG_D1,UC_M68K_REG_D2,UC_M68K_REG_D3,
 
 def pack(values):return struct.pack('>%dI'%len(values),*[v&0xffffffff for v in values])
 
+def spinback_oracle(sample, end, length):
+    """Offline PCM fixture for one cycle of the accelerating reverse head."""
+    result=[]
+    phase=0
+    for t in range(length):
+        index,fraction=divmod(phase,512)
+        a=sample(end-1-min(index,length-1))
+        b=sample(end-1-min(index+1,length-1))
+        result.append([((x//1024*(512-fraction)+y//1024*fraction)//512)*1024
+                       for x,y in zip(a,b)])
+        phase+=(524288+t*(1048576//length))//2048
+    return result
+
 class Output(Core):
     def __init__(self,folder):
         self.held=set();self.fail_alloc=False;self.allocated=[];self.seen=[];self.callbacks=[]
@@ -99,7 +112,7 @@ def verify(folder):
     symbols={s.name:BANK+s.value for s in Elf.load(bank.with_suffix('.work')/'main.elf').symbols if s.name}
     name,init,subs,count=struct.unpack('>4I',bytes(m.u.mem_read(symbols['br_module'],16)))
     events=dict(struct.unpack('>2I',bytes(m.u.mem_read(subs+8*i,8))) for i in range(count))
-    assert set(events)=={0,2,5,6,18,19}
+    assert set(events)=={0,1,2,3,5,6,18,19}
     # The real core tick passes the controller at app+40h, whereas KEY
     # passes app itself. Do not call the bank tick with a fabricated app ABI.
     m.u.mem_write(APP+0x900,pack([events[0],0]))
@@ -124,10 +137,11 @@ def verify(folder):
     for i in range(240):assert block(32*i)==pack([v for j in range(32*i,32*i+32) for v in dry(j)])
     m.held={2};m.w(0x402d7360,14400)
     assert key(39,1)==1
+    spinback=spinback_oracle(dry,7680,3000)
     block(7680)
-    assert block(7712)==pack([v for i in range(4712,4744) for v in dry(i)])
-    # Hold through 36 UI ticks and many complete loop wraps. The original
-    # bug cancelled at the first compose tick, despite valid KEY/audio calls.
+    assert block(7712)==pack([v for stereo in spinback[32:64] for v in stereo])
+    # Disengage both keys before the UI ticks. Only NO may release the effect.
+    m.held=set();assert key(2,16)==0 and key(39,16)==1
     for b in range(1800):
         if b%50==0:
             tick()
@@ -135,18 +149,19 @@ def verify(folder):
         actual=struct.unpack('>64i',block(7744+32*b))
         for i in range(32):
             phase=(64+32*b+i)%3000
-            if phase>=32:assert list(actual[2*i:2*i+2])==dry(4680+phase)
+            if phase>=32:assert list(actual[2*i:2*i+2])==spinback[phase]
     next_frame=7744+32*1800
-    m.held=set();assert key(2,16)==0 and key(39,16)==1
+    assert key(13,1)==1 and key(13,16)==1
     block(next_frame)
     assert block(next_frame+32)==pack([v for i in range(next_frame+32,next_frame+64) for v in dry(i)])
     assert key(39,1)==0                         # unrelated press passes through
     m.held={2};assert key(36,1)==1
     m.w(APP+0x2000,0x12345678);tick()
-    assert m.word(symbols['engine']+12)&7==0 and key(36,16)==1
+    assert m.word(symbols['engine']+12)&7==1 and key(36,16)==1
+    assert key(13,1)==1 and key(13,16)==1 and m.word(symbols['engine']+12)&7==0
     assert m.allocated==[2097152,2097152]        # audio never allocates
     print(f'PASS: {cases} linked USB hook/scatter cases; live ABI, slots, callback order and reduced mixer bypass; '
-          'real SMZ init/heap failure/input/publication/capture/repeat/release/modal cancellation')
+          'real SMZ init/heap failure/input/publication/capture/latch and NO release')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('folder',type=Path)

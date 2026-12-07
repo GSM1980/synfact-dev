@@ -1,5 +1,15 @@
 # How to adapt your mod to the Syntakt
 
+## Syntakt core 2.11: MAIN output replacement
+
+Host API 21 appends `host->main_output` (`syntakt/output.h`). The module that
+owns both final outputs can claim the block from `ST_EV_RENDER_IN` once it
+has a complete replacement ready. It writes all 32 frames in `ST_EV_USB_MAIN`
+and publishes both USB and codec MAIN pairs in `ST_EV_MAIN_OUT`. Callbacks
+that would only contribute to native MAIN can read `replacing` and skip that
+work while committing the state needed by the next block. The claim is
+cleared before subscribers on every render-in.
+
 ## Syntakt core 2.10: MAIN output events
 
 `ST_EV_USB_MAIN` (18) gives a writable block of 32 interleaved stereo PCM32

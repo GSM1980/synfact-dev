@@ -1,4 +1,30 @@
-# Syntakt core 2.10.0
+# Syntakt core 2.11.2
+
+Holding TRK no longer forces a periodic full OLED redraw. The native
+MainScreen timer at `400316d2` used to invalidate the screen whenever TRK
+was down, even when the selected track and the display were unchanged.
+The patch at `4003170a` skips that condition and resumes the timer at
+`40031724`. The native input, view transitions, LEDs and other invalidation
+paths still run. This core takes the same SMZ4 banks as 2.11.1.
+
+## Core 2.11.1
+
+Host API 22 adds `main_output->replace_cached` for experimental banks. On
+Syntakt 1.42, it can reuse settled ranges of the MAIN parameter smoother.
+The core observes the native output and state of one range per block
+before certifying it. Each reuse checks all targets and filter state for
+that range. After two misses the block finishes with the ordinary unrolled
+filter. The replacement owner provides the scratch buffer.
+
+## Core 2.11.0
+
+Host API 21 appends `main_output`. A bank module with complete replacement
+PCM can claim MAIN for one audio block during render-in. The core advances
+native gains and skips the final USB and DAC MAIN mix. It keeps the live
+sequencer, FX and other output channels processing. The replacement module
+supplies the PCM and publishes both destinations.
+
+## Core 2.10.0
 
 The MAIN audio IRQ exposes the native stereo USB MAIN buffer before scatter
 and the physical codec TX buffer after the mixer. [Beat Repeat](../beat-repeat-st/)

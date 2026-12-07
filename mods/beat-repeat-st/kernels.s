@@ -117,7 +117,45 @@ br_sink32:
  rts
 .size br_sink32,.-br_sink32
 
-| Task-only publication: mask only the two command stores, never PCM/heap.
+| Final replacement owns USB MAIN word 0/1 and codec MAIN word 5/3.
+| Publish both while each stereo frame is in registers.
+.balignw 4,0x4e71
+.globl br_publish32
+.type br_publish32,@function
+br_publish32:
+ lea -8(%sp),%sp
+ movem.l %d2/%a2,(%sp)
+ movea.l 12(%sp),%a1
+ movea.l 16(%sp),%a0
+ lea 0x80004760,%a2
+ moveq #4,%d2
+1:
+ .set frame,0
+ .rept 8
+  move.l (%a0)+,%d0
+  move.l %d0,frame*80(%a2)
+  neg.l %d0
+  sats.l %d0
+  asr.l #8,%d0
+  move.l %d0,frame*32+20(%a1)
+  move.l (%a0)+,%d1
+  move.l %d1,frame*80+4(%a2)
+  neg.l %d1
+  sats.l %d1
+  asr.l #8,%d1
+  move.l %d1,frame*32+12(%a1)
+  .set frame,frame+1
+ .endr
+ lea 256(%a1),%a1
+ lea 640(%a2),%a2
+ subq.l #1,%d2
+ bne.w 1b
+ movem.l (%sp),%d2/%a2
+ lea 8(%sp),%sp
+ rts
+.size br_publish32,.-br_publish32
+
+| Task-only publication: mask the control stores, never PCM/heap.
 .globl br_irq_lock,br_irq_unlock
 br_irq_lock:
  moveq #0,%d0

@@ -8,6 +8,7 @@ br_s32 br_output_debug[8];
 br_u32 br_output_debug_value(br_u32 i){return (br_u32)br_output_debug[i&7u];}
 extern void br_probe_native_direct(const br_s32 *,br_s32 *,br_u32);
 extern void br_sink32(br_s32 *,const br_s32 *);
+extern void br_publish32(br_s32 *,const br_s32 *);
 extern br_u32 st_probe_call(br_u32,br_u32,br_u32,br_u32,br_u32,br_u32);
 extern void st_probe_mac_get(br_u32 *),st_probe_mac_set(const br_u32 *);
 br_u32 br_test_native_output(void)
@@ -53,5 +54,18 @@ br_u32 br_test_native_output(void)
         if(ours[8*i+5]!=(l>>8) || ours[8*i+3]!=(r>>8))return 6;
     }
     for(i=0;i<256;i++)if(i%8!=3 && i%8!=5 && ours[i]!=0x34343434)return 7;
+    {
+        br_s32 *packet=(br_s32 *)0x80004760u;
+        for(i=0;i<640;i++)packet[i]=0x46464646;
+        for(i=0;i<256;i++)native[i]=0x34343434;
+        if(st_probe_call((br_u32)br_publish32,(br_u32)native,(br_u32)usb,0,0,0))return 8;
+        st_probe_mac_get(after);
+        for(i=0;i<8;i++)if(before[i]!=after[i])return 9;
+        for(i=0;i<256;i++)if(native[i]!=ours[i])return 10;
+        for(i=0;i<640;i++){
+            br_u32 channel=i%20;
+            if(packet[i]!=(channel<2?usb[2*(i/20)+channel]:0x46464646))return 11;
+        }
+    }
     return 0;
 }

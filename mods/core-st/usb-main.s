@@ -26,6 +26,10 @@ core_usb_main_table:
         jsr (%a0)
         addq.l #4,%sp
         bra.s 1b
-2:
+2:      tst.l core_main_output_replacing
+        beq.s 3f
+        | The final output owner publishes both pairs after the mixer.
+        move.l #0x4008fc1c,(%sp)
+        rts
 3:      lea 0x80004760,%a4
         rts

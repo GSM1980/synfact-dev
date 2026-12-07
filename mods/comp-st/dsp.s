@@ -8,6 +8,7 @@
         .equ EXP_K,-356689313
         .equ CV_MAX,65535
         .equ METER_DECAY,111848
+        .equ FX_TO_MAIN,0x8000313d
         .text
         .globl comp_audio,comp_process,comp_kernel
 comp_audio:
@@ -75,6 +76,8 @@ comp_kernel:
         cmp.l   32(%a2),%d0
         bhi.s   .Lcompress
         bsr.w   comp_meter
+        tst.b   FX_TO_MAIN
+        beq.w   .Lreturn
         move.l  36(%a2),%d1
         bra.w   comp_apply
 .Lcompress:
@@ -104,6 +107,11 @@ comp_kernel:
         move.l  %d2,48(%a2)
         move.l  %d7,52(%a2)
         bsr.w   comp_meter
+        | Beat Repeat publishes OFF here while it owns MAIN. Stock clears
+        | both VCA words at 400908e2/e6 before publishing the control frame.
+        | Keep the detector and envelope current for the first live block.
+        tst.b   FX_TO_MAIN
+        beq.s   .Lmuted
         | ---- guadagno G (Q12, 65536 = x16) = 2^(16 - v/2^23), v = EXP_K * (MK + at)
         add.l   8(%a2),%d7
         move.l  #EXP_K,%d3
@@ -147,6 +155,10 @@ comp_apply:
         movem.l (%sp),%d2-%d4/%d7/%a2-%a3
         lea     28(%sp),%sp
         rts
+.Lmuted:
+        move.l  24(%sp),%d0
+        move.l  %d0,%macsr
+        bra.s   .Lreturn
 .Lfiltered:
         | SCF: low-pass state lives in ACC0/ACC1 for the block (FX_CV callers
         | may use ACC0/1 and leave them empty; ACC2/3 untouched). Fractional
