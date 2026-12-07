@@ -19,22 +19,24 @@ core_audio_idle_mix_end:
 | Render-in only. Return both D0 and CCR.Z as the block decision; the final
 | MOVE sets Z and RTS preserves it. Same policy as the native-host C fixture.
         .globl core_audio_idle_begin
+| Core 2.12.2: the playing case (state not 2) falls through to the store.
 core_audio_idle_begin:
         moveq #0,%d0
         moveq #2,%d1
         cmp.l 0x43bd83bc,%d1
-        bne.s 3f
-        tst.l core_project_depth
-        beq.s 2f
-        moveq #2,%d0
-        bra.s 3f
-2:      movea.l core_audio_idle_owner,%a0
-        tst.l %a0
-        beq.s 3f
-        movea.l (%a0),%a0
-        jsr (%a0)
+        beq.s 4f
 3:      move.l %d0,core_audio_idle_active
         rts
+4:      tst.l core_project_depth
+        beq.s 2f
+        moveq #2,%d0
+        bra.s 3b
+2:      movea.l core_audio_idle_owner,%a0
+        tst.l %a0
+        beq.s 3b
+        movea.l (%a0),%a0
+        jsr (%a0)
+        bra.s 3b
 
 | Same reduced mixer/output ABI as the recorder, with silent project output.
 | No bank owner is required. The decision above survives a callback returning

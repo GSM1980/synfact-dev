@@ -387,6 +387,10 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
             unicorn_python,'-B','tests/test_st_stock_stream_emu.py',
             '--core',out,'--out',out/'stock-stream.json'])
         run('safe-boot record writes (Unicorn)',[unicorn_python,'-B','tests/test_st_safe_boot_emu.py',out])
+        # Core 2.12.2: the sender's first rejection is the frame tail's assembly.
+        run('machine frame tail (Unicorn)',[unicorn_python,'-B','tests/test_st_machine_frame_tail_emu.py',out])
+        # Core 2.12.3: idle native bridges unlinked and linked again at run time.
+        run('idle native bridges (Unicorn)',[unicorn_python,'-B','tests/test_st_native_hooks_emu.py',out])
         if 72 in json.loads((out/'synfact-machines.smz4.json').read_text())['machines']:
             if os.environ.get('SYNTAKT_STOCK'):
                 run('SP WAVETBL SYN pages (Unicorn)',[unicorn_python,'-B','tests/test_wavetable_st_page_emu.py',

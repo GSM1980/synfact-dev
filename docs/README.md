@@ -34,6 +34,9 @@ and change with the code, so a commit's docs match its code.
 - **[Stock MAIN CPU profile](STOCK-MAIN-CPU-PROFILE.md)**: where stock OS 1.42
   spends MAIN (half of it in instruction-cache misses) and what rewriting or
   cache locking could recover.
+- **[MAIN CPU opportunities](MAIN-CPU-OPPORTUNITIES.md)**: the real system
+  (core + full bank) profiled, the core and bank glue per block, and what
+  could still be cut.
 - **[FX bus compressor feasibility](FX-BUS-COMPRESSOR-FEASIBILITY.md)**: measured
   Digitakt detector cost, FX-only routing and the budget alongside Chorus.
 - **[COMP module](../mods/comp-st/README.md)**: compact FX-bus compressor,

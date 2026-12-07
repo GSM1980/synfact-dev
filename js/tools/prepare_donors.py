@@ -41,10 +41,12 @@ def prepare(digitakt, mnm):
     comp=dict(format=donor.FORMAT,schema=1,title='COMP',device='digitakt-mk1',versions=['1.54'],
               minimum=4,regions=regions,outputs=[],symbol_copies=plans)
     tables=monomachine.digipro_tables(Path(mnm).read_bytes())
+    # SY MnM 0.9 uses the compact kernel. interp256 is only compiled with DM_DENS_FIXED.
+    # Keep the region available for matching runs, but require only the symbols in the release build.
     mnm_recipe=dict(format=donor.FORMAT,schema=2,title='SY MnM',device=monomachine.KEY,
                     versions=[monomachine.VERSION],minimum=4,
                     regions=[dict(name=k,transform=monomachine.TRANSFORM,length=len(v),sha256=donor.sha(v)) for k,v in tables.items()],
-                    outputs=[],symbol_copies={'dpt_'+k:[[0,k,0,len(v)]] for k,v in tables.items()})
+                    outputs=[],symbol_copies={'dpt_'+k:[[0,k,0,len(v)]] for k,v in tables.items() if k!='interp256'})
     return {'comp-st':('digitakt.json',comp,['ui.c']),
             'digimono-st':('monomachine.json',mnm_recipe,['dpro.c'])}
 

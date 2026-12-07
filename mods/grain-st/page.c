@@ -352,7 +352,7 @@ int grain_idle(const struct st_machine_ui_api *api,const struct core_machine_def
     if(slot_list_idle && slot_list_idle(view,GRAIN_TYPE,page))changed=1;     /* the list just closed */
     if(page!=0){shown[0]=0;return changed;}
     slot=get(view,3u,0)>>8;if(slot>127u)slot=127u;
-    api->wave_idle(slot,2048);                  /* refines the wave; asks AUDIO for its records */
+    api->wave_idle(slot,ST_MACHINE_WAVE_IDLE_FRAMES);
     w=api->wave(slot);track=TRACK(view);c=api->cursor(track,slot);
     if(api->version>=10 && api->marks)mk=api->marks(track,slot);
     now[0]=(u32)view;now[1]=slot;now[2]=w?w->frames:0;now[3]=w?w->ready:0;

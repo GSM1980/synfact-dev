@@ -13,7 +13,9 @@ def verify(core,bank,overflow_reference=None):
     assert 'PLAYHEAD' in m.initialized
     expected={'lfo3_native','arp_native','poly_native','chorus_native','playhead_native'}
     if 'comp_native' in m.bs:expected.add('comp_native')
-    if 'lm_native' in m.bs:expected.add('lm_native')
+    if 'lm_native' in m.bs:
+        assert 'LIVE MUTE' in m.initialized
+        expected.add('lm_native')
     start=m.sym['core:core_native_masks'];end=m.sym['core:core_native_masks_end']
     registered={m.word(at) for at in range(start,end,12)}
     assert {m.bs[name] for name in expected}<=registered

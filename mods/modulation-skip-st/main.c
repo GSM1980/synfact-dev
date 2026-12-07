@@ -69,10 +69,28 @@ static u8 active_ids[TRACKS],zero_ids[TRACKS],active_count,zero_count;
 /* Derived only when matrix membership changes, in the same row/entry order.
  * The frequent all-track projection needs no per-row indexing or mask test. */
 static u32 zero_all[TRACKS*ENTRIES] __attribute__((aligned(16)));
-static u32 zero_all_count,sparse_track_mask;
+static u32 sparse_track_mask;
 static u16 zero_offset[TRACKS] __attribute__((aligned(4)));
-static u32 valid_mask,unsafe_mask,active_track_mask,zero_track_mask,total_used,raw_ready,count,check_mask,capture_mask;
-static u32 enabled_tracks=ALL_TRACKS;
+static u32 zero_track_mask,check_mask,capture_mask;
+/* What the per-block leaf entries read, in one record in the order they read
+ * it: one base register and three data lines instead of ten scattered longs.
+ * The assembly below uses these offsets; the layout check keeps them. */
+static struct skip_hot {
+    u32 total_used,unsafe_mask,active_track_mask,raw_ready,valid_mask,enabled_tracks;
+    u32 machine_seen,ticks_irq,count,zero_all_count;
+} skip_hot __attribute__((used,aligned(16)))={0,0,0,0,0,ALL_TRACKS,0,0,0,0};
+typedef char skip_hot_layout[__builtin_offsetof(struct skip_hot,machine_seen)==24 &&
+    __builtin_offsetof(struct skip_hot,zero_all_count)==36?1:-1];
+#define total_used skip_hot.total_used
+#define unsafe_mask skip_hot.unsafe_mask
+#define active_track_mask skip_hot.active_track_mask
+#define raw_ready skip_hot.raw_ready
+#define valid_mask skip_hot.valid_mask
+#define enabled_tracks skip_hot.enabled_tracks
+#define machine_seen skip_hot.machine_seen
+#define ticks_irq skip_hot.ticks_irq
+#define count skip_hot.count
+#define zero_all_count skip_hot.zero_all_count
 #ifndef SKIP_HOST
 u32 modulation_skip_decide(u32);
 extern u32 modulation_skip_zero_decide(u32),modulation_skip_stock_decide(u32);
@@ -173,7 +191,6 @@ static __attribute__((noinline)) u32 refresh_machine(u32 scan)
  * without a write is an unknown writer, and turns ON off. */
 volatile u32 modulation_skip_machine_writes;
 volatile u8 modulation_skip_machine_dirty[TRACKS];
-static u32 machine_seen,ticks_irq;
 static void capture_pre(u32 mask)
 {u32 j,t,i;for(j=0;j<active_count;j++){t=active_ids[j];if(mask&(1u<<t))for(i=0;i<used[t];i++)pre[t][i]=SKIP_R16(dest[t][i]);}}
 static void replay(u32 mask)
@@ -348,52 +365,75 @@ __asm__(
 "        .globl modulation_skip_zero_decide\n"
 "modulation_skip_zero_decide:\n"
 "        move.l modulation_skip_mode,%d0\n"
-"        cmpi.l #2,%d0\n"
+"        subq.l #2,%d0\n"
 "        beq.s 0f\n"
-"        subq.l #1,%d0\n"
+"        addq.l #1,%d0\n"
 "        beq.w 9f\n"
 "        moveq #0,%d0\n"
 "        rts\n"
-"0:\n"
-"        move.l total_used,%d0\n"
-"        cmpi.l #100,%d0\n"
-"        bhi.w 8f\n"
-"        tst.l unsafe_mask\n"
+"| skip_hot: 0 total_used, 4 unsafe_mask, 8 active_track_mask, 12 raw_ready,\n"
+"| 16 valid_mask, 20 enabled_tracks, 24 machine_seen, 28 ticks_irq, 32 count,\n"
+"| 36 zero_all_count. The same tests and stores as the C decision.\n"
+"0:      lea skip_hot,%a0\n"
+"        moveq #100,%d0\n"
+"        cmp.l (%a0),%d0\n"
+"        bcs.w 8f\n"
+"        tst.l 4(%a0)\n"
 "        bne.w 8f\n"
-"        tst.l active_track_mask\n"
+"        tst.l 8(%a0)\n"
 "        bne.w 9f\n"
 "        move.l 4(%sp),%d0\n"
 "        cmpi.l #0x80006348,%d0\n"
 "        bne.w 9f\n"
-"        tst.l raw_ready\n"
+"        tst.l 12(%a0)\n"
 "        beq.w 9f\n"
-"        move.l valid_mask,%d0\n"
-"        cmp.l enabled_tracks,%d0\n"
+"        move.l 16(%a0),%d0\n"
+"        cmp.l 20(%a0),%d0\n"
 "        bne.w 9f\n"
 "        move.l modulation_skip_machine_writes,%d0\n"
-"        cmp.l machine_seen,%d0\n"
+"        cmp.l 24(%a0),%d0\n"
 "        bne.w 9f\n"
-"        move.l ticks_irq,%d0\n"
+"        move.l 28(%a0),%d0\n"
 "        addq.l #1,%d0\n"
-"        move.l %d0,%d1\n"
-"        andi.l #63,%d1\n"
+"        moveq #63,%d1\n"
+"        and.l %d0,%d1\n"
 "        beq.w 9f\n"
-"        move.l count,%d1\n"
+"        move.l 32(%a0),%d1\n"
 "        addq.l #1,%d1\n"
-"        movea.l %d1,%a0\n"
+"        movea.l %d1,%a1\n"
 "        andi.l #63,%d1\n"
 "        beq.w 9f\n"
-"        move.l %d0,ticks_irq\n"
-"        move.l %a0,count\n"
+"        move.l %d0,28(%a0)\n"
+"        move.l %a1,32(%a0)\n"
 "        addq.l #1,modulation_skip_blocks\n"
-"        move.l zero_all_count,-(%sp)\n"
-"        pea zero_all\n"
-"        jsr modulation_skip_project_all\n"
-"        addq.l #8,%sp\n"
 "        addq.l #1,modulation_skip_hits\n"
 "        addq.l #1,modulation_skip_skips\n"
-"        moveq #1,%d0\n"
+"        move.l 36(%a0),%d0\n"
+"        lea zero_all,%a0\n"
+"| Falls into the projection, which returns 1: SKIPPED for this caller.\n"
+"5:      tst.l %d0\n"
+"        beq.s 4f\n"
+"1:      movea.l (%a0)+,%a1\n"
+"        move.w (%a1),%d1\n"
+"        bpl.s 3f\n"
+"        btst #14,%d1\n"
+"        bne.s 2f\n"
+"        move.l #0x7fff,%d1\n"
+"        move.w %d1,(%a1)\n"
+"        bra.s 3f\n"
+"2:      clr.w (%a1)\n"
+"3:      subq.l #1,%d0\n"
+"        bne.s 1b\n"
+"4:      moveq #1,%d0\n"
 "        rts\n"
+"| Exact stock zero-depth projection, in the published address-list order.\n"
+"| No EMAC, unclaimed SRAM, speculative read or write for an in-range value.\n"
+"| (void for its C callers; the 1 in d0 is the leaf entry's result.)\n"
+"        .globl modulation_skip_project_all\n"
+"modulation_skip_project_all:\n"
+"        movea.l 4(%sp),%a0\n"
+"        move.l 8(%sp),%d0\n"
+"        bra.s 5b\n"
 "| Dense/unsafe matrices still refresh/check on the exact original blocks.\n"
 "| A quiet intervening block only invalidates the cache and runs stock.\n"
 "        .globl modulation_skip_stock_decide\n"
@@ -405,19 +445,19 @@ __asm__(
 "        move.l 4(%sp),%d0\n"
 "        cmpi.l #0x80006348,%d0\n"
 "        bne.w 9f\n"
-"        tst.l raw_ready\n"
+"        tst.l skip_hot+12\n"
 "        beq.w 9f\n"
 "        move.l modulation_skip_machine_writes,%d0\n"
-"        cmp.l machine_seen,%d0\n"
+"        cmp.l skip_hot+24,%d0\n"
 "        bne.w 9f\n"
-"        move.l ticks_irq,%d0\n"
+"        move.l skip_hot+28,%d0\n"
 "        addq.l #1,%d0\n"
 "        move.l %d0,%d1\n"
 "        andi.l #63,%d1\n"
 "        beq.w 9f\n"
-"        move.l %d0,ticks_irq\n"
+"        move.l %d0,skip_hot+28\n"
 "        addq.l #1,modulation_skip_blocks\n"
-"        clr.l valid_mask\n"
+"        clr.l skip_hot+16\n"
 "        moveq #0,%d0\n"
 "        rts\n"
 "9:      jmp modulation_skip_decide\n"

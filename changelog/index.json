@@ -93,13 +93,6 @@
       "path": "mods/md-st"
     },
     {
-      "slug": "microtune-st",
-      "id": "microtune-st",
-      "title": "Microtune",
-      "latest": "0.4.1",
-      "path": "mods/microtune-st"
-    },
-    {
       "slug": "mix-fast-st",
       "id": "mix-fast-st",
       "title": "Mix fast: skip zero gain ramps in the stock mix kernels",
@@ -110,7 +103,7 @@
       "slug": "modulation-skip-st",
       "id": "modulation-skip-st",
       "title": "Skip unchanged modulation per track",
-      "latest": "1.2.6",
+      "latest": "1.2.7",
       "path": "mods/modulation-skip-st"
     },
     {

@@ -190,6 +190,7 @@ export const SYNTAKT: Device = {
       [0x400044ac,0x400044b0],[0x40040860,0x40041050]]]},
   areas: { ddr: [0x46000000, 0x46010000] },
   ddr: [0x46000000, 0x46010000],
+  coreDdr: [['2.13.0', [0x46000000, 0x46020000]]],
   recovery: 'Restore the official Syntakt OS using Elektron\'s documented OS upgrade procedure.',
 }
 

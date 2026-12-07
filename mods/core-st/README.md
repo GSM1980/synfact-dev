@@ -8,6 +8,52 @@ enabled callbacks takes the assembly fast path.
 The MAIN peak meter retains its API 24 field. Boot preflight requires
 Microtune 0.4.1 or later when that module is present in the bank.
 
+The linker reserves 128 KiB of MAIN DDR, from `46000000` up to `46020000`.
+The additional 64 KiB comes from the retired [native sample
+buffer](../../docs/STOCK-SAMPLE-CORE-OVERLAP.md#reusing-the-retired-blob).
+Earlier cores retain their 64 KiB window.
+
+## Core 2.12.3
+
+**Idle native bridges unlinked.** The bridges of PUBLISH (0x400a4b56) and of
+both TYPE cursors (0x400a4c46, 0x400a4d0e) only replay their stock bytes,
+once per audio block, while their operation byte of `core_native_interest` is
+0. The core now writes the stock bytes back at those three sites while the
+byte is 0, and links the bridge again (jmp, nop) as soon as a subscriber wants
+the operation: at startup (`core_native_initialize`), on host API 5
+(`core_native_interest_set`) and in bind, in the same `core_event_publish` as
+the bytes (IRQs masked, D-cache pushed, I-cache invalidated), and only when a
+site changes. The same instructions run either way. The file still holds the
+linked bridges. `modules.c` is now compiled for size (`cold.h`); only
+`core_event_view` stays `-O3`, which leaves 612 bytes of the resident reserve
+free. The emulator model puts the saving at about 380 cycles per block in the
+default project. See `tests/test_st_native_hooks_emu.py`.
+
+## Core 2.12.2
+
+**Less MAIN work per audio block, same output.** The parameter sender's first
+rejection (no extended machine, sender inactive, gate 43bdd824 closed, no
+digital type with bit 6 set) is now made in `core_machine_frame_tail`'s
+assembly, before the call into C, with the sender's state in one record
+(`core_machine_sender`). `core_machine_raw` and `core_machine_length` skip
+`core_machine_present` when the type byte has bit 6 clear (0..63 or
+-128..-65 is never a present machine). The per-block paths of those two,
+`core_native_type`/`_src_type` and `core_audio_idle_begin` fall through, with
+their cold code after them. Every path leaves what it left before; the one
+observable difference is telemetry: a rejected block no longer adds sender
+time to `machine_telemetry[1]` (the block counter `[0]` is unchanged). The
+emulator model puts the saving at about 1,400 cycles per block in the default
+project, 0.8 points of MAIN; the device A/B is the measure. See
+[docs/MAIN-CPU-OPPORTUNITIES.md](../../docs/MAIN-CPU-OPPORTUNITIES.md) and
+`tests/test_st_machine_frame_tail_emu.py`.
+
+## Core 2.12.1
+
+**Waveforms during sample loading.** MAIN fills the 96-bin waveform cache from
+the PCM it already sends to AUDIO. HZFS can reuse peaks from a checksummed
+record in the file extent's spare sectors. A cache miss or a failed record
+write leaves playback independent of the cache. See [SAMPLE-POOL.md](SAMPLE-POOL.md).
+
 ## Core 2.12.0
 
 **The worst MAIN audio interrupt in System info.** The core now times every

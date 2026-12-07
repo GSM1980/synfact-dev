@@ -765,8 +765,12 @@ code writes `4584f2c0..4784f2c0` any more. A 16-word ring at `4d84f280`
 checks these facts and lists every value in the area that the reached code
 names. All of them are explained (coefficients, ASCII, a float), with none
 left over. `<syntakt/high-ram.h>` gives the area's windows to their owners.
-The resident core keeps `46000000..46010000`. Not shown: that no computed
-address or DMA reaches the area. No probe has filled the whole area on the unit.
+The resident core keeps `46000000..46020000` from version 2.13.0. Earlier
+versions ended at `46010000`. In an emulated 2.13.0 boot with a Microtune
+bank, MAIN CPU accesses to the added 64 KiB stayed within the 216 bytes of
+linked BSS there, and the DMA trace reported no access in that window. A
+64-slot sample transfer also left the added window intact. Validation on the
+physical unit is pending.
 
 ## 10. Not recorded in this repository
 

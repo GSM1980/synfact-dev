@@ -4,7 +4,9 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.1.
 
 ## 0.1 (2026-11-19)
 
+- Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 - Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
 - Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
 - Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
 - Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)

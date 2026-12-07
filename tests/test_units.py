@@ -1292,9 +1292,12 @@ def test_high_ram_windows_stay_in_the_retired_blob():
     text = open(os.path.join(root, 'elekloader/sdk/include/syntakt/high-ram.h'), encoding='utf-8').read()
     v = {k: int(n, 16) for k, n in re.findall(r'#define ST_HIGH_RAM(\w*) (0x[0-9a-f]+)u', text)}
     from elekloader.devices.syntakt import DEVICE
-    core = DEVICE.ddr
+    assert DEVICE.ddr_for('2.12.3') == (0x46000000, 0x46010000)
+    core = DEVICE.ddr_for('2.13.0')
+    assert core == (0x46000000, 0x46020000)
     assert (v[''], v['_END']) == (0x4584f2c0, 0x4784f2c0)
     assert (v['_CORE'], v['_UPPER']) == core
+    assert v['_UPPER'] < v['_END']
     assert v[''] <= v['_RECORDER'] < v['_RECORDER_END'] <= v['_CORE'] and not v['_RECORDER'] & 0xffff
     assert v['_RECORDER_END'] - v['_RECORDER'] == 2 * 60 * 48000
     sites = {int(s['addr'], 16): s.get('target') for s in

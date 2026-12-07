@@ -44,15 +44,16 @@ class Machine:
     def __init__(self, core, bank=None):
         r = json.loads((core.parent / 'verification.json').read_text())
         self.cs = r['symbols']
+        layout = r['link']
+        lo, hi = layout['ddr']
         u = self.u = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
         u.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)
-        for a, n in [(0x40000000, 0x6000000), (0x46000000, 0x10000), (BANK, 0x200000),
+        for a, n in [(0x40000000, 0x6000000), (lo, layout['ddr_size']), (BANK, 0x200000),
                      (SP - 0x10000, 0x20000), (W, 0x20000), (RET, 0x10000), (0x80000000, 0x10000)]:
             u.mem_map(a, n)
         raw = core.read_bytes()
         u.mem_write(BASE, raw)
-        lo, hi = r['link']['ddr']
-        at = r['link']['run_load'] - BASE
+        at = layout['run_load'] - BASE
         u.mem_write(lo, raw[at:at + hi - lo])
         u.mem_write(RET, b'\x4e\x71')
         self.sym = {}

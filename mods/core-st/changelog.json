@@ -11,6 +11,59 @@
           "sha": "7e793de",
           "date": "2026-12-03",
           "subject": "Document the core 2.13.0 and Microtune 0.4.1 upgrade"
+        },
+        {
+          "sha": "1b499d3",
+          "date": "2026-12-03",
+          "subject": "Regenerate core and Microtune changelogs"
+        }
+      ]
+    },
+    {
+      "version": "2.12.3",
+      "date": "2026-12-06",
+      "commits": [
+        {
+          "sha": "bfeea9f",
+          "date": "2026-12-06",
+          "subject": "Core 2.12.3: unlink the idle native bridges"
+        },
+        {
+          "sha": "37f969e",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.3"
+        }
+      ]
+    },
+    {
+      "version": "2.12.2",
+      "date": "2026-12-06",
+      "commits": [
+        {
+          "sha": "4b2869e",
+          "date": "2026-12-06",
+          "subject": "Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block"
+        },
+        {
+          "sha": "99911cf",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.2, modulation-skip 1.2.7"
+        }
+      ]
+    },
+    {
+      "version": "2.12.1",
+      "date": "2026-12-05",
+      "commits": [
+        {
+          "sha": "44b9120",
+          "date": "2026-12-05",
+          "subject": "Core 2.12.1: prepare sample waveforms during AUDIO loads"
+        },
+        {
+          "sha": "fab2ff4",
+          "date": "2026-12-05",
+          "subject": "Changelogs: core 2.12.1 sample waveform cache"
         }
       ]
     },

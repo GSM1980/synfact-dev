@@ -5,6 +5,22 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.13.0.
 ## 2.13.0 (2026-12-03)
 
 - Document the core 2.13.0 and Microtune 0.4.1 upgrade (`7e793de`, 2026-12-03)
+- Regenerate core and Microtune changelogs (`1b499d3`, 2026-12-03)
+
+## 2.12.3 (2026-12-06)
+
+- Core 2.12.3: unlink the idle native bridges (`bfeea9f`, 2026-12-06)
+- Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)
+
+## 2.12.2 (2026-12-06)
+
+- Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block (`4b2869e`, 2026-12-06)
+- Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
+
+## 2.12.1 (2026-12-05)
+
+- Core 2.12.1: prepare sample waveforms during AUDIO loads (`44b9120`, 2026-12-05)
+- Changelogs: core 2.12.1 sample waveform cache (`fab2ff4`, 2026-12-05)
 
 ## 2.12.0 (2026-12-03)
 

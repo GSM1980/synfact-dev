@@ -69,14 +69,32 @@ core_pool_sender_done:
         rts
 
         .globl core_machine_raw,core_machine_length
+| Core 2.12.2: D0 is the sign-extended type byte. With its bit 6 clear it is
+| 0..63 or -128..-65, never a present machine (64..79): take the stock path
+| without the call. BTST sets only Z; the path's own compare sets the flags. Both stock paths
+| come first and fall through, so the two entries' per-block code shares
+| three cache lines; the present check follows them.
 core_machine_raw:
-        lea -16(%sp),%sp
+        btst #6,%d0
+        bne.s 5f
+1:      cmp.l %d0,%d1
+        bne.s 2f
+        move.w 0x42(%a1),0x1e(%a0)
+        jmp 0x40097a68
+2:      jmp 0x40097a6e
+core_machine_length:
+        btst #6,%d0
+        bne.s 6f
+3:      move.b #44,%d1
+        cmp.l %d0,%d1
+        rts
+5:      lea -16(%sp),%sp
         movem.l %d0-%d1/%a0-%a1,(%sp)
         move.l %d0,-(%sp)
         jsr core_machine_present
         addq.l #4,%sp
         tst.l %d0
-        beq.s 1f
+        beq.s 0f
         movem.l (%sp),%d0-%d1/%a0-%a1
         lea 16(%sp),%sp
         move.l 0x40(%a1),0x1c(%a0)
@@ -85,30 +103,23 @@ core_machine_raw:
         move.w 0x4e(%a1),0x2a(%a0)
         move.w 0x50(%a1),0x2c(%a0)
         jmp 0x40097a6e
-1:      movem.l (%sp),%d0-%d1/%a0-%a1
+0:      movem.l (%sp),%d0-%d1/%a0-%a1
         lea 16(%sp),%sp
-        cmp.l %d0,%d1
-        bne.s 2f
-        move.w 0x42(%a1),0x1e(%a0)
-        jmp 0x40097a68
-2:      jmp 0x40097a6e
-core_machine_length:
-        lea -16(%sp),%sp
+        bra.s 1b
+6:      lea -16(%sp),%sp
         movem.l %d0-%d1/%a0-%a1,(%sp)
         move.l %d0,-(%sp)
         jsr core_machine_present
         addq.l #4,%sp
         tst.l %d0
-        beq.s 1f
+        beq.s 0f
         movem.l (%sp),%d0-%d1/%a0-%a1
         lea 16(%sp),%sp
         cmp.l %d0,%d0
         rts
-1:      movem.l (%sp),%d0-%d1/%a0-%a1
+0:      movem.l (%sp),%d0-%d1/%a0-%a1
         lea 16(%sp),%sp
-        move.b #44,%d1
-        cmp.l %d0,%d1
-        rts
+        bra.s 3b
 
         .globl core_pool_initialize,core_stock_pool_initialize
 core_pool_initialize:

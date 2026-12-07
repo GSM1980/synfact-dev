@@ -19,8 +19,12 @@ pool_u32 core_pool_wavetable_level(pool_u32 slot,pool_u32 level,short *out,pool_
 pool_u32 core_pool_sample_read(pool_u32 slot,pool_u32 first,pool_u32 count,short *out); /* UI API 9 */
 pool_u32 core_pool_code_used(pool_u32 code);
 void core_pool_wave_begin(pool_u32 code,pool_u32 frames,pool_u32 channels);
+/* Feed complete mono frames or stereo frame pairs from the PCM body. */
 void core_pool_wave_feed(const pool_u8 *,pool_u32);
 void core_pool_wave_finish(pool_u32);
+void core_pool_wave_boot_begin(pool_u32 code,pool_u32 frames,pool_u32 channels,
+                               pool_u32 first_sector,pool_u32 pcm_crc,pool_u8 *scratch);
+void core_pool_wave_boot_finish(pool_u32 ok,pool_u32 pcm_crc,pool_u8 *scratch);
 int core_pool_wave_storage(pool_u32 slot,pool_u32 out[5]);
 void core_pool_stock_changed(pool_u32 address);
 #define CORE_POOL_SLOTS 128u

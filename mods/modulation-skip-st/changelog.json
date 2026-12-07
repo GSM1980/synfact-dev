@@ -1,8 +1,24 @@
 {
   "id": "modulation-skip-st",
   "title": "Skip unchanged modulation per track",
-  "latest": "1.2.6",
+  "latest": "1.2.7",
   "entries": [
+    {
+      "version": "1.2.7",
+      "date": "2026-12-06",
+      "commits": [
+        {
+          "sha": "4b2869e",
+          "date": "2026-12-06",
+          "subject": "Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block"
+        },
+        {
+          "sha": "99911cf",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.2, modulation-skip 1.2.7"
+        }
+      ]
+    },
     {
       "version": "1.2.6",
       "date": "2026-11-28",
@@ -11,6 +27,11 @@
           "sha": "cddaf24",
           "date": "2026-12-03",
           "subject": "Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0"
+        },
+        {
+          "sha": "f32d5f7",
+          "date": "2026-12-03",
+          "subject": "Changelogs: core 2.12.0, System info 1.3.0"
         },
         {
           "sha": "3865c4b",

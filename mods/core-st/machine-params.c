@@ -29,13 +29,24 @@ volatile u32 core_machine_telemetry[6];
  * row outside the published mask is always written, and its comparison
  * refreshes every word first. (Word-granular writes, 0.12.7, saved no
  * measurable MAIN time and cost resident code; rows are rewritten whole.) */
-static u32 generation,published,stale[2]={~0u,~0u};
+/* Core 2.12.2: the sender's state is one exported record, so that the frame
+ * tail (machine-boot.s) makes publish_block's first rejection itself, with
+ * the same stores, without calling here. The offsets are fixed there. */
+struct core_machine_sender {u32 stale[2],published,active,routed,cadence,generation;};
+struct core_machine_sender core_machine_sender={{~0u,~0u},0,0,0,0,0};
+typedef char core_machine_sender_layout[__builtin_offsetof(struct core_machine_sender,cadence)==20 &&
+    sizeof(struct core_machine_sender)==28?1:-1];
+#define stale core_machine_sender.stale
+#define published core_machine_sender.published
+#define generation core_machine_sender.generation
 /* Cadence: every 4th block compares all tracks (and refreshes the active and
  * LFO-routed masks); other blocks only tracks that trig in this block, so a
  * lock lands with its note, and tracks with a native LFO routed to an
  * extended slot with depth. Edits, slides and aftertouch reach AUDIO within
  * four blocks (2.7 ms); a removal waits for the next full block. */
-static u32 cadence,active,routed;
+#define cadence core_machine_sender.cadence
+#define active core_machine_sender.active
+#define routed core_machine_sender.routed
 static __inline__ int extended_slot(u32 s){return s==0x11 || s==0x18 || (s>=0x36 && s<=0x46);}
 /* One contiguous extended control 8..23: effective, saved (configuration) or the tempo. */
 static __inline__ u32 contiguous(const struct core_machine_def *m,u32 index,const u16 *working,const u16 *mirror,u32 tempo)
@@ -65,12 +76,10 @@ static __attribute__((noinline)) void publish_block(u32 trigs)
     const u16 *working,*mirror;
     /* The native boot sender owns the whole 0x800..0xfff page until AUDIO
      * has acknowledged it: nothing in either bank survives that. */
-    /* The stock type range has bit 6 clear. Two aligned SRAM reads reject
-     * an all-stock digital bank before owner queries and the eight-track
-     * cadence scan. Other high types may take the full path harmlessly. */
-    if(!core_machine_active || !*(const volatile u32 *)0x43bdd824u ||
-       !((*(const volatile u32 *)0x80002f50u|*(const volatile u32 *)0x80002f54u)&0x40404040u)){
-        stale[0]=stale[1]=~0u;published=0;active=routed=cadence=0;*tail=0;return;}
+    /* Core 2.12.2: the first rejection (no machine directory, no project, or
+     * no digital track of type 64 or more: two aligned SRAM reads of the
+     * type bytes, bit 6) is made by the only caller, the frame tail in
+     * machine-boot.s, with the same stores; a block that gets here passed it. */
     /* Every block: the profiler's D/C boundary and POLY's owner table. */
     owners=(const unsigned char *)core_native(ST_NATIVE_OWNERS,0);
     {const u32 query=1;lfo_owners=(const unsigned char *)core_native(ST_NATIVE_OWNERS,&query);}

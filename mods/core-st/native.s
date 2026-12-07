@@ -73,9 +73,15 @@ core_native_immediate:
 1:      jmp 0x4011a944
 
         .globl core_native_type,core_native_src_type
+| Core 2.12.2: the stock replay follows the first test, so the idle path
+| runs in two cache lines; every other path rejoins it with the same flags.
 core_native_type:
         tst.b core_native_interest+4
-        beq.s 7f
+        bne.s 6f
+7:
+        .byte 0x71,0x19,0xe1,0x88,0x31,0x40,0x00,0x3e
+        jmp 0x400a4c4e
+6:
         | Bytes 18/19: subscribed digital tracks / every cursor (modules.c).
         | d0 is free: both the stock replay and the active path overwrite it.
         tst.b core_native_interest+19
@@ -83,12 +89,9 @@ core_native_type:
         move.l %a1,%d0
         subi.l #0x80002f50,%d0
         cmpi.l #8,%d0
-        bcc.s 7f
+        bcc.s 7b
         btst %d0,core_native_interest+18
-        bne.s 8f
-7:
-        .byte 0x71,0x19,0xe1,0x88,0x31,0x40,0x00,0x3e
-        jmp 0x400a4c4e
+        beq.s 7b
 8:
         lea -16(%sp),%sp
         movem.l %d1/%a0-%a1,(%sp)
@@ -105,7 +108,11 @@ core_native_type:
         jmp 0x400a4c4e
 core_native_src_type:
         tst.b core_native_interest+4
-        beq.s 7f
+        bne.s 6f
+7:
+        .byte 0x71,0x2b,0x0d,0xa0,0x72,0x25,0xb2,0x80
+        jmp 0x400a4d16
+6:
         | Bytes 18/19: subscribed digital tracks / every cursor (modules.c).
         | d0 is free: both the stock replay and the active path overwrite it.
         tst.b core_native_interest+19
@@ -113,12 +120,9 @@ core_native_src_type:
         move.l %a3,%d0
         subi.l #0x80002f50-0xda0,%d0
         cmpi.l #8,%d0
-        bcc.s 7f
+        bcc.s 7b
         btst %d0,core_native_interest+18
-        bne.s 8f
-7:
-        .byte 0x71,0x2b,0x0d,0xa0,0x72,0x25,0xb2,0x80
-        jmp 0x400a4d16
+        beq.s 7b
 8:
         lea -16(%sp),%sp
         movem.l %d1/%a0-%a1,(%sp)
