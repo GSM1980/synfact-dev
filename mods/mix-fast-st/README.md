@@ -1,4 +1,4 @@
-# Mix fast (`mix-fast-st`) 0.1
+# Mix fast (`mix-fast-st`) 0.2
 
 Redirects the three stock MAIN mix kernels (8-, 9- and 10-track) to versions
 that skip the per-frame gain-ramp additions and the gain store-back when every
@@ -31,6 +31,37 @@ On the stock reference pattern the mixer calls the 8-track kernel for the two
 main buses and the 9/10-track kernels for the FX buses, several times a block.
 The modelled saving is roughly 1–1.5 points of MAIN; the device decides. When a
 track's level or pan is moving (a ramp), that kernel runs stock for that block.
+
+## Silent buses (0.2)
+
+Some of these calls mix a bus that nothing feeds in the current project:
+every gain is zero, so every product is zero and the output is silence. In the
+emulator's reference project 4 of the 14 bus calls per block are like that
+(the 10-track bus at `8000dad0`/`dad4`, which no track is routed to there, and
+the 8-track delay send of the `80003950` source group, whose send levels are all
+zero). Which buses are silent depends on the project's routing and send levels.
+
+From 0.2, after the increment test, each kernel tests the gains two at a
+time, stopping at the first pair that is not zero. When all are zero it writes
+the 32 output frames directly (`mixfast_zero`, shared by the three kernels,
+48 bytes: three cache lines) instead of reading 8–10 tracks and running
+256–320 MSACs. The result is the stock one: frame 0 is ACC0 read out as the
+stock kernel reads it (zero in practice), the other frames are zero, MACSR's
+flags are those the stock's last MSAC leaves (zero result), and d0/d1/a0/a1
+hold zero, as in the stock loop.
+
+Cost and gain, emulator with the cache model (same binary, the gain test
+bypassed by a patched branch for the reference): a silent call runs about
+120 instructions instead of about 440–470. In the reference project that is
+−1,299 instructions and +8 I-cache misses per block (the zero path's three
+lines, missed once per group of silent calls, and the 10-track kernel's gain
+test), **−793 cycles per block, about 0.5 points of MAIN**. A bus in use pays
+the first pair test, three more instructions than 0.1; in a project where no
+bus is silent that is an estimated 50–120 cycles per block (0.03–0.07
+points). The gain therefore depends on the project; the sound never does.
+
+On the unit (2026-12-07, owner's pattern, same core, 0.1 bank against 0.2
+bank): MAIN about 1 point lower on average with 0.2, no audible difference.
 
 ## How
 
@@ -76,6 +107,13 @@ audio block changes neither event timing nor the rendered audio; it only costs
 cycles. Correctness rests on the per-call exactness above and the verified
 patch bytes; the CPU saving is pending the owner's A/B test.
 
+For 0.2 the same differential ran on each kernel during playback of the
+reference project, with every call compared (the silent and the live buses of
+each kernel): 600 calls each, 0 differences, and 1,200 each for the first
+version of the zero path, also 0. The instruction averages it reports (10
+tracks: 812 stock, 298.5 here, two calls of four silent; 8 tracks: 686 and
+360.5) match the figures above.
+
 ## Measuring it on the unit
 
 Same core, same pattern, tempo and System Info page, restart between:
@@ -87,3 +125,9 @@ Same core, same pattern, tempo and System Info page, restart between:
 Move a track's level or pan to confirm the sound is unchanged while a ramp runs
 (the kernel falls back to stock during the ramp). Listen for clicks: there
 should be none, as the computation is identical.
+
+For 0.2, compare a bank with 0.1 against the same bank with 0.2. To hear the
+silent-bus path at work, raise a send (delay or reverb) or change a track's
+routing from zero while the pattern plays: the bus must come in at once and
+without a click (its gains ramp, so that block runs the stock kernel, and the
+next blocks the live path).

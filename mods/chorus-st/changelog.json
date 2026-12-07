@@ -13,6 +13,11 @@
           "subject": "Changelogs: core 2.12.2, modulation-skip 1.2.7"
         },
         {
+          "sha": "37f969e",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.3"
+        },
+        {
           "sha": "0bf5ccf",
           "date": "2026-12-03",
           "subject": "Fix: expose Chorus Send as an LFO destination and fix sample free-space reporting"

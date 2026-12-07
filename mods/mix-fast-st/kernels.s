@@ -13,6 +13,12 @@
 | replay the displaced stock instructions and continue in the stock kernel.
 | Results, ACC0, MACSR and the caller-visible registers are those of the
 | stock kernel (tools/stock-profile: XDIFF exact differential).
+|
+| 0.2: when the increments are zero and every gain is zero too (a bus that
+| no source feeds in this project: a send level at zero on every track, or
+| a route no track takes), the products are all zero: mixfast_zero writes
+| the 32 frames without reading the tracks. The gain test stops at the
+| first non-zero gain, so a bus in use pays a few instructions for it.
         .text
         .globl mixfast_k10,mixfast_k9,mixfast_k8
 
@@ -30,7 +36,24 @@ mixfast_k10:
         or.l (%a0)+,%d0
         or.l (%a0)+,%d0
         bne.w 9f
-        lea -48(%sp),%sp
+        movea.l 12(%sp),%a0
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        bra.w mixfast_zero
+2:        lea -48(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
         movem.l 52(%sp),%a3-%a5
         movem.l (%a5),%d0-%d5/%a0-%a2/%a5
@@ -84,7 +107,23 @@ mixfast_k9:
         or.l (%a0)+,%d0
         or.l (%a0)+,%d0
         bne.w 9f
-        lea -44(%sp),%sp
+        movea.l 12(%sp),%a0
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        tst.l (%a0)+
+        bne.s 2f
+        bra.w mixfast_zero
+2:        lea -44(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
         movea.l 48(%sp),%a4
         moveq #16,%d5
@@ -138,7 +177,21 @@ mixfast_k8:
         or.l (%a0)+,%d0
         or.l (%a0)+,%d0
         bne.w 9f
-        lea -40(%sp),%sp
+        movea.l 12(%sp),%a0
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        move.l (%a0)+,%d0
+        or.l (%a0)+,%d0
+        bne.s 2f
+        bra.w mixfast_zero
+2:        lea -40(%sp),%sp
         movem.l %d2-%d7/%a2-%a5,(%sp)
         movea.l 44(%sp),%a3
         moveq #32,%d5
@@ -165,6 +218,36 @@ mixfast_k8:
 9:      lea -40(%sp),%sp
         movem.l %d2-%d7/%a2-%a5,(%sp)
         jmp 0x4008f0be
+
+| Gains and increments all zero. Every MSAC adds a zero product, so the stock
+| kernel writes ACC0 as it found it to frame 0 (movclr then clears it) and
+| zero to frames 1..31, and leaves the gains as they are. This writes the
+| same 32 words, reads ACC0 out the same way, sets MACSR's flags as the
+| stock's last MSAC does (zero result: Z set; N, V, EV clear) and leaves
+| zero in d0/d1/a0/a1, where the stock loop holds the (zero) gains.
+| Shared by the three kernels: out is 4(%sp) at entry in each.
+        .balignw 16,0x4e71
+mixfast_zero:
+        movea.l 4(%sp),%a1
+        moveq #0,%d0
+        moveq #16,%d1
+1:      move.l %d0,(%a1)
+        move.l %d0,8(%a1)
+        lea 16(%a1),%a1
+        subq.l #1,%d1
+        bne.s 1b
+        movclr.l %acc0,%d1
+        move.l %d1,-256(%a1)
+        move.l %macsr,%d1
+        moveq #-16,%d0
+        and.l %d0,%d1
+        addq.l #4,%d1
+        move.l %d1,%macsr
+        moveq #0,%d0
+        moveq #0,%d1
+        suba.l %a0,%a0
+        suba.l %a1,%a1
+        rts
 
 | IRQ exclusion and one code-halfword write with the core's cache sequence
 | (as modulation-skip/playhead). The caller writes the three patch words.

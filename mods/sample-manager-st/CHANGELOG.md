@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.3.3.
 ## 1.3.3 (2026-12-07)
 
 - Group Micro Tune settings and align menu icons (`728235a`, 2026-12-07)
+- Update changelogs for the SETTINGS menu changes (`3ca5acd`, 2026-12-07)
 
 ## 1.3.2 (2026-11-25)
 

@@ -1,8 +1,19 @@
 {
   "id": "mix-fast-st",
   "title": "Mix fast: skip zero gain ramps in the stock mix kernels",
-  "latest": "0.1",
+  "latest": "0.2",
   "entries": [
+    {
+      "version": "0.2",
+      "date": "2026-12-07",
+      "commits": [
+        {
+          "sha": "97318ea",
+          "date": "2026-12-07",
+          "subject": "Mix fast 0.2: write silent buses directly"
+        }
+      ]
+    },
     {
       "version": "0.1",
       "date": "2026-11-19",
@@ -11,6 +22,11 @@
           "sha": "99911cf",
           "date": "2026-12-06",
           "subject": "Changelogs: core 2.12.2, modulation-skip 1.2.7"
+        },
+        {
+          "sha": "37f969e",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.3"
         },
         {
           "sha": "cddaf24",

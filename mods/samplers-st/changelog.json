@@ -13,6 +13,11 @@
           "subject": "Changelogs: core 2.12.2, modulation-skip 1.2.7"
         },
         {
+          "sha": "37f969e",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.3"
+        },
+        {
           "sha": "44b9120",
           "date": "2026-12-05",
           "subject": "Core 2.12.1: prepare sample waveforms during AUDIO loads"
