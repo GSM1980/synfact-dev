@@ -11,6 +11,12 @@
 #define BR_HELD ((br_u32 (*)(br_u32))0x40102f40u)
 #define BR_BPM (*(const volatile br_u32 *)0x402d7360u)
 #endif
+/* Native 1.42 MAIN buddy arena (MACHINE-REFERENCE.md). */
+#define BR_MAIN_HEAP_BASE 0x444e48c0u
+#define BR_MAIN_HEAP_BYTES 0x01000000u
+#define BR_BUFFER_BYTES (4u * BR_CAPACITY * sizeof(br_s32))
+_Static_assert(BR_BUFFER_BYTES <= BR_MAIN_HEAP_BYTES, "Beat Repeat exceeds the native heap");
+
 extern br_u32 br_irq_lock(void);
 extern void br_irq_unlock(br_u32);
 extern void br_sink32(br_s32 *,const br_s32 *);
@@ -52,8 +58,11 @@ static void tick(void *controller)
 {
     br_s32 *pcm;br_u32 sr;
     if(!br_status){
-        pcm=BR_MALLOC(4u*BR_CAPACITY*sizeof(br_s32));
-        if((br_u32)pcm<0x40000000u){br_status=2;return;}
+        pcm=BR_MALLOC(BR_BUFFER_BYTES);
+        br_u32 offset=(br_u32)pcm-BR_MAIN_HEAP_BASE;
+        if(offset>BR_MAIN_HEAP_BYTES-BR_BUFFER_BYTES || (offset&15u)){
+            br_status=2;return;
+        }
         /* No buffer clear: valid history starts at zero. Publish only after
          * allocation has returned; no IRQ exclusion surrounds malloc. */
         sr=br_irq_lock();engine.take=pcm+2u*BR_CAPACITY;

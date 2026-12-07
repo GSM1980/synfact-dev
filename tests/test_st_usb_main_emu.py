@@ -16,7 +16,9 @@ from test_st_safe_boot_emu import Core,SP,RET
 from elekloader.sdk.elf import Elf
 from unicorn.m68k_const import *
 
-PCM,USB,APP,BANK,HEAP=0x8000ded0,0x80004760,0x49000000,0x47080000,0x47200000
+PCM,USB,APP,BANK=0x8000ded0,0x80004760,0x49000000,0x47080000
+HEAP_BASE,HEAP_END,BUFFER_BYTES=0x444e48c0,0x454e48c0,0x200000
+HEAP=HEAP_END-BUFFER_BYTES
 SITE,END=0x4008fbec,0x4008fc1c
 REGS=(UC_M68K_REG_D0,UC_M68K_REG_D1,UC_M68K_REG_D2,UC_M68K_REG_D3,
       UC_M68K_REG_D4,UC_M68K_REG_D5,UC_M68K_REG_D6,UC_M68K_REG_D7,
@@ -40,7 +42,7 @@ def spinback_oracle(sample, end, length):
 
 class Output(Core):
     def __init__(self,folder):
-        self.held=set();self.fail_alloc=False;self.allocated=[];self.seen=[];self.callbacks=[]
+        self.held=set();self.heap_result=HEAP;self.allocated=[];self.seen=[];self.callbacks=[]
         super().__init__(folder)
         self.u.mem_map(0x80000000,0x10000);self.u.mem_map(APP,0x10000)
         self.u.mem_map(0x47000000,0x800000)
@@ -51,7 +53,7 @@ class Output(Core):
     def code(self,u,pc,size,user):
         if pc==0x401036d0:
             assert u.reg_read(UC_M68K_REG_SR)&0x700==0, 'heap called with IRQs masked'
-            self.allocated.append(self.args(1)[0]);self.ret(0 if self.fail_alloc else HEAP);return
+            self.allocated.append(self.args(1)[0]);self.ret(self.heap_result);return
         if pc==0x40102f40:self.ret(int(self.args(1)[0] in self.held));return
         if pc in (APP+0x3000,APP+0x3100):
             assert self.args(1)==(PCM,)
@@ -121,9 +123,16 @@ def verify(folder):
     def tick():return m.call_at(m.sym['core:core_tick'],APP+0x40)
     m.w(APP+0x1000,1);m.w(APP+0x1004,APP+0x1100);m.w(APP+0x1100,8)
     assert m.call_at(init,APP+0x1000)==0
-    m.fail_alloc=True;tick();assert m.word(symbols['br_status'])==2
-    m.fail_alloc=False;m.w(symbols['br_status'],0);tick()
-    assert m.allocated==[2097152,2097152] and m.word(symbols['br_status'])==1
+    rejected=(0,HEAP_BASE-16,HEAP_BASE+1,HEAP+16,0x46000000,0xfffffff0)
+    for bad in rejected:
+        m.heap_result=bad;m.w(symbols['br_status'],0);tick()
+        assert m.word(symbols['br_status'])==2
+        assert (m.word(symbols['engine']),m.word(symbols['engine']+4))==(0,0)
+    m.heap_result=HEAP;tick()
+    assert m.allocated==[BUFFER_BYTES]*len(rejected)       # no retry after a refused allocation
+    m.w(symbols['br_status'],0);tick()
+    assert m.word(symbols['br_status'])==1
+    assert (m.word(symbols['engine']),m.word(symbols['engine']+4))==(HEAP,HEAP+BUFFER_BYTES//2)
     m.u.mem_write(APP+0x800,pack([events[18],0]))
     m.w(m.sym['core:core_usb_main_table']+2,APP+0x800)
     m.u.ctl_remove_cache(m.sym['core:core_usb_main'],m.sym['core:core_usb_main']+64)
@@ -159,9 +168,9 @@ def verify(folder):
     m.w(APP+0x2000,0x12345678);tick()
     assert m.word(symbols['engine']+12)&7==1 and key(36,16)==1
     assert key(13,1)==1 and key(13,16)==1 and m.word(symbols['engine']+12)&7==0
-    assert m.allocated==[2097152,2097152]        # audio never allocates
+    assert m.allocated==[BUFFER_BYTES]*(len(rejected)+1)   # audio never allocates
     print(f'PASS: {cases} linked USB hook/scatter cases; live ABI, slots, callback order and reduced mixer bypass; '
-          'real SMZ init/heap failure/input/publication/capture/latch and NO release')
+          'real SMZ init/heap bounds and failure/input/publication/capture/latch and NO release')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('folder',type=Path)

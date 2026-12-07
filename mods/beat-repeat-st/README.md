@@ -80,11 +80,14 @@ output build, not a claim of a completed hardware listening/timing test.
 
 ## Buffer and CPU work
 
-Two private native-heap PCM32 buffers use **2 MiB total**. History is 131,072
-stereo frames (2.731 s); a quarter note at 30 BPM is 96,000 frames. Task-side
-allocation does no clear and runs outside IRQ exclusion. Until history fills,
-windows are bounded by recorded audio. Allocation failure disables the effect
-without rejecting other modules (`br_status`: 0 waiting, 1 capturing, 2 failed).
+Two private PCM32 buffers share one **2 MiB** allocation from the native
+MAIN heap (`444e48c0` to `454e48c0`, end exclusive). The module checks that
+the entire aligned block fits in that arena before publishing either
+pointer. History is 131,072 stereo frames (2.731 s) and a quarter note at
+30 BPM is 96,000 frames. Task-side allocation runs outside IRQ exclusion.
+Until history fills, windows are bounded by recorded audio. If no suitable
+block is available, Beat Repeat stays disabled while the other bank modules
+run (`br_status`: 0 waiting, 1 capturing, 2 failed).
 
 The module captures dry native MAIN while live and freezes the capture cursor
 after the first block of a gesture. Playback reads the frozen ring and any
