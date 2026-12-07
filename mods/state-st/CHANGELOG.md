@@ -1,0 +1,15 @@
+# Changelog: Core parameter storage
+
+Generated from git history by `tools/changelog.py`. Latest version: 1.0.0.
+
+## 1.0.0 (2026-11-25)
+
+- Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
+- Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
+- Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
+- Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
+- Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
+- Changelogs: core 2.10.0 (`86d99b6`, 2026-11-30)
+- Make Syntakt module settings persist independently (`9abee6e`, 2026-11-25)

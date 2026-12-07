@@ -420,6 +420,7 @@ NATIVE = {
 }
 # PI-RC, CC and HH: their block, at half rate under MD_PI_HALF (native/pi_metal_half.c)
 for _v in ('pi_rc', 'pi_cc', 'pi_hh'):
+    NATIVE[_v].append(('metal_noise', 'pi_metal.c', '#define MD_PM_PART 6\n#define MD_PM_T mdkit_%s' % _v))
     NATIVE[_v].append(('block', 'pi_%s_half_block.c' % _v[3:], '#define MD_PM_T mdkit_%s' % _v))
 for _v in ('pi_bd', 'pi_sd', 'pi_mt', 'pi_ml', 'pi_ma', 'pi_rs', 'pi_rc', 'pi_cc', 'pi_hh'):
     NATIVE[_v] = NATIVE.get(_v, []) + [pi_coefficients(_v)]
@@ -556,11 +557,12 @@ PI_DELAY = {
           ('static inline uint32_t metal_read(', 'static __attribute__((noinline)) uint32_t metal_read('),
           ('static inline void metal_write(', 'static __attribute__((noinline)) void metal_write('),
           ('static inline uint32_t metal_product(', 'static __attribute__((noinline)) uint32_t metal_product(')]}
-# PI-SD and PI-RS: the controls modes 4 to 7's coefficients were last made from
-# (native/pi_drum_coefficients.c); init's zeroing leaves them unmade
+# PI-SD and PI-RS: the controls the modal coefficients were last made from
+# (native/pi_drum_coefficients.c); init's zeroing leaves them unmade.
 PI_COEF_KEY = {
     'h': [(' uint32_t block[32];\n', ' uint32_t block[32];\n'
-           ' uint32_t coef_key[4];   /* Synfact: valid, PTCH, DEC, the eighth parameter (native/pi_drum_coefficients.c) */\n')]}
+           ' uint32_t coef_key[5];   /* valid variant, PTCH, DEC, mode gain, envelope pitch */\n'
+           ' int32_t half_coefficients[8][3];   /* EMAC operands for the half-rate modes */\n')]}
 # PI-MT: the interpolated mode tables last made, and the controls they were made from
 # (native/pi_mt_block.c); init's zeroing leaves them unmade
 PI_MT_TABLES = {
@@ -696,6 +698,36 @@ def port_native(s: str, voice: str) -> str:
     return s
 
 
+def port_pi_reset(c: str, voice: str) -> str:
+    """Clear the aligned PI state once before restoring its boot values."""
+    family, tag = voice.split('_', 1)
+    if family != 'pi':
+        return c
+    c = c.replace(
+        '  for (unsigned i = 0; i < sizeof *s; ++i) ((unsigned char *)s)[i] = 0;',
+        '  md_pi_clear(s, sizeof *s);')
+    if tag != 'ma':
+        c = c.replace('#include "md-acc.h"\n',
+                      '#include "md-acc.h"\n#include "../native/pi_boot.h"\n', 1)
+    if tag in ('bd', 'sd', 'mt', 'ml', 'rs'):
+        c = c.replace(f'mdkit_pi_{tag}_modal_reset(&s->body);',
+                      f'md_pi_load_boot(s->body.work, s->body.fraction, {tag}_boot_pts);')
+    if tag in ('sd', 'rs', 'mt'):
+        c = c.replace('mdkit_drum_zero(s);', '')
+    if tag in ('rc', 'cc', 'hh'):
+        old = (
+            ' for(unsigned i=0;i<64;++i)s->storage.state_words[i]=0;\n'
+            f' for(unsigned i=0;i<1024;++i){{s->work[i]=i<512u?{tag}_boot_x(i):0u;'
+            f's->fraction[i]=i<512u?{tag}_boot_y(i):0u;}}\n'
+            ' for(unsigned i=0;i<1024u;++i)s->delay[i]=0;\n'
+            ' for(unsigned i=0;i<32;++i)s->block[i]=0;')
+        new = (
+            ' /* The caller has already zeroed the state. Apply only the boot image. */\n'
+            f' md_pi_load_boot(s->work, s->fraction, {tag}_boot_pts);')
+        c = c.replace(old, new)
+    return c
+
+
 def port(voice: str) -> dict[str, str]:
     family, name = voice.split('_', 1)
     src = MDKIT / 'src' / family / name
@@ -730,6 +762,7 @@ def port(voice: str) -> dict[str, str]:
     c = port_mac_diff(c, voice)
     c = port_acc_exact(c, voice)
     c = port_native(c, voice)
+    c = port_pi_reset(c, voice)
     return {'mdkit_%s.c' % voice: c, 'mdkit_%s.h' % voice: h}
 
 
@@ -912,7 +945,7 @@ def sine_parts(name: str, full: list[int]) -> tuple[list[int], list[int]]:
     return full[:8193], fix
 
 
-# The MD's budget (main.c): each voice's cost in CPU A, tenths of a point over a track of TwinShot
+# Historical MD admission estimates: each voice's cost in CPU A, tenths of a point over a track of TwinShot
 # (the cache model fitted to the unit's readings, WORK.md, bank 0.42; PI-RC, CC and HH with the 1.7
 # the unit read over the fit). A track that is MD replaces a stock machine, about 5.7 points in a
 # project of different stock machines; the MD tracks' weights, cost - 5.7, stay within 12.3, what
@@ -929,7 +962,7 @@ def voice_lists(info: dict[str, dict]) -> tuple[str, str]:
             ' * The order is TYPE\'s: a released order never changes (saved Sounds keep it). */']
     weights = [min(MD_BUDGET, max(0, VOICE_POINTS[v] - MD_STOCK_TRACK)) for v in order]
     budget = ["/* the MD's budget (tools/md_port.py VOICE_POINTS): a voice's weight, tenths of a point of CPU A",
-              " * over an average stock track; the MD tracks' weights stay within MD_BUDGET */",
+              " * over an average stock track; the former admission limit was MD_BUDGET */",
               '#define MD_BUDGET %d' % MD_BUDGET,
               'static const unsigned char md_voice_weight[MD_VOICES]={%s};' % ','.join(str(w) for w in weights)]
     m = head + ['#ifndef MD_VOICES_H', '#define MD_VOICES_H', '#define MD_VOICES %d' % len(order),
@@ -965,13 +998,32 @@ def voice_lists(info: dict[str, dict]) -> tuple[str, str]:
 
 
 def manifest(order: list[str]) -> str:
-    """mod.json with the AUDIO sources: the glue, the runtime, the tables and every voice"""
-    s = (MOD / 'mod.json').read_text()
-    src = ['audio/md.c', 'audio/md-runtime.c', 'audio/md-tables.c'] + [voice_source(v) for v in order]
-    lines = ',\n                          '.join(', '.join('"%s"' % x for x in src[i:i + 3]) for i in range(0, len(src), 3))
-    new, n = re.subn(r'"audio": \{"sources": \[.*?\]\}', '"audio": {"sources": [%s]}' % lines, s, flags=re.S)
-    if n != 1: raise ValueError('mod.json: no audio sources')
-    return new
+    """Check the voice order while preserving the explicit native link layout."""
+    text = (MOD / 'mod.json').read_text(encoding='utf-8')
+    sources = json.loads(text)['smz']['audio']['sources']
+    required = ['audio/md.c', 'audio/md-runtime.c', 'audio/md-tables.c']
+    required.extend(voice_source(voice) for voice in order)
+    if [path for path in sources if path in required] != required:
+        raise ValueError('mod.json: AUDIO sources are missing, duplicated or out of order')
+    for path in sources:
+        if not (MOD / path).is_file():
+            raise ValueError(f'mod.json: missing AUDIO source {path}')
+    return text
+
+
+def apply_native_optimizations(files: dict[str, str]) -> None:
+    """Apply the maintained ColdFire changes to the generated mdkit port."""
+    patch = HERE / 'md-native-optimizations.patch'
+    with tempfile.TemporaryDirectory(prefix='md-native-') as tmp:
+        work = pathlib.Path(tmp)
+        for name, text in files.items():
+            path = work / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding='utf-8', newline='\n')
+        subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply',
+                        '--whitespace=nowarn', str(patch)], cwd=work, check=True)
+        for name in files:
+            files[name] = (work / name).read_text(encoding='utf-8')
 
 
 ARRAY = re.compile(r'(?m)^static const (u?int(?:8|16|32)_t|unsigned char|unsigned short|unsigned|int) (\w+)\[(\d+)\]\s*=\s*\{([^{}]*)\};')
@@ -1051,6 +1103,9 @@ def generate() -> dict[str, str]:
         files['audio/voices/' + f] = (MDKIT / 'include' / f).read_text().replace('#include <stddef.h>', '#include "md-types.h"')
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(tmp); voices = work / 'voices'; voices.mkdir()
+        native = work / 'native'; native.mkdir()
+        boot = pathlib.Path('audio/native/pi_boot.h')
+        (native / boot.name).write_text((MOD / boot).read_text(), newline='\n')
         for n, t in files.items(): (voices / pathlib.Path(n).name).write_text(t, newline='\n')
         for f in ('md-types.h', 'md-acc.h', 'md-native.h'):    # hand-written, needed by the generator
             (voices / f).write_text((OUT / f).read_text(), newline='\n')
@@ -1065,6 +1120,7 @@ def generate() -> dict[str, str]:
         files['audio/voices/md-tables.h'] = (head + '/* mdkit\'s own tables kept once (%d bytes saved) */\n%s\n#endif\n'
                                              % (saved, shared_h) + tail)
     files['mod.json'] = manifest(order=list(VOICES))
+    apply_native_optimizations(files)
     return files
 
 

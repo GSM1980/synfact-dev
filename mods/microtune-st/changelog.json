@@ -1,0 +1,51 @@
+{
+  "id": "microtune-st",
+  "title": "Microtune",
+  "latest": "0.4.2",
+  "entries": [
+    {
+      "version": "0.4.2",
+      "date": "2026-12-07",
+      "commits": [
+        {
+          "sha": "728235a",
+          "date": "2026-12-07",
+          "subject": "Group Micro Tune settings and align menu icons"
+        }
+      ]
+    },
+    {
+      "version": "0.4.1",
+      "date": "2026-12-03",
+      "commits": [
+        {
+          "sha": "7e793de",
+          "date": "2026-12-03",
+          "subject": "Document the core 2.13.0 and Microtune 0.4.1 upgrade"
+        },
+        {
+          "sha": "1b499d3",
+          "date": "2026-12-03",
+          "subject": "Regenerate core and Microtune changelogs"
+        }
+      ]
+    },
+    {
+      "version": "0.4.0",
+      "date": "2026-12-03",
+      "commits": [
+        {
+          "sha": "8c9a17d",
+          "date": "2026-12-03",
+          "subject": "Add isolated MAIN pitch service and POLY-aware Microtune"
+        },
+        {
+          "sha": "406250c",
+          "date": "2026-12-03",
+          "subject": "Record Microtune 0.4.0 and core 2.12.0 changelogs"
+        }
+      ]
+    }
+  ],
+  "slug": "microtune-st"
+}

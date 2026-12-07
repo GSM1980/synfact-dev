@@ -12,8 +12,11 @@ struct dm_ens_voice {
     int16_t line[1024];
 };
 void dm_ens_init(struct dm_ens_voice *v);
+void dm_ens_init_mono(struct dm_ens_voice *v);
 void dm_ens_trig(struct dm_ens_voice *v);
 void dm_ens_render(struct dm_ens_voice *v,const uint16_t *p,int32_t pitch,int16_t *left,int16_t *right);
+/* 0.9.0: ENS without its chorus (CHRL/CHRW 0), mono, as SY MnM plays it. */
+void dm_ens_mono(struct dm_ens_voice *v,const uint16_t *p,int32_t pitch,int16_t *out);
 /* ENS's chorus alone, after another generator: 32 mono samples in, two out. */
 void dm_ens_chorus(struct dm_ens_voice *v,const uint16_t *p,int16_t *left,int16_t *right);
 struct dm_m2k_voice {

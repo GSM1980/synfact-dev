@@ -15,6 +15,25 @@
  */
 #include "voices/md-types.h"
 
+#ifdef MD_ST_TARGET
+void md_pi_clear(void *state, size_t bytes)
+{
+    unsigned char *out = state;
+    size_t bursts = bytes / 32u;
+    if (bursts) {
+        __asm__ volatile (
+            "moveq #0,%%d0\n\tmoveq #0,%%d1\n\tmoveq #0,%%d2\n\tmoveq #0,%%d3\n\t"
+            "moveq #0,%%d4\n\tmoveq #0,%%d5\n\tmoveq #0,%%d6\n\tmove.l %%d0,%%a2\n"
+            "1: movem.l %%d0-%%d6/%%a2,(%[out])\n\tlea 32(%[out]),%[out]\n\t"
+            "subq.l #1,%[bursts]\n\tbne 1b"
+            : [out] "+a" (out), [bursts] "+d" (bursts)
+            :
+            : "d0", "d1", "d2", "d3", "d4", "d5", "d6", "a2", "cc", "memory");
+    }
+    for (size_t i = 0; i < (bytes & 31u); ++i) out[i] = 0;
+}
+#endif
+
 typedef uint32_t f32;
 
 #define SIGN 0x80000000u

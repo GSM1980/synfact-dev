@@ -12,25 +12,7 @@
 #define STP_DEFAULT DM_DEFAULT_TYPE
 #define STP_ON_LOAD dm_picker_on_load
 #define STP_CONFIG_INIT(api) dm_destination_init(api)
-/* One track at a time plays a heavy TYPE (types.h, DM_ONE_TRACK): the list
- * strikes them all through while another track's SY MnM plays one. A track's machine type and
- * its stored TYPE (slot 0x36), from the playing Kit (syntakt/kit.h), as MD KIT reads them.
- * Until 0.8.2 they were the SRAM copies AUDIO was last sent, stale until each track
- * played after a pattern change or a cleared track. */
-#ifndef DM_TRACK_MACHINE
-#include <syntakt/kit.h>
-#define DM_TRACK_MACHINE(t) st_kit_track_machine(t)
-#define DM_TRACK_TYPE(t) (st_kit_track_value((t),0x36u)>>8)
-#endif
-static int dm_fits(unsigned track,unsigned type)
-{
-    unsigned t;
-    if(!DM_ONE_TRACK(type) || track>=8)return 1;
-    for(t=0;t<8;t++)
-        if(t!=track && DM_TRACK_MACHINE(t)==DM_TYPE && DM_ONE_TRACK(DM_TRACK_TYPE(t)))return 0;
-    return 1;
-}
-#define STP_ENABLED(track,index) dm_fits(track,index)
+/* 0.9.0: every TYPE can be chosen on every track; nothing is struck through. */
 /* right of the names: a drawing of the Monomachine of our own (mnm-icon.h,
  * tools/mnm_icon.py), drawn after the list; "DPRO WAVE" ends at x 68 */
 static void dm_list_art(void *bitmap);

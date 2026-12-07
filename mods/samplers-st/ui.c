@@ -113,7 +113,7 @@ static int idle(const struct st_machine_ui_api *api,const struct core_machine_de
     int changed=sp_browser_idle(api,m,view,page)|sp_allocate_idle(view);
     const struct st_machine_wave *w;const struct st_machine_cursor *c;
     if(page!=1 || sp_browser_active(view) || sp_allocate_active(view))return changed;
-    slot=selected(m,view);api->wave_idle(slot,2048);
+    slot=selected(m,view);api->wave_idle(slot,ST_MACHINE_WAVE_IDLE_FRAMES);
     w=api->wave(slot);track=((u32 (*)(void *))0x4001ff74u)(*(void **)((u8 *)view+0x74));c=api->cursor(track,slot);
     now[0]=(u32)view;now[1]=m->type;now[2]=slot;now[3]=w?w->frames:0;now[4]=w?w->ready:0;
     now[5]=c?c->pointer:0;now[6]=c?c->position:0;now[7]=c?c->active:0;

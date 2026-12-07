@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/cb by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_cb.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -113,7 +116,11 @@ static inline unsigned trx_cb_md_trx_events_boundary(mdkit_control_clock *c,mdki
 /* Synfact: computed on the host by this same code (md-tables.c) */
 static uint32_t trx_cb_local_sine(unsigned index)
 {
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    return md_trx_sine_word(index);
+#else
     return md_sine_word(&md_trx_cb_sine, index);
+#endif
 }
 #else
 static uint32_t trx_cb_local_sine(unsigned index) {
@@ -426,13 +433,36 @@ static uint32_t trx_cb_metal_offsets(unsigned i){return (uint32_t)trx_model_offs
 
 
 
-static inline void trx_cb_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
+static __attribute__((noinline)) void trx_cb_metal_coeff_calculate(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
 {
  uint32_t pole=trx_cb_metal_filter(0x1900+index+trx_cb_md_s24(trx_cb_metal_offsets(128+resonance)));
  uint64_t product=trx_cb_md_mpy(pole,trx_cb_metal_norm(0x900+index+trx_cb_md_s24(trx_cb_metal_offsets(resonance))));
  *square=trx_cb_md_acc_to_word(trx_cb_md_sub(0,trx_cb_md_mpy(pole,pole)));
  *feedback=trx_cb_md_acc_to_word(trx_cb_md_asl(product,1));
  *feed=trx_cb_md_acc_to_word(trx_cb_md_sub(trx_cb_md_from24(0x400000),trx_cb_md_add(trx_cb_md_asl(product,1),trx_cb_md_from24(*square))));
+}
+static inline void trx_cb_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
+{
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    static struct {
+        uint32_t first, second;
+        uint32_t feedback;
+        uint32_t square;
+        uint32_t feed;
+    } saved[16];
+    const uint32_t key = index ^ 0x80000000u;
+    const unsigned slot = (index ^ (index >> 4) ^ (3u * resonance)) & 15u;
+    if (saved[slot].first != key || saved[slot].second != resonance) {
+        trx_cb_metal_coeff_calculate(index, resonance, &saved[slot].feedback, &saved[slot].square, &saved[slot].feed);
+        saved[slot].first = key;
+        saved[slot].second = resonance;
+    }
+    *feedback = saved[slot].feedback;
+    *square = saved[slot].square;
+    *feed = saved[slot].feed;
+#else
+    trx_cb_metal_coeff_calculate(index, resonance, feedback, square, feed);
+#endif
 }
 
 
@@ -499,6 +529,25 @@ static void trx_cb_cb_set(void*state,unsigned i,unsigned value){trx_cb_md_trx_ev
 static void trx_cb_cb_trigger(void*state){((mdkit_trx_cb*)state)->events.trigger=1;}
 static void trx_cb_cb_boundary(mdkit_trx_cb*s)
 {unsigned flags=trx_cb_md_trx_events_boundary(&s->clock,&s->events,0);if(flags&trx_cb_MD_TRX_PUBLISH){uint32_t bump=s->bump;trx_cb_cb_controls(s);if(!(flags&trx_cb_MD_TRX_TRIGGER))s->bump=bump;}if(flags&trx_cb_MD_TRX_FIRST){s->phase[0]=s->phase[1]=0;trx_cb_clear_state(s->history,sizeof s->history);}if(flags&trx_cb_MD_TRX_TRIGGER){s->envelope=trx_cb_md_acc_to_word(trx_cb_md_add(trx_cb_md_from24(0x50c335),trx_cb_md_from24(s->envelope)));s->delay=3;}}
+#include "../native/trx-workspace.h"
+#if defined(MD_EMAC) && !defined(MD_ST_EXACT)
+static void trx_cb_cb_oscillator(mdkit_trx_cb *s, unsigned osc, uint32_t bump, uint32_t gain)
+{
+    const int32_t pitch = md_s(s->pitch[osc]);
+    const uint32_t step = (uint32_t)(osc ? pitch + md_s(bump) : pitch - md_s(bump)) << 16;
+    const int32_t clip = md_s(s->clip[osc]), scale = MD_EY(gain);
+    uint32_t *out = MD_TRX_WORK(s) + (osc ? 96 : 32);
+    const md_acc old = s->phase[osc];
+    uint32_t phase = ((uint32_t)MD_T(old) << 17) | ((MD_L(old) >> 23) << 16);
+    for (unsigned i=0; i<32; ++i) {
+        const int32_t sample=md_s(trx_cb_local_sine(phase >> 17));
+        const int32_t wave = -sample > clip ? -0x7ffcb9 : sample > clip ? 0x7ffcb9 : sample;
+        phase += step;
+        out[i] = md_w24(md_ar1s(MD_EX(wave), scale) >> 6);
+    }
+    s->phase[osc] = md_acc_pack48(phase >> 17, ((phase >> 16) & 1u) << 23);
+}
+#else
 static void trx_cb_cb_oscillator(mdkit_trx_cb*s,unsigned osc,uint32_t bump)
 {
  uint64_t step=osc?trx_cb_md_add(trx_cb_md_from24(s->pitch[osc]),trx_cb_md_from24(bump)):trx_cb_md_sub(trx_cb_md_from24(s->pitch[osc]),trx_cb_md_from24(bump));step=trx_cb_md_asr(step,1);
@@ -506,19 +555,30 @@ static void trx_cb_cb_oscillator(mdkit_trx_cb*s,unsigned osc,uint32_t bump)
  for(unsigned i=0;i<32;++i){uint32_t original=trx_cb_local_sine(trx_cb_md_mid(phase)&0x7fff),wave=original;phase=trx_cb_md_and_mid(trx_cb_md_add(phase,step),0x7fff);
  if(trx_cb_md_s24(wave)>trx_cb_md_s24(s->clip[osc]))wave=0x7ffcb9;
  if(-trx_cb_md_s24(original)>trx_cb_md_s24(s->clip[osc]))wave=0x800347;
- s->workspace[base+i]=wave;}
+ MD_TRX_WORK(s)[base+i]=wave;}
  s->phase[osc]=trx_cb_md_pack48(trx_cb_md_mid(phase),trx_cb_md_low(phase));
 }
+#endif
 static void trx_cb_cb_block(mdkit_trx_cb*s)
 {
  if(s->delay){--s->delay;for(unsigned i=0;i<32;++i)s->block[i]=0;if(s->delay>1){uint32_t value=s->last_output;for(unsigned i=0;i<32;++i){value=trx_cb_md_acc_to_word(trx_cb_md_mpy(value,0x733333));s->block[i]=value;}}return;}
+#if defined(MD_EMAC) && !defined(MD_ST_EXACT)
+ const uint32_t bump = s->bump;
+ const int32_t envelope = md_s(s->envelope);
+ trx_cb_cb_oscillator(s,0,bump,md_w24(md_word_mpy_exact(md_s(s->gain[0]),envelope)));
+ trx_cb_cb_oscillator(s,1,bump,md_w24(md_word_mpy_exact(md_s(s->gain[1]),envelope)));
+ s->bump = md_w24(md_word_mpy_exact(md_s(s->bump_decay),md_s(bump)));
+ s->envelope = md_w24(md_word_mpy_exact(md_s(s->decay),envelope));
+#else
  uint32_t bump=s->bump;trx_cb_cb_oscillator(s,0,bump);trx_cb_cb_oscillator(s,1,bump);s->bump=trx_cb_md_acc_to_word(trx_cb_md_mpy(s->bump_decay,bump));
  uint32_t gain[2];for(unsigned i=0;i<2;++i)gain[i]=trx_cb_md_acc_to_word(trx_cb_md_mpy(s->gain[i],s->envelope));
- for(unsigned i=0;i<32;++i)for(unsigned osc=0;osc<2;++osc){unsigned base=osc?96:32;s->workspace[base+i]=trx_cb_md_acc_to_word(trx_cb_md_mpy(gain[osc],s->workspace[base+i]));}
+ for(unsigned i=0;i<32;++i)for(unsigned osc=0;osc<2;++osc){unsigned base=osc?96:32;MD_TRX_WORK(s)[base+i]=trx_cb_md_acc_to_word(trx_cb_md_mpy(gain[osc],MD_TRX_WORK(s)[base+i]));}
  s->envelope=trx_cb_md_acc_to_word(trx_cb_md_mpy(s->decay,s->envelope));
- trx_cb_metal_difference_cascade(s->workspace,32,0,64,s->history[0],s->filter_index[0],127);
- trx_cb_metal_difference_cascade(s->workspace,96,64,32,s->history[1],s->filter_index[1],127);
- for(unsigned i=0;i<32;++i)s->block[i]=trx_cb_md_acc_to_word(trx_cb_md_asr(trx_cb_md_add(trx_cb_md_from24(s->workspace[i]),trx_cb_md_from24(s->workspace[64+i])),2));
+#endif
+ trx_cb_metal_difference_cascade(MD_TRX_WORK(s),32,0,64,s->history[0],s->filter_index[0],127);
+ trx_cb_metal_difference_cascade(MD_TRX_WORK(s),96,64,32,s->history[1],s->filter_index[1],127);
+ for (unsigned i=0; i<32; ++i)
+     s->block[i] = md_w24((md_s(MD_TRX_WORK(s)[i]) + md_s(MD_TRX_WORK(s)[64+i])) >> 2);
  s->last_output=s->block[31];
 }
 #ifndef MD_ST_TARGET
@@ -526,8 +586,9 @@ static void trx_cb_cb_render(void*state,float*out,unsigned frames)
 {mdkit_trx_cb*s=state;while(frames){if(!s->pos){trx_cb_cb_boundary(s);trx_cb_cb_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=(float)trx_cb_md_s24(s->block[s->pos+i])/8388608;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_trx_cb_render_words(void*state,int32_t *out,unsigned frames)
-{mdkit_trx_cb*s=state;while(frames){if(!s->pos){trx_cb_cb_boundary(s);trx_cb_cb_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=(int32_t)trx_cb_md_s24(s->block[s->pos+i]);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+{mdkit_trx_cb*s=state;while(frames){if(!s->pos){trx_cb_cb_boundary(s);trx_cb_cb_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
 static const char*const trx_cb_names[]={"PTCH","DEC","ENH","DAMP","TONE","BUMP"};
 const mdkit_voice mdkit_voice_trx_cb={"TRX-CB",21,6,trx_cb_names,sizeof(mdkit_trx_cb),trx_cb_cb_init,trx_cb_cb_set,trx_cb_cb_trigger,MD_ST_RENDER(trx_cb_cb_render), mdkit_trx_cb_defaults
 };

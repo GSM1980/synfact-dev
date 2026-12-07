@@ -87,9 +87,8 @@ editing the pool. No autosave or backup is added.
    service, then installs any valid machine bank before voice initialization.
    After the final sender memcpy into the FPGA mailbox, the task frees the
    shared 5120-byte MAIN page/read allocation, and from core 2.1.1 the bank
-   file whose AUDIO section the machine pages came from. Core 2.0.1 computes no stock
-   or HZFS envelopes during boot and allocates no waveform cache then. Only
-   runtime pool metadata remains; no complete PCM copy is retained in MAIN.
+   file whose AUDIO section the machine pages came from. Pool metadata and
+   waveform envelopes remain in MAIN without retaining a complete PCM copy.
 
 There is no separate boot progress dialog for long samples. The native page
 count includes the additional pages, so the original bar measures the whole
@@ -158,6 +157,14 @@ allocation happens in the audio interrupt. Insufficient space and transfer
 failures are reported. The previous project record is restored on failure;
 an uncertain receiver timeout quarantines further reuse until reboot.
 
+Core 2.10.1: a runtime load treats a library sample the project names but
+the library no longer holds, or no library at all, as boot does: that slot
+stays empty, keeps its reference in the project and is tried again on the
+next load. Before, such a slot failed every later load with `AUDIO ERROR`,
+whatever was being added or removed; a factory erase of the library followed
+by new uploads left projects in that state. A library that cannot be read
+(an IO or catalogue error) still fails the load.
+
 Core 2.3 dry-runs all requested allocations before sending any retire/load
 command. Page padding, shared sample aliases and fragmentation use the same
 first-fit rules as the transfer. Capacity rejection therefore transfers no
@@ -224,18 +231,25 @@ unconfirmed: native sample preparation is still synchronous.
 ## Cached waveforms and AUDIO playheads (0.8)
 
 The generic `st_machine_ui_api` lends a 96-bin min/max envelope for each selected
-sample. From core 2.0.1 the visible waveform page requests bounded UI-idle
-reads from eMMC: at most 4096 PCM bytes per call, with a temporary 5120-byte
-buffer freed before returning. Draw never reads storage. Until the complete
-envelope is ready, the page shows LOADING WAVE. Cached envelopes require no
+sample. The boot sender fills the envelope from each referenced stock sample's
+existing PCM reads. HZFS files can reuse a saved envelope after the same PCM
+CRC check used for playback. On a miss, the sender accumulates the HZFS peaks
+from its existing PCM reads and saves them when the extent has room. Runtime
+HZFS imports also populate the in-memory cache as they stream.
+
+A visible waveform that has no cached envelope can request bounded UI-idle reads from eMMC.
+Samplers and SP GRAIN request `ST_MACHINE_WAVE_IDLE_FRAMES` (16,384 frames).
+The core reads at most 32 KiB of PCM per call and frees the sector-aligned
+buffer before returning. At 48 kHz a five-second mono sample takes 15 calls
+and a five-second stereo sample takes 30. Draw never reads storage. Until the
+complete envelope is ready, the page shows LOADING WAVE. Cached envelopes require no
 further IO. Stock and stereo HZFS samples use their published frame/channel
 metadata; HZFS lazy scans also check the saved full SAMP CRC. Stock writes
 mark the affected source unavailable for further lazy reads until reboot,
 so a new disk file cannot be mistaken for PCM already in AUDIO. A previously
-completed cache still describes that original AUDIO sample. Runtime HZFS
-imports can populate the cache while they stream, resetting old envelopes.
+completed cache still describes that original AUDIO sample.
 The stereo-capable cache is an owned native-heap allocation, approximately 98 KiB for 128
-entries, outside the 64 KiB code reserve, allocated on first request. Allocation failure leaves no waveform;
+entries, outside the 64 KiB code reserve, allocated when first needed. Allocation failure leaves no waveform;
 it does not prevent audio playback.
 
 Machines can publish a bounded playhead snapshot through the core AUDIO API:
@@ -245,7 +259,13 @@ directory's channel table (service + `b80`, checked against `{454c4801, table}`
 at +40). Until samplers 1.6.2 it looked at `42100770`, the service's place
 before core 2.2, so from core 2.2.0 to 2.6.x no playhead reached MAIN. EPS command 6 reads sixteen
 `{PCM pointer, frames, position, active}` records (eight before core 2.8;
-record 8 + t is track t's second), with sequence/checksum and ACK.
+record 8 + t is track t's second), with sequence/checksum and ACK. Core 2.11:
+the same answer carries, after the 64 cursor words, each digital track's
+display marks, `{PCM pointer, frames, 16 marks of 16 bits}` (80 words in
+`WIN[72..151]`; one checksum over all 144), published on AUDIO through the
+record `{454c4d01, function}` at the pool service's +48
+(`st_machine_marks_publish`, machines.h) and lent by UI API 10's
+`marks(track, slot)` under the same PCM identity check as a cursor.
 UI polling never waits. A core ownership flag arbitrates the shared window with
 System info and sample transfers. The core lends a cursor only if its PCM
 identity and frame count match the selected project slot. No machine-specific

@@ -36,13 +36,14 @@ struct pool_state {
     struct file_plan file[128];
     u32 files,data_pages,last_ordinal,boot_finished,seq,fault,query,query_age;
     struct st_machine_cursor cursors[16];   /* core 2.8: 8 + t is track t's second */
+    struct st_machine_marks marks[8];       /* core 2.11: each digital track's display marks */
 };
 static struct pool_state *state;
 /* TASK-only boot scratch. No aggregate PCM allocation or fixed native blob.
  * Released after the final native sender memcpy, before the completion kick. */
 struct boot_buffers {u8 page[2048],read[3072];};
 static struct boot_buffers *boot;
-static u32 stock_last=0xffffffffu;
+static u32 stock_last=0xffffffffu,boot_stock_wave;
 u32 core_pool_stock_bytes=256;
 u32 core_pool_boot_pages,core_pool_busy,core_pool_query_owner;
 u32 core_pool_report[8]; /* available, planned files, loaded files, missing, bytes, errors, used, free */
@@ -152,7 +153,7 @@ void core_pool_prepare(void)
     struct st_hzfs fs;struct st_sample_entry e;u32 i,j,pos=0,frames,n,room;
     int opened;
     if(state)return;
-    core_pool_boot_pages=0;core_pool_stock_bytes=256;stock_last=0xffffffffu;
+    core_pool_boot_pages=0;core_pool_stock_bytes=256;stock_last=0xffffffffu;boot_stock_wave=0;
     state=fw_malloc(sizeof(*state));if(!state){core_pool_report[5]++;return;}
     if((u32)state<0x40000000u){state=0;core_pool_report[5]++;return;}
     zero(state,sizeof(*state));state->last_ordinal=0xffffffffu;
@@ -207,9 +208,20 @@ const void *core_pool_stock_page(u32 ordinal)
         while(offset<4 && out<2048){boot->page[out++]=(u8)(state->stock_frames[i]>>(8*(3-offset)));offset++;at++;}
         if(offset<4 || out==2048 || !bytes)continue;
         offset-=4;n=bytes-offset;if(n>2048-out)n=2048-out;
+        if(!offset && !state->stock_changed[i] && core_pool_code_used(i+1)){
+            core_pool_wave_begin(i+1,state->stock_frames[i],1);
+            boot_stock_wave=i+1;
+        }
         skip=(64+offset)&511u;physical=(skip+n+511)&~511u;
         if(fw_mmc_read(((i+8)<<10)+((64+offset)>>9),physical,boot->read)){
             zero(boot->read+skip,n);state->stock_changed[i]=1;core_pool_report[5]++;
+        }
+        if(boot_stock_wave==i+1){
+            if(!state->stock_changed[i])core_pool_wave_feed(boot->read+skip,n);
+            if(state->stock_changed[i] || offset+n==bytes){
+                core_pool_wave_finish(!state->stock_changed[i]);
+                boot_stock_wave=0;
+            }
         }
         cp(boot->page+out,boot->read+skip,n);
         out+=n;at+=n;
@@ -254,14 +266,22 @@ const void *core_pool_boot_page(u32 ordinal,u32 *wire)
         at=offset*2048;bytes=2*f->frames-at;n=bytes<2048?bytes:2048;
         skip=(64+at)&511u;physical=(skip+n+511)&~511u;
         if(fw_mmc_read((f->first<<10)+((64+at)>>9),physical,boot->read)){
-            f->bad=1;core_pool_report[5]++;return boot->page;
+            f->bad=1;core_pool_report[5]++;core_pool_wave_finish(0);return boot->page;
         }
         if(!offset){
             if(rd(boot->read)!=0x53414d50u || rd(boot->read+8)!=f->frames){f->bad=1;return boot->page;}
             f->sum=crc(0,boot->read,64);
         }
         f->sum=crc(f->sum,boot->read+skip,n);
-        cp(boot->page,boot->read+skip,n);return boot->page;
+        cp(boot->page,boot->read+skip,n);
+        if(!offset){
+            u32 channels=kind_count(f->channels);
+            core_pool_wave_boot_begin(CORE_POOL_HZ|f->id,f->frames/channels,channels,
+                                      f->first<<10,f->crc,boot->read);
+        }
+        core_pool_wave_feed(boot->page,n);
+        if(offset+1==f->pages)core_pool_wave_boot_finish(~f->sum==f->crc,f->crc,boot->read);
+        return boot->page;
     }return boot->page;
 }
 #ifndef CORE_POOL_SLEEP
@@ -301,11 +321,24 @@ static u32 allocate(u32 bytes)
     }while(again);return at;
 }
 struct stream {u8 buffer[992];u32 used,dst,total,done;};
+/* *opened: 0 not tried, 1 open, -1 no library (both catalogue windows
+ * blank), -2 the library could not be read. Returns 1 found, 0 missing,
+ * -1 unreadable. 2.10.1: a library sample the project names but the library
+ * no longer holds (a factory erase, then new uploads, or none) is missing, as
+ * at boot: its slot stays empty and a later sync tries it again. It no longer
+ * fails the whole pool. A read or corruption error still does. */
+static int library_file(struct st_hzfs *fs,int *opened,u32 n,struct st_sample_entry *e)
+{
+    int r;
+    if(!*opened){r=core_hzfs_open(fs,&core_hzfs_native_io);*opened=r==1?1:r==ST_HZ_ABSENT?-1:-2;}
+    if(*opened==-2)return -1;
+    return *opened>0 && find_file(fs,n&0x7fff,e) && e->frames;
+}
 /* Dry-run the same first-fit allocation/order as sync, including holes,
  * aliases and page padding. Refuse before RETIRE/BEGIN can change AUDIO. */
 static int preflight(struct st_hzfs *fs,int *opened)
 {
-    u32 pointer[128],bytes[128],i,j,n,at,end,again;u16 code[128];
+    u32 pointer[128],bytes[128],i,j,n,at,end,again;u16 code[128];int r;
     struct st_sample_entry e;
     for(i=0;i<128;i++){
         code[i]=state->wanted[i]==state->code[i]?state->code[i]:0;
@@ -317,8 +350,7 @@ static int preflight(struct st_hzfs *fs,int *opened)
         if(n<=64){code[i]=n;pointer[i]=state->stock_pointer[n-1];bytes[i]=0;continue;}
         for(j=0;j<128;j++)if(code[j]==n && bytes[j])break;
         if(j<128){code[i]=n;pointer[i]=pointer[j];bytes[i]=bytes[j];continue;}
-        if(!*opened){*opened=core_hzfs_open(fs,&core_hzfs_native_io)==1;if(!*opened)return -1;}
-        if(!find_file(fs,n&0x7fff,&e) || !e.frames)return -1;
+        r=library_file(fs,opened,n,&e);if(r<0)return -1;if(!r)continue;
         if(e.frames>(CORE_POOL_END-CORE_POOL_PCM)/2)return -2;
         n=(2*e.frames+2047)&~2047u;at=CORE_POOL_PCM;
         do{
@@ -351,7 +383,7 @@ static int sink(void *context,u32 at,u32 bytes,void *data)
 int core_pool_sync(void)
 {
     struct st_hzfs fs;struct st_sample_entry e;struct stream stream;
-    u32 i,j,n,frames,pointer,bytes,ordinal=0,ch,first,checksum;u8 payload[4];int opened=0,result=1;
+    u32 i,j,n,frames,pointer,bytes,ordinal=0,ch,first,checksum;u8 payload[4];int opened=0,result=1,found;
     if(!state || !state->boot_finished || state->fault || core_pool_busy || !*(volatile u32 *)0x43bdd824u)return -1;
     if(state->query){volatile u32 *m=(void *)0x10000800u;
         for(i=0;i<200 && m[6]>>16!=state->query;i++)sleep();
@@ -378,8 +410,11 @@ int core_pool_sync(void)
         if(frames){
             wr(payload,pointer);if(send(5,i|slot_bits(ch),frames,payload,4)!=1){result=-1;goto done;}
         }else if(n&CORE_POOL_HZ){
-            if(!opened){opened=core_hzfs_open(&fs,&core_hzfs_native_io)==1;if(!opened){result=-1;goto done;}}
-            if(!find_file(&fs,n&0x7fff,&e) || !e.frames || e.frames>(CORE_POOL_END-CORE_POOL_PCM)/2){result=-1;goto done;}
+            /* Missing (library_file): the slot stays empty, as at boot. */
+            found=library_file(&fs,&opened,n,&e);
+            if(found<0){result=-1;goto done;}
+            if(!found){core_pool_report[3]++;continue;}
+            if(e.frames>(CORE_POOL_END-CORE_POOL_PCM)/2){result=-1;goto done;}
             ch=channels_of(&e);frames=e.frames/kind_count(ch);bytes=(2*e.frames+3)&~3u;pointer=allocate(bytes);
             if(!pointer){result=-2;goto done;}
             core_pool_ui_file(n,++ordinal,bytes);
@@ -394,7 +429,7 @@ int core_pool_sync(void)
         }
         entry(i,frames,pointer,ch);state->code[i]=n;state->first[i]=first;state->file_crc[i]=checksum;
     }
-done:if(opened)core_hzfs_close(&fs);account();core_pool_busy=0;return result;
+done:if(opened>0)core_hzfs_close(&fs);account();core_pool_busy=0;return result;
 }
 CORE_HOT int core_pool_cached_name(u32 code,char *out)
 {
@@ -456,18 +491,29 @@ CORE_HOT const struct st_machine_cursor *core_pool_cursor(u32 track,u32 slot)
     c=state->cursors+track;
     return c->frames==state->frames[slot] && c->pointer==state->pointer[slot]?c:0;
 }
+/* Core 2.11 (UI API 10): track t's display marks, lent only while they were
+ * published for this slot's PCM, as the cursor records. */
+CORE_HOT const struct st_machine_marks *core_pool_marks(u32 track,u32 slot)
+{
+    const struct st_machine_marks *k;if(!state || track>=8 || slot>=128)return 0;
+    k=state->marks+track;
+    return k->frames && k->frames==state->frames[slot] && k->pointer==state->pointer[slot]?k:0;
+}
 CORE_HOT void core_pool_cursor_tick(void)
 {
-    volatile u32 *m=(void *)0x10000800u;u32 i,sum,seq,values[64];
+    /* Query 6's answer: 64 cursor words, then 80 words of marks (core 2.11). */
+    volatile u32 *m=(void *)0x10000800u;u32 i,sum,seq,values[144];
     if(!core_pool_ready())return;
     if(core_pool_query_owner==2)return;
     if(state->query){
         seq=state->query;
         if(m[6]>>16!=seq){if(++state->query_age<8)return;
-            state->query=0;core_pool_query_owner=0;zero(state->cursors,sizeof(state->cursors));return;}
+            state->query=0;core_pool_query_owner=0;zero(state->cursors,sizeof(state->cursors));
+            zero(state->marks,sizeof(state->marks));return;}
         if((m[6]&65535u)==1){sum=seq;
-            for(i=0;i<64;i++){values[i]=m[8+i];sum+=values[i];}
-            if(sum==m[7] && m[6]==(seq<<16|1u))cp(state->cursors,values,sizeof(values));}
+            for(i=0;i<144;i++){values[i]=m[8+i];sum+=values[i];}
+            if(sum==m[7] && m[6]==(seq<<16|1u)){
+                cp(state->cursors,values,sizeof(state->cursors));cp(state->marks,values+64,sizeof(state->marks));}}
         state->query=0;core_pool_query_owner=0;return;
     }
     /* System info and PCM writes share this mailbox. Never replace a pending

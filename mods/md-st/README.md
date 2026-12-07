@@ -1,6 +1,21 @@
 # MD MACHINEDRUM for Syntakt (prototype)
 
-## A voice loads its own knobs; the list counts the tracks as they are (0.3)
+## Eight-track playback (0.4)
+
+This version removes MD's estimated admission limit and renders every loaded
+voice on each AUDIO block. Hardware tests covered individual PI types, mixed
+PI and TRX kits, and a kit with one of each EFM type. Triggering several tracks
+at once is part of the playback test. See [WORK.md](WORK.md) for the patterns
+and measurements.
+
+EFM-BD, XT, CP and RS synthesize at 22.05 kHz with phase and decay steps
+scaled for that cadence. The AUDIO callback interpolates to 48 kHz. SD, CB,
+HH and CY match the previous bank's 32-bit DSP output in the dense kit
+capture. The selected PI and TRX kernels also use reduced-rate stages where
+needed. The generated mdkit port is reproduced by applying the maintained
+`tools/md-native-optimizations.patch` during regeneration.
+
+## A voice loads its own knobs (0.3)
 
 **A chosen voice's knobs.** YES in the voice list now also sets the voice's
 eight knobs to the values a Machinedrum gives that machine in a new kit
@@ -10,13 +25,6 @@ of PI-BD, PI-SD, PI-MT, PI-ML and PI-RS now shows centred, -64..63, as on the
 Machinedrum (PI-MT loads at -42); the Sound still stores 0..127 (64 more), which
 is what the voice reads. TRX-XC and TRX-B2 come from values given by hand; TRX-MA and
 TRX-CL keep mdkit's defaults until theirs are known.
-
-**The budget follows the tracks.** The list read each track's machine and
-voice from the copies AUDIO was last sent (`80002f50`, `800021cc`), which the
-firmware writes only when a track plays. After a pattern change, or with a
-track cleared or given another machine, the struck-through voices were wrong
-until every digital track had played. The list now reads the playing Kit
-(`<syntakt/kit.h>`), so it is right at once. AUDIO's own check is unchanged.
 
 ## Subtype list during a held trig or live REC (0.2)
 
@@ -97,8 +105,7 @@ publishes them.
   MACHINEDRUM with that voice (a track with a voice or without), **NO** goes back to the
   machine list (another NO closes it, as always). This is the shared subtype picker
   (`<syntakt/subtype-picker.h>`, [docs/SUBTYPE-PICKER.md](../../docs/SUBTYPE-PICKER.md)),
-  SY MnM's too. A voice that would pass the MD's budget (below) is struck through, the cursor
-  passes it and YES does not take it.
+  SY MnM's too. Every MD subtype is selectable on each digital track.
 - **The voice's name.** Arriving at an MD track's SYN page (from another page,
   another track or the machine selector), or loading a voice, shows the voice's
   name in a box in the middle of the screen for about a second (the picker's).
@@ -117,34 +124,25 @@ is the first voice; an older Sound's "none chosen" (TYPE 30) shows and plays as 
 voice. YES with a trig held, or while recording, does nothing (the edit would be a lock).
 A Sound's first knob values are the first voice's defaults.
 
-**The MD's budget.** A track that is MD replaces a stock machine, about 5.7 points of CPU A
-in a project of different stock machines (the user's readings, WORK.md). A voice's weight is
-its cost over that (`md_voice_weight`, from `tools/md_port.py` `VOICE_POINTS`); the MD tracks'
-weights together stay within `MD_BUDGET`, 12.3 points, what such a project leaves under 95 %.
-Alone, TRX-XT, XC and PI-MA fit on every track; EFM-BD on 4; TRX-BD and EFM-XT, CP and HH on
-3; most TRX and EFM voices on 2; TRX-SD, CP, CY, MA, EFM-CY and every PI voice on 1. The list
-offers only what fits beside the other MD tracks' voices; a project that brings more keeps
-the voice past the budget silent until it fits (`audio/md.c`).
+**Testing high CPU loads.** The picker offers every MD voice. All configured MD tracks
+render even when the estimated load exceeds the former budget, so overload is audible
+during testing. The historical voice weights and hardware readings are in [WORK.md](WORK.md).
 
 ## How it sounds on the Syntakt (`audio/md.c`)
 
 - **The voice is taken at a note.** A track changes voice when it is triggered.
-  A voice past the MD's budget rests and its notes play nothing. A knob reaches the
-  voice through mdkit's own control clock, which applies it at the voice's next
-  block: a turned knob glides to its value (a quarter of the way every 12 blocks,
+  A knob reaches the voice through mdkit's own control clock, which applies it
+  at the voice's next block: a turned knob glides to its value (a quarter of the way every 12 blocks,
   as in mdkit), and a note plays its knobs as they are from its first block, as the
   Machinedrum's sequencer gives a p-lock, or a Sound lock that brings another voice
   (`md_snap`).
 - **44.1 kHz.** Each voice runs at the Machinedrum's rate, block by block, and
-  the track reads it at 147/160 of a voice sample per output, through a 4-point
-  Hermite interpolator (Q14 weights, `audio/md-weights.h`). The voice itself is
-  unchanged.
-- **Always rendered.** A track with a voice chosen renders it on every block from
-  the moment it loads, sounding or not, as the stock machines do, so loading a voice
-  shows what it costs (`MD_REST 0` in `audio/md.c`, for the measurements). With
-  `MD_REST 1`, a voice whose output stays within 2^-21 of zero for 32 of its blocks
-  (23 ms) is not rendered until its next note; most PI voices never get that quiet
-  after a hit (their tails stay a few units from zero, mdkit's as well).
+  the track resamples to 48 kHz. Full-rate voices use Hermite or linear
+  interpolation depending on the voice. The reduced-rate paths interpolate
+  the synthesized endpoints in `audio/md.c`.
+- **Always rendered.** A loaded voice renders every block, including before its
+  first note and after its tail. This keeps the synthesis state advancing during
+  transport stops and quiet passages.
 - **The track chain.** As the sample machines do, the stock TwinShot update sets
   up the track's gain and AMP, and the four stock calls of the TwinShot render
   take the machine's PCM through the track (`mods/samplers-st/audio/sampler.c`).
@@ -346,8 +344,8 @@ STOP (docs/MACHINE-REFERENCE.md).
 Every column is mdkit's output word for word, the EMAC track too (its hash is
 the host's), except EFM-BD's (a port of a model, above): its first port, at 19,255,
 spent a third in float32 rebuilding the coefficients twice a block; they and the decays'
-powers are now rebuilt only when the control clock moves. The resampler and the glue are about 1,800 of each; a resting voice
-(`MD_REST 1`) costs nothing. An EMAC form of the resampler (four mac.w an output) measured
+powers are now rebuilt only when the control clock moves. The resampler and the glue
+are about 1,800 instructions per track block. An EMAC form of the resampler (four mac.w an output) measured
 slower than the C one and was dropped. The hot loops as GCC compiles them are
 already close to what this arithmetic needs (PI-SD's modes 47 instructions a
 sample for three exact products, EFM-SD's operators 166 for ten, a resonator 25),

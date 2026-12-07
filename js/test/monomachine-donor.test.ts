@@ -6,6 +6,7 @@ import {sha} from '../src/bytes.ts'
 import {monomachineTables} from '../src/devices/monomachine.ts'
 import {checkDonorSpec,donorRegions,inspectDonor} from '../src/smz-donor.ts'
 import {buildSmzSelection} from '../src/smz-catalog.ts'
+import {PROTOCOL} from '../src/kit/protocol.ts'
 import {createService} from '../src/kit/serve.ts'
 
 const root=resolve(import.meta.dirname,'../..')
@@ -66,7 +67,7 @@ test('blanked full bank needs all three donor OS files, in any order; worker pro
  const base='https://local.invalid/artifacts/'
  const service=createService(async url=>url===base+'catalog.json'?encode({schema:1,kind:'elekloader-catalog',revision:'0'.repeat(40),cores:[],mods:[]}):url===base+'smz.json'?raw:get(url.slice(base.length)))
  const ready=await service({call:'init',args:{base}}) as {protocol:number}
- assert.equal(ready.protocol,5)
+ assert.equal(ready.protocol,PROTOCOL)
  await assert.rejects(service({call:'build_smz',args:{catalog:'smz.json',sha256:sha(raw),selected,donors:['bad']}}),/Invalid SMZ donor files/)
  await assert.rejects(service({call:'inspect_donor'}),/needs OS file bytes/)
  const info=await service({call:'inspect_donor',data:buffer(files[0])}) as {dev:{key:string}}

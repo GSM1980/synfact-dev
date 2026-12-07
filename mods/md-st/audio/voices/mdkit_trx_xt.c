@@ -117,7 +117,11 @@ static double xt_local_exp2(double x)
 /* Synfact: computed on the host by this same code (md-tables.c) */
 static uint32_t xt_local_sine(uint16_t index)
 {
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    return md_trx_sine_word(index);
+#else
     return md_sine_word(&md_trx_xt_sine, index);
+#endif
 }
 #else
 static uint32_t xt_local_sine(uint16_t index){double y=8388608.0*xt_local_sin(6.283185307179586476925286766559*(double)(index&32767u)/32768.0);int64_t v=(int64_t)(y+(y<0?-0.5:0.5));if(v>8388607)v=8388607;if(v< -8388608)v=-8388608;return (uint32_t)v&MD_MASK24;}
@@ -376,6 +380,7 @@ static void xt_trx_xt_render(void *state, float *out, unsigned frames)
 }
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_trx_xt_render_words(void *state, int32_t *out, unsigned frames)
 {
     mdkit_trx_xt *s = (mdkit_trx_xt *)state;
@@ -406,10 +411,7 @@ void md_st_trx_xt_render_words(void *state, int32_t *out, unsigned frames)
         }
         unsigned n = 32u - s->pos;
         if (n > frames) n = frames;
-        for (unsigned i = 0; i < n; ++i) {
-            const uint32_t w = s->block[s->pos + i] & MD_MASK24;
-            out[i] = (int32_t)(int32_t)((w & 0x800000u) ? (int32_t)w - 0x1000000 : (int32_t)w);
-        }
+        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);
         out += n; frames -= n; s->pos += n;
         if (s->pos >= 32u) s->pos = 0;
     }

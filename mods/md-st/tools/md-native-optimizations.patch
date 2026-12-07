@@ -1,0 +1,3524 @@
+--- a/audio/md-tables.c
++++ b/audio/md-tables.c
+@@ -12813,3 +12813,139 @@
+ 1752,1754,1756,1758,1760,1762,1764,1766,1768,1770,1772,1774,
+ 1776,1778,1780,1782,1784,1786,1788,1790,
+ };
++
++/* TRX sine segments: a 24-bit base rounded to a multiple of 64,
++ * and an 11-bit slope per phase step. One table read per sample. */
++#if defined(MD_ST_TARGET)
++const uint32_t md_trx_sine_segments[1025] = {
++    0x00000649u, 0x00064e49u, 0x000c9649u, 0x0012de49u, 0x00192648u, 0x001f6e49u, 0x0025b648u, 0x002bfe48u,
++    0x00324648u, 0x00389648u, 0x003ede48u, 0x00452648u, 0x004b6e48u, 0x0051b648u, 0x0057fe48u, 0x005e4648u,
++    0x00648e48u, 0x006ad648u, 0x00711e48u, 0x00776648u, 0x007dae48u, 0x0083f648u, 0x008a3e48u, 0x00907e47u,
++    0x0096c647u, 0x009d0e47u, 0x00a35647u, 0x00a99e47u, 0x00afe647u, 0x00b62e47u, 0x00bc7647u, 0x00c2be47u,
++    0x00c8fe47u, 0x00cf4646u, 0x00d58e46u, 0x00dbd646u, 0x00e21e46u, 0x00e85e46u, 0x00eea646u, 0x00f4ee46u,
++    0x00fb2e45u, 0x01017645u, 0x0107be45u, 0x010dfe45u, 0x01144645u, 0x011a8e45u, 0x0120ce44u, 0x01271644u,
++    0x012d5644u, 0x01339e44u, 0x0139de44u, 0x01402644u, 0x01466643u, 0x014cae43u, 0x0152ee43u, 0x01592e43u,
++    0x015f7643u, 0x0165b642u, 0x016bf642u, 0x01723642u, 0x01787e42u, 0x017ebe41u, 0x0184fe41u, 0x018b3e41u,
++    0x01917e41u, 0x0197be40u, 0x019dfe40u, 0x01a43e40u, 0x01aa7e40u, 0x01b0be3fu, 0x01b6fe3fu, 0x01bd3e3fu,
++    0x01c37e3fu, 0x01c9be3eu, 0x01cffe3eu, 0x01d6363eu, 0x01dc763eu, 0x01e2b63du, 0x01e8ee3du, 0x01ef2e3du,
++    0x01f56e3cu, 0x01fba63cu, 0x0201e63cu, 0x02081e3bu, 0x020e5e3bu, 0x0214963bu, 0x021ace3au, 0x02210e3au,
++    0x0227463au, 0x022d7e39u, 0x0233b639u, 0x0239ee39u, 0x02402638u, 0x02465e38u, 0x024c9638u, 0x0252ce37u,
++    0x02590637u, 0x025f3e37u, 0x02657636u, 0x026bae36u, 0x0271de35u, 0x02781635u, 0x027e4e35u, 0x02847e34u,
++    0x028ab634u, 0x0290e633u, 0x02971e33u, 0x029d4e33u, 0x02a38632u, 0x02a9b632u, 0x02afe631u, 0x02b61631u,
++    0x02bc4631u, 0x02c27630u, 0x02c8a630u, 0x02ced62fu, 0x02d5062fu, 0x02db362fu, 0x02e1662eu, 0x02e7962eu,
++    0x02edbe2du, 0x02f3ee2du, 0x02fa1e2cu, 0x0300462cu, 0x0306762bu, 0x030c9e2bu, 0x0312c62au, 0x0318f62au,
++    0x031f1e29u, 0x03254629u, 0x032b6e28u, 0x03319628u, 0x0337be27u, 0x033de627u, 0x03440e26u, 0x034a3626u,
++    0x03505e25u, 0x03567e25u, 0x035ca624u, 0x0362c624u, 0x0368ee23u, 0x036f0e23u, 0x03753622u, 0x037b5622u,
++    0x03817621u, 0x03879621u, 0x038db620u, 0x0393d620u, 0x0399f61fu, 0x03a0161eu, 0x03a6361eu, 0x03ac561du,
++    0x03b26e1du, 0x03b88e1cu, 0x03bea61cu, 0x03c4c61bu, 0x03cade1au, 0x03d0f61au, 0x03d71619u, 0x03dd2e19u,
++    0x03e34618u, 0x03e95e18u, 0x03ef7617u, 0x03f58e16u, 0x03fb9e16u, 0x0401b615u, 0x0407ce14u, 0x040dde14u,
++    0x0413f613u, 0x041a0612u, 0x04201612u, 0x04262e11u, 0x042c3e11u, 0x04324e10u, 0x04385e0fu, 0x043e6e0fu,
++    0x04447e0eu, 0x044a860du, 0x0450960du, 0x0456a60cu, 0x045cae0bu, 0x0462b60bu, 0x0468c60au, 0x046ece09u,
++    0x0474d609u, 0x047ade08u, 0x0480e607u, 0x0486ee06u, 0x048cf606u, 0x0492fe05u, 0x0498fe04u, 0x049f0604u,
++    0x04a50603u, 0x04ab0e02u, 0x04b10e01u, 0x04b70e01u, 0x04bd0e00u, 0x04c30dffu, 0x04c90dffu, 0x04cf0dfeu,
++    0x04d50dfdu, 0x04db05fcu, 0x04e105fcu, 0x04e6fdfbu, 0x04ecf5fau, 0x04f2f5f9u, 0x04f8edf9u, 0x04fee5f8u,
++    0x0504ddf7u, 0x050ad5f6u, 0x0510cdf5u, 0x0516bdf5u, 0x051cb5f4u, 0x0522a5f3u, 0x05289df2u, 0x052e8df2u,
++    0x05347df1u, 0x053a6df0u, 0x05405defu, 0x05464deeu, 0x054c3dedu, 0x055225edu, 0x055815ecu, 0x055dfdebu,
++    0x0563edeau, 0x0569d5e9u, 0x056fbde8u, 0x0575a5e8u, 0x057b8de7u, 0x058175e6u, 0x05875de5u, 0x058d3de4u,
++    0x059325e3u, 0x059905e2u, 0x059eede2u, 0x05a4cde1u, 0x05aaade0u, 0x05b08ddfu, 0x05b66ddeu, 0x05bc4dddu,
++    0x05c225dcu, 0x05c805dbu, 0x05cddddau, 0x05d3b5dau, 0x05d995d9u, 0x05df6dd8u, 0x05e545d7u, 0x05eb1dd6u,
++    0x05f0edd5u, 0x05f6c5d4u, 0x05fc95d3u, 0x06026dd2u, 0x06083dd1u, 0x060e0dd0u, 0x0613ddd0u, 0x0619adcfu,
++    0x061f7dceu, 0x06254dcdu, 0x062b15ccu, 0x0630e5cbu, 0x0636adcau, 0x063c75c9u, 0x06423dc8u, 0x064805c7u,
++    0x064dcdc6u, 0x065395c5u, 0x06595dc4u, 0x065f1dc3u, 0x0664e5c2u, 0x066aa5c1u, 0x067065c0u, 0x067625bfu,
++    0x067be5beu, 0x0681a5bdu, 0x06875dbcu, 0x068d1dbbu, 0x0692d5bau, 0x06988db9u, 0x069e45b8u, 0x06a3fdb7u,
++    0x06a9b5b6u, 0x06af6db5u, 0x06b525b4u, 0x06bad5b3u, 0x06c085b2u, 0x06c63db1u, 0x06cbedb0u, 0x06d19dafu,
++    0x06d74daeu, 0x06dcf5adu, 0x06e2a5abu, 0x06e84daau, 0x06edf5a9u, 0x06f3a5a8u, 0x06f94da7u, 0x06fef5a6u,
++    0x070495a5u, 0x070a3da4u, 0x070fdda3u, 0x071585a2u, 0x071b25a1u, 0x0720c5a0u, 0x0726659eu, 0x072c059du,
++    0x07319d9cu, 0x07373d9bu, 0x073cd59au, 0x07427599u, 0x07480d98u, 0x074da597u, 0x07533d96u, 0x0758cd94u,
++    0x075e6593u, 0x0763f592u, 0x07698591u, 0x076f1d90u, 0x0774a58fu, 0x077a358eu, 0x077fc58cu, 0x0785558bu,
++    0x078add8au, 0x07906589u, 0x0795ed88u, 0x079b7587u, 0x07a0fd85u, 0x07a68584u, 0x07ac0583u, 0x07b18d82u,
++    0x07b70d81u, 0x07bc8d7fu, 0x07c20d7eu, 0x07c78d7du, 0x07cd057cu, 0x07d2857bu, 0x07d7fd79u, 0x07dd7578u,
++    0x07e2ed77u, 0x07e86576u, 0x07eddd75u, 0x07f34d73u, 0x07f8c572u, 0x07fe3571u, 0x0803a570u, 0x0809156eu,
++    0x080e856du, 0x0813ed6cu, 0x08195d6bu, 0x081ec569u, 0x08242d68u, 0x08299567u, 0x082efd66u, 0x08346564u,
++    0x0839c563u, 0x083f2d62u, 0x08448d60u, 0x0849ed5fu, 0x084f4d5eu, 0x0854ad5du, 0x085a055bu, 0x085f655au,
++    0x0864bd59u, 0x086a1558u, 0x086f6d56u, 0x0874c555u, 0x087a1554u, 0x087f6d52u, 0x0884bd51u, 0x088a0d50u,
++    0x088f5d4eu, 0x0894ad4du, 0x0899fd4cu, 0x089f454au, 0x08a48d49u, 0x08a9d548u, 0x08af1d46u, 0x08b46545u,
++    0x08b9ad44u, 0x08beed42u, 0x08c43541u, 0x08c97540u, 0x08ceb53eu, 0x08d3ed3du, 0x08d92d3cu, 0x08de653au,
++    0x08e3a539u, 0x08e8dd37u, 0x08ee1536u, 0x08f34535u, 0x08f87d33u, 0x08fdad32u, 0x0902e530u, 0x0908152fu,
++    0x090d452eu, 0x09126d2cu, 0x09179d2bu, 0x091cc52au, 0x0921ed28u, 0x09271527u, 0x092c3d25u, 0x09316524u,
++    0x09368522u, 0x093bad21u, 0x0940cd20u, 0x0945ed1eu, 0x094b051du, 0x0950251bu, 0x09553d1au, 0x095a5d18u,
++    0x095f7517u, 0x09648d15u, 0x09699d14u, 0x096eb513u, 0x0973c511u, 0x0978d510u, 0x097de50eu, 0x0982f50du,
++    0x0988050bu, 0x098d0d0au, 0x09921508u, 0x09971d07u, 0x099c2505u, 0x09a12d04u, 0x09a62d02u, 0x09ab2d01u,
++    0x09b034ffu, 0x09b52cfeu, 0x09ba2cfcu, 0x09bf2cfbu, 0x09c424f9u, 0x09c91cf8u, 0x09ce14f6u, 0x09d30cf5u,
++    0x09d804f3u, 0x09dcf4f2u, 0x09e1e4f0u, 0x09e6d4efu, 0x09ebc4edu, 0x09f0b4ecu, 0x09f59ceau, 0x09fa8ce9u,
++    0x09ff74e7u, 0x0a0454e6u, 0x0a093ce4u, 0x0a0e24e2u, 0x0a1304e1u, 0x0a17e4dfu, 0x0a1cc4deu, 0x0a21a4dcu,
++    0x0a267cdbu, 0x0a2b5cd9u, 0x0a3034d7u, 0x0a350cd6u, 0x0a39dcd4u, 0x0a3eb4d3u, 0x0a4384d1u, 0x0a4854d0u,
++    0x0a4d24ceu, 0x0a51f4ccu, 0x0a56c4cbu, 0x0a5b8cc9u, 0x0a6054c8u, 0x0a651cc6u, 0x0a69e4c4u, 0x0a6ea4c3u,
++    0x0a736cc1u, 0x0a782cc0u, 0x0a7cecbeu, 0x0a81acbcu, 0x0a8664bbu, 0x0a8b1cb9u, 0x0a8fdcb8u, 0x0a948cb6u,
++    0x0a9944b4u, 0x0a9dfcb3u, 0x0aa2acb1u, 0x0aa75cafu, 0x0aac0caeu, 0x0ab0bcacu, 0x0ab564aau, 0x0aba14a9u,
++    0x0abebca7u, 0x0ac35ca5u, 0x0ac804a4u, 0x0accaca2u, 0x0ad14ca0u, 0x0ad5ec9fu, 0x0ada8c9du, 0x0adf249bu,
++    0x0ae3c49au, 0x0ae85c98u, 0x0aecf496u, 0x0af18c95u, 0x0af61c93u, 0x0afab491u, 0x0aff4490u, 0x0b03d48eu,
++    0x0b085c8cu, 0x0b0cec8au, 0x0b117489u, 0x0b15fc87u, 0x0b1a8485u, 0x0b1f0c84u, 0x0b238c82u, 0x0b281480u,
++    0x0b2c947eu, 0x0b310c7du, 0x0b358c7bu, 0x0b3a0479u, 0x0b3e7c78u, 0x0b42f476u, 0x0b476c74u, 0x0b4be472u,
++    0x0b505471u, 0x0b54c46fu, 0x0b59346du, 0x0b5d9c6bu, 0x0b620c6au, 0x0b667468u, 0x0b6adc66u, 0x0b6f4464u,
++    0x0b73a463u, 0x0b780c61u, 0x0b7c6c5fu, 0x0b80cc5du, 0x0b85245bu, 0x0b89845au, 0x0b8ddc58u, 0x0b923456u,
++    0x0b968c54u, 0x0b9adc52u, 0x0b9f2c51u, 0x0ba37c4fu, 0x0ba7cc4du, 0x0bac1c4bu, 0x0bb06449u, 0x0bb4b448u,
++    0x0bb8f446u, 0x0bbd3c44u, 0x0bc18442u, 0x0bc5c440u, 0x0bca043fu, 0x0bce443du, 0x0bd27c3bu, 0x0bd6bc39u,
++    0x0bdaf437u, 0x0bdf2c35u, 0x0be36434u, 0x0be79432u, 0x0bebc430u, 0x0beff42eu, 0x0bf4242cu, 0x0bf8542bu,
++    0x0bfc7c29u, 0x0c00a427u, 0x0c04cc25u, 0x0c08ec23u, 0x0c0d1421u, 0x0c11341fu, 0x0c15541eu, 0x0c196c1cu,
++    0x0c1d8c1au, 0x0c21a418u, 0x0c25bc16u, 0x0c29d414u, 0x0c2de412u, 0x0c31fc10u, 0x0c360c0fu, 0x0c3a140du,
++    0x0c3e240bu, 0x0c422c09u, 0x0c463407u, 0x0c4a3c05u, 0x0c4e4403u, 0x0c524401u, 0x0c5643ffu, 0x0c5a43fdu,
++    0x0c5e43fbu, 0x0c623bfau, 0x0c663bf8u, 0x0c6a33f6u, 0x0c6e23f4u, 0x0c721bf2u, 0x0c760bf0u, 0x0c79fbeeu,
++    0x0c7debecu, 0x0c81d3eau, 0x0c85c3e8u, 0x0c89abe6u, 0x0c8d8be4u, 0x0c9173e2u, 0x0c9553e1u, 0x0c9933dfu,
++    0x0c9d13ddu, 0x0ca0f3dbu, 0x0ca4cbd9u, 0x0ca8a3d7u, 0x0cac7bd5u, 0x0cb053d3u, 0x0cb423d1u, 0x0cb7f3cfu,
++    0x0cbbc3cdu, 0x0cbf93cbu, 0x0cc35bc9u, 0x0cc723c7u, 0x0ccaebc5u, 0x0cceb3c3u, 0x0cd273c1u, 0x0cd633bfu,
++    0x0cd9f3bdu, 0x0cddb3bbu, 0x0ce16bb9u, 0x0ce523b7u, 0x0ce8dbb5u, 0x0cec93b3u, 0x0cf043b1u, 0x0cf3f3afu,
++    0x0cf7a3adu, 0x0cfb53abu, 0x0cfefba9u, 0x0d02a3a7u, 0x0d064ba5u, 0x0d09f3a3u, 0x0d0d93a1u, 0x0d113b9fu,
++    0x0d14d39du, 0x0d18739bu, 0x0d1c1399u, 0x0d1fab97u, 0x0d234395u, 0x0d26d393u, 0x0d2a6b91u, 0x0d2dfb8fu,
++    0x0d318b8du, 0x0d35138bu, 0x0d38a389u, 0x0d3c2b87u, 0x0d3fb385u, 0x0d433383u, 0x0d46b381u, 0x0d4a3b7fu,
++    0x0d4db37du, 0x0d51337bu, 0x0d54ab79u, 0x0d582376u, 0x0d5b9b74u, 0x0d5f1372u, 0x0d628370u, 0x0d65f36eu,
++    0x0d69636cu, 0x0d6ccb6au, 0x0d703b68u, 0x0d73a366u, 0x0d770364u, 0x0d7a6b62u, 0x0d7dcb60u, 0x0d812b5eu,
++    0x0d848b5cu, 0x0d87e35au, 0x0d8b3b57u, 0x0d8e9355u, 0x0d91eb53u, 0x0d953b51u, 0x0d988b4fu, 0x0d9bdb4du,
++    0x0d9f2b4bu, 0x0da27349u, 0x0da5bb47u, 0x0da90345u, 0x0dac4b42u, 0x0daf8b40u, 0x0db2cb3eu, 0x0db60b3cu,
++    0x0db9433au, 0x0dbc7b38u, 0x0dbfb336u, 0x0dc2eb34u, 0x0dc62331u, 0x0dc9532fu, 0x0dcc832du, 0x0dcfab2bu,
++    0x0dd2db29u, 0x0dd60327u, 0x0dd92b25u, 0x0ddc4b23u, 0x0ddf6b20u, 0x0de2931eu, 0x0de5ab1cu, 0x0de8cb1au,
++    0x0debe318u, 0x0deefb16u, 0x0df21313u, 0x0df52311u, 0x0df8330fu, 0x0dfb430du, 0x0dfe530bu, 0x0e015b09u,
++    0x0e046307u, 0x0e076b04u, 0x0e0a7302u, 0x0e0d7300u, 0x0e1072feu, 0x0e1372fcu, 0x0e166afau, 0x0e1962f7u,
++    0x0e1c5af5u, 0x0e1f52f3u, 0x0e2242f1u, 0x0e2532efu, 0x0e2822ecu, 0x0e2b12eau, 0x0e2dfae8u, 0x0e30e2e6u,
++    0x0e33cae4u, 0x0e36aae2u, 0x0e398adfu, 0x0e3c6addu, 0x0e3f4adbu, 0x0e4222d9u, 0x0e44fad7u, 0x0e47d2d4u,
++    0x0e4aaad2u, 0x0e4d7ad0u, 0x0e504aceu, 0x0e531accu, 0x0e55e2c9u, 0x0e58aac7u, 0x0e5b72c5u, 0x0e5e3ac3u,
++    0x0e60fac0u, 0x0e63babeu, 0x0e667abcu, 0x0e6932bau, 0x0e6bf2b8u, 0x0e6eaab5u, 0x0e715ab3u, 0x0e7412b1u,
++    0x0e76c2afu, 0x0e7972acu, 0x0e7c1aaau, 0x0e7ec2a8u, 0x0e816aa6u, 0x0e8412a4u, 0x0e86b2a1u, 0x0e895a9fu,
++    0x0e8bf29du, 0x0e8e929bu, 0x0e912a98u, 0x0e93c296u, 0x0e965a94u, 0x0e98f292u, 0x0e9b828fu, 0x0e9e128du,
++    0x0ea09a8bu, 0x0ea32a88u, 0x0ea5b286u, 0x0ea83284u, 0x0eaaba82u, 0x0ead3a7fu, 0x0eafba7du, 0x0eb23a7bu,
++    0x0eb4b279u, 0x0eb72a76u, 0x0eb9a274u, 0x0ebc1272u, 0x0ebe8a70u, 0x0ec0fa6du, 0x0ec3626bu, 0x0ec5d269u,
++    0x0ec83a66u, 0x0ecaa264u, 0x0ecd0262u, 0x0ecf6260u, 0x0ed1c25du, 0x0ed4225bu, 0x0ed67a59u, 0x0ed8d257u,
++    0x0edb2a54u, 0x0edd8252u, 0x0edfd250u, 0x0ee2224du, 0x0ee46a4bu, 0x0ee6ba49u, 0x0ee90246u, 0x0eeb4a44u,
++    0x0eed8a42u, 0x0eefca3fu, 0x0ef20a3du, 0x0ef44a3bu, 0x0ef68239u, 0x0ef8ba36u, 0x0efaf234u, 0x0efd2a32u,
++    0x0eff5a2fu, 0x0f018a2du, 0x0f03b22bu, 0x0f05e228u, 0x0f080a26u, 0x0f0a3224u, 0x0f0c5221u, 0x0f0e721fu,
++    0x0f10921du, 0x0f12b21au, 0x0f14ca18u, 0x0f16e216u, 0x0f18fa13u, 0x0f1b0a11u, 0x0f1d1a0fu, 0x0f1f2a0cu,
++    0x0f213a0au, 0x0f234208u, 0x0f254a05u, 0x0f275203u, 0x0f295201u, 0x0f2b51feu, 0x0f2d51fcu, 0x0f2f49fau,
++    0x0f3149f7u, 0x0f3339f5u, 0x0f3531f3u, 0x0f3721f0u, 0x0f3911eeu, 0x0f3b01ecu, 0x0f3cf1e9u, 0x0f3ed9e7u,
++    0x0f40c1e5u, 0x0f42a1e2u, 0x0f4489e0u, 0x0f4669deu, 0x0f4841dbu, 0x0f4a21d9u, 0x0f4bf9d7u, 0x0f4dd1d4u,
++    0x0f4fa1d2u, 0x0f5171cfu, 0x0f5341cdu, 0x0f5511cbu, 0x0f56d9c8u, 0x0f58a1c6u, 0x0f5a69c4u, 0x0f5c29c1u,
++    0x0f5df1bfu, 0x0f5fa9bcu, 0x0f6169bau, 0x0f6321b8u, 0x0f64d9b5u, 0x0f6691b3u, 0x0f6841b1u, 0x0f69f1aeu,
++    0x0f6ba1acu, 0x0f6d51aau, 0x0f6ef9a7u, 0x0f70a1a5u, 0x0f7241a2u, 0x0f73e1a0u, 0x0f75819eu, 0x0f77219bu,
++    0x0f78c199u, 0x0f7a5996u, 0x0f7be994u, 0x0f7d8192u, 0x0f7f118fu, 0x0f80a18du, 0x0f82318bu, 0x0f83b988u,
++    0x0f854186u, 0x0f86c983u, 0x0f884981u, 0x0f89c97eu, 0x0f8b497cu, 0x0f8cc17au, 0x0f8e4177u, 0x0f8fb975u,
++    0x0f912973u, 0x0f92a170u, 0x0f94116eu, 0x0f95796bu, 0x0f96e969u, 0x0f985166u, 0x0f99b964u, 0x0f9b1962u,
++    0x0f9c795fu, 0x0f9dd95du, 0x0f9f395au, 0x0fa09158u, 0x0fa1e956u, 0x0fa34153u, 0x0fa49151u, 0x0fa5e14eu,
++    0x0fa7314cu, 0x0fa8814au, 0x0fa9c947u, 0x0fab1145u, 0x0fac5142u, 0x0fad9140u, 0x0faed13du, 0x0fb0113bu,
++    0x0fb14939u, 0x0fb28936u, 0x0fb3b934u, 0x0fb4f131u, 0x0fb6212fu, 0x0fb7512du, 0x0fb8792au, 0x0fb9a928u,
++    0x0fbad125u, 0x0fbbf123u, 0x0fbd1920u, 0x0fbe391eu, 0x0fbf511cu, 0x0fc07119u, 0x0fc18917u, 0x0fc2a114u,
++    0x0fc3b112u, 0x0fc4c90fu, 0x0fc5d10du, 0x0fc6e10bu, 0x0fc7e908u, 0x0fc8f106u, 0x0fc9f903u, 0x0fcaf901u,
++    0x0fcc00feu, 0x0fccf8fcu, 0x0fcdf8f9u, 0x0fcef0f7u, 0x0fcfe8f5u, 0x0fd0d8f2u, 0x0fd1d0f0u, 0x0fd2c0edu,
++    0x0fd3a8ebu, 0x0fd498e8u, 0x0fd580e6u, 0x0fd660e4u, 0x0fd748e1u, 0x0fd828dfu, 0x0fd908dcu, 0x0fd9e0dau,
++    0x0fdac0d7u, 0x0fdb98d5u, 0x0fdc68d2u, 0x0fdd38d0u, 0x0fde08ceu, 0x0fded8cbu, 0x0fdfa0c9u, 0x0fe070c6u,
++    0x0fe130c4u, 0x0fe1f8c1u, 0x0fe2b8bfu, 0x0fe378bcu, 0x0fe430bau, 0x0fe4f0b7u, 0x0fe5a0b5u, 0x0fe658b3u,
++    0x0fe708b0u, 0x0fe7b8aeu, 0x0fe868abu, 0x0fe910a9u, 0x0fe9c0a6u, 0x0fea60a4u, 0x0feb08a1u, 0x0feba89fu,
++    0x0fec489cu, 0x0fece09au, 0x0fed8098u, 0x0fee1895u, 0x0feea893u, 0x0fef4090u, 0x0fefd08eu, 0x0ff0588bu,
++    0x0ff0e889u, 0x0ff17086u, 0x0ff1f884u, 0x0ff27881u, 0x0ff2f87fu, 0x0ff3787du, 0x0ff3f87au, 0x0ff47078u,
++    0x0ff4e875u, 0x0ff55873u, 0x0ff5d070u, 0x0ff6406eu, 0x0ff6b06bu, 0x0ff71869u, 0x0ff78066u, 0x0ff7e864u,
++    0x0ff84861u, 0x0ff8b05fu, 0x0ff9085du, 0x0ff9685au, 0x0ff9c058u, 0x0ffa1855u, 0x0ffa7053u, 0x0ffac050u,
++    0x0ffb104eu, 0x0ffb604bu, 0x0ffba849u, 0x0ffbf046u, 0x0ffc3844u, 0x0ffc8041u, 0x0ffcc03fu, 0x0ffd003du,
++    0x0ffd383au, 0x0ffd7038u, 0x0ffda835u, 0x0ffde033u, 0x0ffe1030u, 0x0ffe402eu, 0x0ffe702bu, 0x0ffe9829u,
++    0x0ffec826u, 0x0ffee824u, 0x0fff1021u, 0x0fff301fu, 0x0fff501cu, 0x0fff681au, 0x0fff8818u, 0x0fffa015u,
++    0x0fffb013u, 0x0fffc010u, 0x0fffd00eu, 0x0fffe00bu, 0x0ffff009u, 0x0ffff806u, 0x0ffff804u, 0x10000001u,
++    0x10000000u,
++};
++#endif
+--- a/audio/md-voices.h
++++ b/audio/md-voices.h
+@@ -41,7 +41,7 @@
+ /* bit v: voice v's control clock keeps floats, else integers (tools/md_port.py FLOAT_CLOCK) */
+ #define MD_FLOAT_CLOCKS 0x001fe000u
+ /* the MD's budget (tools/md_port.py VOICE_POINTS): a voice's weight, tenths of a point of CPU A
+- * over an average stock track; the former admission limit was MD_BUDGET */
++ * over an average stock track; the MD tracks' weights stay within MD_BUDGET */
+ #define MD_BUDGET 123
+ static const unsigned char md_voice_weight[MD_VOICES]={40,62,1,62,52,61,53,53,83,64,42,0,47,25,46,41,33,48,46,41,85,97,114,109,82,8,113,123,123,123};
+ static void (*const md_voice_words[MD_VOICES])(void *,int32_t *,unsigned)={md_st_trx_bd_render_words,md_st_trx_sd_render_words,md_st_trx_xt_render_words,md_st_trx_cp_render_words,md_st_trx_rs_render_words,md_st_trx_cb_render_words,md_st_trx_ch_render_words,md_st_trx_oh_render_words,md_st_trx_cy_render_words,md_st_trx_ma_render_words,md_st_trx_cl_render_words,md_st_trx_xc_render_words,md_st_trx_b2_render_words,md_st_efm_bd_render_words,md_st_efm_sd_render_words,md_st_efm_xt_render_words,md_st_efm_cp_render_words,md_st_efm_rs_render_words,md_st_efm_cb_render_words,md_st_efm_hh_render_words,md_st_efm_cy_render_words,md_st_pi_bd_render_words,md_st_pi_sd_render_words,md_st_pi_mt_render_words,md_st_pi_ml_render_words,md_st_pi_ma_render_words,md_st_pi_rs_render_words,md_st_pi_rc_render_words,md_st_pi_cc_render_words,md_st_pi_hh_render_words};
+--- a/audio/voices/md-tables.h
++++ b/audio/voices/md-tables.h
+@@ -33,6 +33,19 @@
+ #endif
+     return i & 16384u ? (0u - v) & 0xffffffu : v;
+ }
++
++#if defined(MD_ST_TARGET)
++extern const uint32_t md_trx_sine_segments[1025];
++static inline uint32_t md_trx_sine_word(unsigned phase)
++{
++    const unsigned fall = phase & 16383u;
++    const unsigned q = fall <= 8192u ? fall : 16384u-fall;
++    const uint32_t packed = md_trx_sine_segments[q>>3];
++    uint32_t word = ((packed>>11)<<6) + (packed&2047u)*(q&7u);
++    if (word > 0x7fffffu) word = 0x7fffffu;
++    return phase&16384u ? (0u-word)&0xffffffu : word;
++}
++#endif
+ 
+ /* MD_ST_DOMAIN_CHECK (the tests): a lookup outside its table calls md_st_domain_fail */
+ #ifdef MD_ST_DOMAIN_CHECK
+--- a/audio/voices/mdkit_efm_cb.c
++++ b/audio/voices/mdkit_efm_cb.c
+@@ -7,6 +7,7 @@
+ #include "md-types.h"
+ #include "md-types.h"
+ #include "mdkit_efm_cb.h"
++#include "../native/efm-knob.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_FM 1
+@@ -207,8 +208,8 @@
+ static const double mdkit_cb_pitch[9] = { 14.9976519277879614, 2.54426521195477839, -1.3251373539529292, 11.8963910478631014, -50.4242646896793829, 112.190223873393094, -135.268096365973292, 83.7314527476568742, -20.8627265763582841 };
+ static void cb_build_slots(const float k[MDKIT_EFM_CB_CONTROLS],mdkit_efm_cb *s)
+ {
+-    const unsigned ptch=(unsigned)k[MDKIT_EFM_CB_PTCH];
+-    const unsigned snap=(unsigned)k[MDKIT_EFM_CB_SNAP];
++    const unsigned ptch=md_efm_knob(k[MDKIT_EFM_CB_PTCH]);
++    const unsigned snap=md_efm_knob(k[MDKIT_EFM_CB_SNAP]);
+ 
+ #ifdef MD_ST_TABLES
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+@@ -218,15 +219,15 @@
+ #endif
+ 
+     s->pitch_c=(s->pitch_a*379u)>>8;
+-    s->mod_freq=mdkit_affine((unsigned)k[MDKIT_EFM_CB_MFRQ],16u);
++    s->mod_freq=mdkit_affine(md_efm_knob(k[MDKIT_EFM_CB_MFRQ]),16u);
+     if(s->mod_freq<0x10000u) s->mod_freq=0x10000u;
+-    s->fm_index=mdkit_affine((unsigned)k[MDKIT_EFM_CB_MOD],15u);
+-    s->mdec=mdkit_decay_rate((unsigned)k[MDKIT_EFM_CB_MDEC],82u);
+-    s->fb_index=mdkit_affine((unsigned)k[MDKIT_EFM_CB_FB],0u)*24576u;
++    s->fm_index=mdkit_affine(md_efm_knob(k[MDKIT_EFM_CB_MOD]),15u);
++    s->mdec=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_CB_MDEC]),82u);
++    s->fb_index=mdkit_affine(md_efm_knob(k[MDKIT_EFM_CB_FB]),0u)*24576u;
+     s->env1_amp=mdkit_affine_offset(snap,-53760,0x7ffe00);
+-    s->dec=mdkit_decay_rate((unsigned)k[MDKIT_EFM_CB_DEC],70u);
++    s->dec=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_CB_DEC]),70u);
+     s->env2_amp=((uint32_t)snap*53760u)&MDKIT_MASK24;
+-    s->env2_decay=mdkit_decay_index(100u+(((uint32_t)(unsigned)k[MDKIT_EFM_CB_DEC]*128u*38u)>>12));
++    s->env2_decay=mdkit_decay_index(100u+(((uint32_t)md_efm_knob(k[MDKIT_EFM_CB_DEC])*128u*38u)>>12));
+ }
+ 
+ 
+@@ -441,13 +442,18 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_efm_cb_render_words(void *state, int32_t *out, unsigned frames)
+ {
+     mdkit_efm_cb *s = (mdkit_efm_cb *)state;
+     while (frames) {
+         if (s->pos == 0u) {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++            if (efm_clock_boundary(&s->clock)) cb_build_slots(s->clock.current, s);
++#else
+             efm_clock_boundary(&s->clock);
+             cb_build_slots(s->clock.current, s);
++#endif
+             s->have_block = 0;
+         }
+         if (!s->have_block) {
+@@ -456,10 +462,7 @@
+         }
+         unsigned n = 32u - s->pos;
+         if (n > frames) n = frames;
+-        for (unsigned i = 0; i < n; ++i) {
+-            const uint32_t w = s->block[s->pos + i] & MDKIT_MASK24;
+-            out[i] = (int32_t)(int32_t)((w & 0x800000u) ? (int32_t)w - 0x1000000 : (int32_t)w);
+-        }
++        md_trx_output(out, s->block, s->pos, n, 1);
+         out += n; frames -= n; s->pos += n;
+         if (s->pos >= 32u) s->pos = 0;
+     }
+--- a/audio/voices/mdkit_efm_cp.c
++++ b/audio/voices/mdkit_efm_cp.c
+@@ -7,8 +7,13 @@
+ #include "md-types.h"
+ #include "md-types.h"
+ #include "mdkit_efm_cp.h"
++#include "../native/efm-knob.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
++#include "../native/efm-rate.h"
+ #define MD_AP_MID 1
++#if MD_EFM_CP_STRIDE == 2u
++#define MD_AP_FM 1
++#endif
+ #include "md-acc.h"
+ #ifdef MD_ST_TABLES
+ #include "md-tables.h"
+@@ -255,19 +260,19 @@
+ 
+ #ifdef MD_ST_TABLES
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_CP_PTCH]); MD_ST_DOMAIN(k_ < 128u, "efm_cp_pitch0", k_); s->op1_rate=md_efm_cp_pitch0[k_]; }
++{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_CP_PTCH])); MD_ST_DOMAIN(k_ < 128u, "efm_cp_pitch0", k_); s->op1_rate=md_efm_cp_pitch0[k_]; }
+ #else
+-    s->op1_rate=mdkit_pitch_poly(mdkit_cp_pitch,6,(unsigned)k[MDKIT_EFM_CP_PTCH]);
+-#endif
+-
+-    s->op1_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_CP_DEC],70u);
+-    s->mod_rate=mdkit_affine((unsigned)k[MDKIT_EFM_CP_MFRQ],14u);
++    s->op1_rate=mdkit_pitch_poly(mdkit_cp_pitch,6,md_efm_knob(k[MDKIT_EFM_CP_PTCH]));
++#endif
++
++    s->op1_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_CP_DEC]),70u);
++    s->mod_rate=mdkit_affine(md_efm_knob(k[MDKIT_EFM_CP_MFRQ]),14u);
+     if(s->mod_rate<0x4000u) s->mod_rate=0x4000u;
+-    s->mod_amount=mdkit_affine((unsigned)k[MDKIT_EFM_CP_MOD],16u);
+-    s->fb_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_CP_MDEC],82u);
+-    s->clipper_len=(unsigned)k[MDKIT_EFM_CP_CLPS]/8u;
+-    s->clipper_decay=mdkit_decay_index(70u+(((uint32_t)(unsigned)k[MDKIT_EFM_CP_CDEC]*128u*40u)>>12));
+-    s->tail_coef=mdkit_inverse((unsigned)k[MDKIT_EFM_CP_HPF],15u);
++    s->mod_amount=mdkit_affine(md_efm_knob(k[MDKIT_EFM_CP_MOD]),16u);
++    s->fb_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_CP_MDEC]),82u);
++    s->clipper_len=md_efm_knob(k[MDKIT_EFM_CP_CLPS])/8u;
++    s->clipper_decay=mdkit_decay_index(70u+(((uint32_t)md_efm_knob(k[MDKIT_EFM_CP_CDEC])*128u*40u)>>12));
++    s->tail_coef=mdkit_inverse(md_efm_knob(k[MDKIT_EFM_CP_HPF]),15u);
+ }
+ 
+ /* ---- Default controls --------------------------------------------------- */
+@@ -305,7 +310,10 @@
+      * coefficient (0), operator-2 out latches full scale, clipper counter <-
+      * CLPS and running coefficient <- 0x50c335; output resonator reset. */
+     mdkit_efm_cp *s = (mdkit_efm_cp *)state;
+-    cp_build_controls(s);   /* latch the published coefficients, as prepare() does */
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (s->clock.pending_valid == 2)
++#endif
++        cp_build_controls(s);
+     s->l_c = s->l_e = s->l_13 = 0;
+     s->op1_out = 0;
+     s->op2_out = 0x7fffffu;
+--- a/audio/voices/mdkit_efm_cy.c
++++ b/audio/voices/mdkit_efm_cy.c
+@@ -7,6 +7,7 @@
+ #include "md-types.h"
+ #include "md-types.h"
+ #include "mdkit_efm_cy.h"
++#include "../native/efm-knob.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_FM 1
+@@ -265,18 +266,18 @@
+ static void cy_build_controls(mdkit_efm_cy *s)
+ {
+     const float *k=s->clock.current;
+-    const uint32_t base=mdkit_pitch_poly(mdkit_cy_pitch,3,(unsigned)k[MDKIT_EFM_CY_PTCH]);
++    const uint32_t base=mdkit_pitch_poly(mdkit_cy_pitch,3,md_efm_knob(k[MDKIT_EFM_CY_PTCH]));
+     const uint32_t a=361u*base,b=461u*base,d=691u*base;
+-    const uint32_t factor=mdkit_affine_offset((unsigned)k[MDKIT_EFM_CY_MFRQ],128,0x400);
++    const uint32_t factor=mdkit_affine_offset(md_efm_knob(k[MDKIT_EFM_CY_MFRQ]),128,0x400);
+     s->fm_rate[0]=base>>4; s->fm_rate[1]=a>>12;
+     s->fm_rate[2]=b>>12; s->fm_rate[3]=d>>12;
+     s->scan_step[0]=(base*factor)>>15; s->scan_step[1]=((a>>8)*factor)>>15;
+     s->scan_step[2]=((b>>8)*factor)>>15; s->scan_step[3]=((d>>8)*factor)>>15;
+-    s->env_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_CY_DEC],70u);
+-    s->wave_amp=mdkit_affine_offset((unsigned)k[MDKIT_EFM_CY_MOD],384,0xc00);
+-    s->wave_env_decay=mdkit_decay_index(350u+(((uint32_t)(unsigned)k[MDKIT_EFM_CY_MDEC]*128u*40u)>>12));
+-    s->fm_fb=mdkit_affine_offset((unsigned)k[MDKIT_EFM_CY_FB],102,0);
+-    s->hp_coef=mdkit_affine_offset((unsigned)k[MDKIT_EFM_CY_HPF],-23808,0x7dfffe);
++    s->env_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_CY_DEC]),70u);
++    s->wave_amp=mdkit_affine_offset(md_efm_knob(k[MDKIT_EFM_CY_MOD]),384,0xc00);
++    s->wave_env_decay=mdkit_decay_index(350u+(((uint32_t)md_efm_knob(k[MDKIT_EFM_CY_MDEC])*128u*40u)>>12));
++    s->fm_fb=mdkit_affine_offset(md_efm_knob(k[MDKIT_EFM_CY_FB]),102,0);
++    s->hp_coef=mdkit_affine_offset(md_efm_knob(k[MDKIT_EFM_CY_HPF]),-23808,0x7dfffe);
+     s->fb_env_decay=0x400000u;
+ }
+ 
+--- a/audio/voices/mdkit_efm_hh.c
++++ b/audio/voices/mdkit_efm_hh.c
+@@ -7,6 +7,7 @@
+ #include "md-types.h"
+ #include "md-types.h"
+ #include "mdkit_efm_hh.h"
++#include "../native/efm-knob.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_FM 1
+@@ -208,31 +209,31 @@
+ static const double mdkit_hh_tfrq[5] = { 7.49931810304757995, 5.94842704027155822, 0.0870111898947245471, -0.24872037532115765, 0.281461781679829715 };
+ static void hh_build_slots(const float k[MDKIT_EFM_HH_CONTROLS],mdkit_efm_hh *s)
+ {
+-    const unsigned trem=(unsigned)k[MDKIT_EFM_HH_TREM];
++    const unsigned trem=md_efm_knob(k[MDKIT_EFM_HH_TREM]);
+ 
+ #ifdef MD_ST_TABLES
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_HH_PTCH]); MD_ST_DOMAIN(k_ < 128u, "efm_hh_pitch0", k_); s->op_a_pitch=md_efm_hh_pitch0[k_]; }
+-#else
+-    s->op_a_pitch=mdkit_pitch_poly(mdkit_hh_pitch,3,(unsigned)k[MDKIT_EFM_HH_PTCH]);
+-#endif
+-
+-    s->env_b_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_HH_DEC],70u);
+-    s->op_a_mod_freq=mdkit_affine((unsigned)k[MDKIT_EFM_HH_MFRQ],16u);
++{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_HH_PTCH])); MD_ST_DOMAIN(k_ < 128u, "efm_hh_pitch0", k_); s->op_a_pitch=md_efm_hh_pitch0[k_]; }
++#else
++    s->op_a_pitch=mdkit_pitch_poly(mdkit_hh_pitch,3,md_efm_knob(k[MDKIT_EFM_HH_PTCH]));
++#endif
++
++    s->env_b_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_HH_DEC]),70u);
++    s->op_a_mod_freq=mdkit_affine(md_efm_knob(k[MDKIT_EFM_HH_MFRQ]),16u);
+     if(s->op_a_mod_freq<0x10000u) s->op_a_mod_freq=0x10000u;
+-    s->fm_index=mdkit_affine((unsigned)k[MDKIT_EFM_HH_MOD],16u);
+-    s->env_a_amp=mdkit_decay_rate((unsigned)k[MDKIT_EFM_HH_MDEC],82u);
++    s->fm_index=mdkit_affine(md_efm_knob(k[MDKIT_EFM_HH_MOD]),16u);
++    s->env_a_amp=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_HH_MDEC]),82u);
+     s->op_a_fb_index=0u;
+-    s->op_b_fb_index=mdkit_affine((unsigned)k[MDKIT_EFM_HH_FB],16u);
++    s->op_b_fb_index=mdkit_affine(md_efm_knob(k[MDKIT_EFM_HH_FB]),16u);
+     s->tail_coef=0xf4240u;
+     s->op_c_amp=mdkit_affine(trem,15u);
+     s->op_c_offset=mdkit_inverse(trem,15u);
+ 
+ #ifdef MD_ST_TABLES
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_HH_TFRQ]); MD_ST_DOMAIN(k_ < 128u, "efm_hh_pitch1", k_); s->op_c_phase_inc=md_efm_hh_pitch1[k_]; }
+-#else
+-    s->op_c_phase_inc=mdkit_pitch_poly(mdkit_hh_tfrq,4,(unsigned)k[MDKIT_EFM_HH_TFRQ]);
++{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_HH_TFRQ])); MD_ST_DOMAIN(k_ < 128u, "efm_hh_pitch1", k_); s->op_c_phase_inc=md_efm_hh_pitch1[k_]; }
++#else
++    s->op_c_phase_inc=mdkit_pitch_poly(mdkit_hh_tfrq,4,md_efm_knob(k[MDKIT_EFM_HH_TFRQ]));
+ #endif
+ 
+     s->op_c_scale=0xffffffu;
+@@ -469,13 +470,18 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_efm_hh_render_words(void *state, int32_t *out, unsigned frames)
+ {
+     mdkit_efm_hh *s = (mdkit_efm_hh *)state;
+     while (frames) {
+         if (s->pos == 0u) {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++            if (efm_clock_boundary(&s->clock)) hh_build_slots(s->clock.current, s);
++#else
+             efm_clock_boundary(&s->clock);
+             hh_build_slots(s->clock.current, s);
++#endif
+             s->have_block = 0;
+         }
+         if (!s->have_block) {
+@@ -486,10 +492,7 @@
+         }
+         unsigned n = 32u - s->pos;
+         if (n > frames) n = frames;
+-        for (unsigned i = 0; i < n; ++i) {
+-            const uint32_t w = s->block[s->pos + i] & MDKIT_MASK24;
+-            out[i] = (int32_t)(int32_t)((w & 0x800000u) ? (int32_t)w - 0x1000000 : (int32_t)w);
+-        }
++        md_trx_output(out, s->block, s->pos, n, 1);
+         out += n; frames -= n; s->pos += n;
+         if (s->pos >= 32u) s->pos = 0;
+     }
+--- a/audio/voices/mdkit_efm_rs.c
++++ b/audio/voices/mdkit_efm_rs.c
+@@ -7,6 +7,7 @@
+ #include "md-types.h"
+ #include "md-types.h"
+ #include "mdkit_efm_rs.h"
++#include "../native/efm-knob.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_FM 1
+@@ -238,28 +239,28 @@
+ 
+ #ifdef MD_ST_TABLES
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_RS_SPTC]); MD_ST_DOMAIN(k_ < 128u, "efm_rs_pitch0", k_); s->a_rate=md_efm_rs_pitch0[k_]; }
++{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_RS_SPTC])); MD_ST_DOMAIN(k_ < 128u, "efm_rs_pitch0", k_); s->a_rate=md_efm_rs_pitch0[k_]; }
+ #else
+-    s->a_rate=mdkit_pitch_poly(mdkit_rs_sptc,3,(unsigned)k[MDKIT_EFM_RS_SPTC]);
++    s->a_rate=mdkit_pitch_poly(mdkit_rs_sptc,3,md_efm_knob(k[MDKIT_EFM_RS_SPTC]));
+ #endif
+ 
+ 
+ #ifdef MD_ST_TABLES
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_RS_PTCH]); MD_ST_DOMAIN(k_ < 128u, "efm_rs_pitch1", k_); s->b_rate=md_efm_rs_pitch1[k_]; }
++{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_RS_PTCH])); MD_ST_DOMAIN(k_ < 128u, "efm_rs_pitch1", k_); s->b_rate=md_efm_rs_pitch1[k_]; }
+ #else
+-    s->b_rate=mdkit_pitch_poly(mdkit_rs_pitch,3,(unsigned)k[MDKIT_EFM_RS_PTCH]);
++    s->b_rate=mdkit_pitch_poly(mdkit_rs_pitch,3,md_efm_knob(k[MDKIT_EFM_RS_PTCH]));
+ #endif
+ 
+     s->a_const=0x600000u; s->b_const=0x600000u;
+-    s->a_mod=mdkit_affine((unsigned)k[MDKIT_EFM_RS_SMOD],16u);
++    s->a_mod=mdkit_affine(md_efm_knob(k[MDKIT_EFM_RS_SMOD]),16u);
+     if(s->a_mod<0x10000u) s->a_mod=0x10000u;
+-    s->b_mod=mdkit_affine((unsigned)k[MDKIT_EFM_RS_MOD],14u);
++    s->b_mod=mdkit_affine(md_efm_knob(k[MDKIT_EFM_RS_MOD]),14u);
+     s->a_index=0x7a1200u; s->b_index=0x7a1200u;
+-    s->a_out_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_RS_SDEC],70u);
+-    s->b_out_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_RS_DEC],70u);
+-    s->snare_gain=mdkit_affine((unsigned)k[MDKIT_EFM_RS_SNAR],16u);
+-    s->tail_coef=mdkit_inverse((unsigned)k[MDKIT_EFM_RS_HPF],15u);
++    s->a_out_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_RS_SDEC]),70u);
++    s->b_out_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_RS_DEC]),70u);
++    s->snare_gain=mdkit_affine(md_efm_knob(k[MDKIT_EFM_RS_SNAR]),16u);
++    s->tail_coef=mdkit_inverse(md_efm_knob(k[MDKIT_EFM_RS_HPF]),15u);
+ }
+ 
+ /* ---- Default controls --------------------------------------------------- */
+--- a/audio/voices/mdkit_efm_sd.c
++++ b/audio/voices/mdkit_efm_sd.c
+@@ -7,6 +7,7 @@
+ #include "md-types.h"
+ #include "md-types.h"
+ #include "mdkit_efm_sd.h"
++#include "../native/efm-knob.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_FM 1
+@@ -267,15 +268,15 @@
+ static void sd_build_controls(mdkit_efm_sd *s)
+ {
+     const float *k=s->clock.current;
+-    s->op1_rate=mdkit_pitch_poly(mdkit_sd_pitch,3,(unsigned)k[MDKIT_EFM_SD_PTCH]);
+-    s->op1_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_SD_DEC],70u);
+-    s->mod_rate=mdkit_affine((unsigned)k[MDKIT_EFM_SD_MFRQ],16u);
++    s->op1_rate=mdkit_pitch_poly(mdkit_sd_pitch,3,md_efm_knob(k[MDKIT_EFM_SD_PTCH]));
++    s->op1_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_SD_DEC]),70u);
++    s->mod_rate=mdkit_affine(md_efm_knob(k[MDKIT_EFM_SD_MFRQ]),16u);
+     if(s->mod_rate<0x10000u) s->mod_rate=0x10000u;
+-    s->mod_amount=mdkit_affine((unsigned)k[MDKIT_EFM_SD_MOD],16u);
+-    s->fb_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_SD_MDEC],82u);
+-    s->noise_amount=mdkit_affine((unsigned)k[MDKIT_EFM_SD_NOIS],15u);
+-    s->op2_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_SD_NDEC],50u);
+-    s->tail_coef=mdkit_inverse((unsigned)k[MDKIT_EFM_SD_HPF],15u);
++    s->mod_amount=mdkit_affine(md_efm_knob(k[MDKIT_EFM_SD_MOD]),16u);
++    s->fb_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_SD_MDEC]),82u);
++    s->noise_amount=mdkit_affine(md_efm_knob(k[MDKIT_EFM_SD_NOIS]),15u);
++    s->op2_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_SD_NDEC]),50u);
++    s->tail_coef=mdkit_inverse(md_efm_knob(k[MDKIT_EFM_SD_HPF]),15u);
+ }
+ 
+ 
+--- a/audio/voices/mdkit_efm_xt.c
++++ b/audio/voices/mdkit_efm_xt.c
+@@ -6,6 +6,7 @@
+  */
+ #include "md-types.h"
+ #include "mdkit_efm_xt.h"
++#include "../native/efm-knob.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_FM 1
+@@ -336,19 +337,19 @@
+ static void xt_build_slots(const mdkit_efm_xt *s, const float k[MDKIT_EFM_XT_CONTROLS],
+                            uint32_t y[9])
+ {
+-    const unsigned ptch = (unsigned)k[MDKIT_EFM_XT_PTCH] & 127u;
+-    const unsigned dec  = (unsigned)k[MDKIT_EFM_XT_DEC] & 127u;
+-    const unsigned rdec = (unsigned)k[MDKIT_EFM_XT_RDEC] & 127u;
+-    const unsigned mdec = (unsigned)k[MDKIT_EFM_XT_MDEC] & 127u;
++    const unsigned ptch = md_efm_knob(k[MDKIT_EFM_XT_PTCH]) & 127u;
++    const unsigned dec  = md_efm_knob(k[MDKIT_EFM_XT_DEC]) & 127u;
++    const unsigned rdec = md_efm_knob(k[MDKIT_EFM_XT_RDEC]) & 127u;
++    const unsigned mdec = md_efm_knob(k[MDKIT_EFM_XT_MDEC]) & 127u;
+ 
+     y[1] = xt_ptch(s, ptch);
+     y[2] = xt_decay(s, dec, 70u);
+-    y[3] = ((unsigned)k[MDKIT_EFM_XT_MFRQ] << 16);
++    y[3] = (md_efm_knob(k[MDKIT_EFM_XT_MFRQ]) << 16);
+     if (y[3] < UINT32_C(0x10000)) y[3] = UINT32_C(0x10000);
+-    y[4] = ((unsigned)k[MDKIT_EFM_XT_MOD] << 16);
++    y[4] = (md_efm_knob(k[MDKIT_EFM_XT_MOD]) << 16);
+     y[5] = xt_decay(s, mdec, 82u);
+     y[6] = UINT32_C(0x7a1200);
+-    y[7] = ((UINT32_C(0xf00000) + ((unsigned)k[MDKIT_EFM_XT_RAMP] << 16))) & MDKIT_MASK24;
++    y[7] = ((UINT32_C(0xf00000) + (md_efm_knob(k[MDKIT_EFM_XT_RAMP]) << 16))) & MDKIT_MASK24;
+     y[8] = xt_decay(s, rdec, 75u);
+ }
+ 
+@@ -423,13 +424,18 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_efm_xt_render_words(void *state, int32_t *out, unsigned frames)
+ {
+     mdkit_efm_xt *s = (mdkit_efm_xt *)state;
+     while (frames) {
+         if (s->pos == 0u) {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++            if (efm_clock_boundary(&s->clock)) xt_build_slots(s, s->clock.current, s->slot);
++#else
+             efm_clock_boundary(&s->clock);
+             xt_build_slots(s, s->clock.current, s->slot);
++#endif
+             s->have_block = 0;
+         }
+         if (!s->have_block) {
+@@ -440,11 +446,7 @@
+         }
+         unsigned n = 32u - s->pos;
+         if (n > frames) n = frames;
+-        for (unsigned i = 0; i < n; ++i) {
+-            const uint32_t w = s->block[s->pos + i] & MDKIT_MASK24;
+-            out[i] = (int32_t)(int32_t)((w & 0x800000u)
+-                ? (int32_t)w - 0x1000000 : (int32_t)w);
+-        }
++        md_trx_output(out, s->block, s->pos, n, 1);
+         out += n;
+         frames -= n;
+         s->pos += n;
+--- a/audio/voices/mdkit_pi_bd.c
++++ b/audio/voices/mdkit_pi_bd.c
+@@ -8,7 +8,13 @@
+  * Synfact: generated from mdkit/src/pi/bd by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++/* Keep the PI hot code small when each track uses a different voice. */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
++#endif
+ #include "mdkit_pi_bd.h"
++#define MD_PI_BODY_QUARTER 1
++#define MD_PI_AIR 2
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_SINE 1
+@@ -415,6 +421,9 @@
+     e->queued[i] = mdkit_pi_bd_defaults[i];
+     e->last_raw[i] = (unsigned)mdkit_pi_bd_defaults[i] * 128u;
+   }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++  e->last_raw[0] = 1;
++#endif
+ }
+ static inline void mdkit_events_target(mdkit_pi_bd_events *e, unsigned count,
+                                        unsigned i, unsigned value) {
+@@ -892,7 +901,23 @@
+  while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_bd_word5_start[mid]<=raw)low=mid;else high=mid;}
+  return (mdkit_pi_bd_word5_value[low]+mdkit_pi_bd_word5_delta[low]*(raw-mdkit_pi_bd_word5_start[low]))&0xffffff;
+ }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_bd_knobs.h"
++#endif
+ static void mdkit_pi_bd_packet(const float k[8],uint32_t out[6]){
++
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[3] | MD_CLK(k)[4] | MD_CLK(k)[5]) & 127u)) {
++        out[0]=mdkit_pi_bd_word0_knob[MD_CLK(k)[0] >> 7];
++        out[1]=mdkit_pi_bd_word1_knob[MD_CLK(k)[1] >> 7];
++        out[2]=mdkit_pi_bd_word2_knob[MD_CLK(k)[2] >> 7];
++        out[3]=mdkit_pi_bd_word3_knob[MD_CLK(k)[3] >> 7];
++        out[4]=mdkit_pi_bd_word4_knob[MD_CLK(k)[4] >> 7];
++        out[5]=mdkit_pi_bd_word5_knob[MD_CLK(k)[5] >> 7];
++        return;
++    }
++#endif
++
+  out[0]=mdkit_pi_bd_word0(MD_CLK(k)[0]);
+  out[1]=mdkit_pi_bd_word1(MD_CLK(k)[1]);
+  out[2]=mdkit_pi_bd_word2(MD_CLK(k)[2]);
+@@ -1073,11 +1098,16 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
++#else
++#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
++#endif
+ void md_st_pi_bd_render_words(void *state, int32_t *out, unsigned frames) {
+   mdkit_pi_bd *s = state;
+   while (frames) {
+     if (s->pos == 32) {
+-      unsigned e = mdkit_events_boundary(&s->clock, &s->events, 0);
++      unsigned e = MD_PI_RENDER_BOUNDARY(s);
+       if (e & MDKIT_PI_PUBLISH)
+         bd_controls(s);
+       if (e & MDKIT_PI_FIRST)
+@@ -1093,7 +1123,14 @@
+     unsigned n = 32 - s->pos;
+     if (n > frames)
+       n = frames;
++#if defined(MD_ST_TARGET) && defined(MD_PI_AIR) && !defined(MD_ST_NO_NATIVE)
++    if (s->events.triggered) {
++      if (s->pos || out != (int32_t *)(void *)s->block)
++        for (unsigned i = 0; i < n; ++i) out[i] = (int32_t)s->block[s->pos + i];
++    }
++#else
+     if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
++#endif
+     else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */
+     s->pos += n;
+     out += n;
+@@ -1106,3 +1143,5 @@
+     "PI-BD", 64,        6,          names,    sizeof(mdkit_pi_bd),
+     bd_init, bd_target, bd_trigger, MD_ST_RENDER(bd_render), mdkit_pi_bd_defaults
+ };
++
++#undef MD_PI_RENDER_BOUNDARY
+--- a/audio/voices/mdkit_pi_bd.h
++++ b/audio/voices/mdkit_pi_bd.h
+@@ -8,7 +8,12 @@
+ #define MDKIT_PI_BD_H
+ #include "md-types.h"
+ #include "mdkit_voice.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_play_clock.h"
++typedef md_pi_play_events mdkit_pi_bd_events;
++#else
+ typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_bd_events;
++#endif
+ typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_bd_modal;
+ typedef struct mdkit_pi_bd {
+  mdkit_control_clock clock; mdkit_pi_bd_events events; unsigned pos;
+@@ -16,6 +21,8 @@
+  uint32_t phase_hi, phase_lo, attack, excitation_filter;
+  uint32_t delay_pointer[3], delay_filter[3], feedback_hi, feedback_prev;
+  mdkit_pi_bd_modal body; uint32_t delay[1536], block[32];
++ uint32_t quarter_key[3];
++ int32_t quarter_coefficients[8][3];
+ } mdkit_pi_bd;
+ enum { MDKIT_PI_BD_PTCH, MDKIT_PI_BD_DEC, MDKIT_PI_BD_HARD, MDKIT_PI_BD_HAMR, MDKIT_PI_BD_TENS, MDKIT_PI_BD_DAMP, MDKIT_PI_BD_CONTROLS };
+ extern const mdkit_voice mdkit_voice_pi_bd;
+--- a/audio/voices/mdkit_pi_cc.c
++++ b/audio/voices/mdkit_pi_cc.c
+@@ -8,7 +8,14 @@
+  * Synfact: generated from mdkit/src/pi/cc by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++/* Keep the PI hot code small when each track uses a different voice. */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
++#endif
+ #include "mdkit_pi_cc.h"
++#define MD_PI_METAL_DIRECT_FILTER 1
++#define MD_PI_METAL_SHORT_DELAY 1
++#define MD_PI_METAL_FREE_PULSE 1
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_SINE 1
+@@ -244,6 +251,9 @@
+     e->queued[i] = mdkit_pi_cc_defaults[i];
+     e->last_raw[i] = (unsigned)mdkit_pi_cc_defaults[i] * 128u;
+   }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++  e->last_raw[0] = 1;
++#endif
+ }
+ static inline void mdkit_events_target(mdkit_pi_cc_events *e, unsigned count,
+                                        unsigned i, unsigned value) {
+@@ -721,7 +731,7 @@
+  uint32_t lookup=s->storage.voice.ring,scale=500;
+  if(s->machine==70){lookup=mdkit_acc_to_word(mdkit_add(mdkit_mpy(s->storage.voice.hardness,0x7fdf3b),mdkit_from24(lookup)));scale=511;}
+  if(s->machine!=72&&mdkit_s24(s->storage.voice.ring_amplitude)<84)lookup=0xccccd;
+- unsigned index=mdkit_acc_to_word(mdkit_mpy(scale,lookup));s->fraction[0]=metal_product(metal_read(s,0,0x142b49+index),0x5a827a);
++ unsigned index=mdkit_acc_to_word(mdkit_mpy(scale,lookup));s->fraction[0]=metal_product(index<512u ? cc_env(index) : metal_read(s,0,0x142b49+index),0x5a827a);
+  s->fraction[7]=mdkit_acc_to_word(mdkit_mac(mdkit_from24(0x733333),0xccccd,s->storage.voice.coupling_gain));
+  static const uint32_t ride_steps[4]={0xffff83,0xffff95,0xffffa9,0xffffbf};
+  static const uint32_t cymbal_steps[4]={0xffff07,0xffff7b,0xffff8b,0xffffb7};
+@@ -815,9 +825,9 @@
+ };
+ #endif
+ static uint32_t mdkit_pi_cc_word0(unsigned raw){
+- unsigned low=0,high=256;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_cc_word0_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_cc_word0_value[low]+mdkit_pi_cc_word0_delta[low]*(raw-mdkit_pi_cc_word0_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=256u)i=255u;
++ return (mdkit_pi_cc_word0_value[i]+mdkit_pi_cc_word0_delta[i]*(raw-mdkit_pi_cc_word0_start[i]))&0xffffffu;
+ }
+ #ifdef MD_ST_TABLES
+ #define mdkit_pi_cc_word4_start md_shared_pi_bd_word0_start  /* Synfact: kept once (md-tables.c) */
+@@ -904,9 +914,9 @@
+ };
+ #endif
+ static uint32_t mdkit_pi_cc_word4(unsigned raw){
+- unsigned low=0,high=256;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_cc_word4_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_cc_word4_value[low]+mdkit_pi_cc_word4_delta[low]*(raw-mdkit_pi_cc_word4_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=256u)i=255u;
++ return (mdkit_pi_cc_word4_value[i]+mdkit_pi_cc_word4_delta[i]*(raw-mdkit_pi_cc_word4_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_cc_word1_start[231]={
+ 0,72,143,214,285,356,427,498,569,640,712,783,
+@@ -982,10 +992,24 @@
+ 0,0,0,
+ };
+ #endif
++static const uint8_t mdkit_pi_cc_word1_bucket[129]={
++    0,1,3,5,7,9,10,12,14,16,18,19,21,23,25,27,
++    28,30,32,34,36,37,39,41,43,45,46,48,50,52,54,55,
++    57,59,61,63,64,66,68,70,72,73,75,77,79,81,82,84,
++    86,88,90,91,93,95,97,99,100,102,104,106,108,109,111,113,
++    115,117,118,120,122,124,126,127,129,131,133,135,136,138,140,142,
++    144,145,147,149,151,153,154,156,158,160,162,163,165,167,169,171,
++    172,174,176,178,180,181,183,185,187,189,190,192,194,196,198,199,
++    201,203,205,207,208,210,212,214,216,217,219,221,223,225,226,228,
++    230,
++};
+ static uint32_t mdkit_pi_cc_word1(unsigned raw){
+- unsigned low=0,high=231;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_cc_word1_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_cc_word1_value[low]+mdkit_pi_cc_word1_delta[low]*(raw-mdkit_pi_cc_word1_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_cc_word1_bucket[bucket];
++ const unsigned end=mdkit_pi_cc_word1_bucket[bucket+1];
++ while(i<end&&mdkit_pi_cc_word1_start[i+1]<=raw)++i;
++ return (mdkit_pi_cc_word1_value[i]+mdkit_pi_cc_word1_delta[i]*(raw-mdkit_pi_cc_word1_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_cc_word2_start[127]={
+ 0,128,256,384,512,640,896,1024,1152,1280,1408,1536,
+@@ -1026,10 +1050,24 @@
+ 0,0,0,0,0,0,0,0,0,0,0,0,
+ 0,0,0,0,0,0,0,
+ };
++static const uint8_t mdkit_pi_cc_word2_bucket[129]={
++    0,1,2,3,4,5,5,6,7,8,9,10,11,12,13,14,
++    15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,
++    31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,
++    47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,
++    63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,
++    79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,
++    95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,
++    111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,
++    126,
++};
+ static uint32_t mdkit_pi_cc_word2(unsigned raw){
+- unsigned low=0,high=127;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_cc_word2_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_cc_word2_value[low]+mdkit_pi_cc_word2_delta[low]*(raw-mdkit_pi_cc_word2_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_cc_word2_bucket[bucket];
++ const unsigned end=mdkit_pi_cc_word2_bucket[bucket+1];
++ while(i<end&&mdkit_pi_cc_word2_start[i+1]<=raw)++i;
++ return (mdkit_pi_cc_word2_value[i]+mdkit_pi_cc_word2_delta[i]*(raw-mdkit_pi_cc_word2_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_cc_word3_start[1]={
+ 0,
+@@ -1041,9 +1079,9 @@
+ 64,
+ };
+ static uint32_t mdkit_pi_cc_word3(unsigned raw){
+- unsigned low=0,high=1;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_cc_word3_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_cc_word3_value[low]+mdkit_pi_cc_word3_delta[low]*(raw-mdkit_pi_cc_word3_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=1u)i=0u;
++ return (mdkit_pi_cc_word3_value[i]+mdkit_pi_cc_word3_delta[i]*(raw-mdkit_pi_cc_word3_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_cc_word5_start[1]={
+ 0,
+@@ -1055,9 +1093,9 @@
+ 512,
+ };
+ static uint32_t mdkit_pi_cc_word5(unsigned raw){
+- unsigned low=0,high=1;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_cc_word5_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_cc_word5_value[low]+mdkit_pi_cc_word5_delta[low]*(raw-mdkit_pi_cc_word5_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=1u)i=0u;
++ return (mdkit_pi_cc_word5_value[i]+mdkit_pi_cc_word5_delta[i]*(raw-mdkit_pi_cc_word5_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_cc_word6_start[128]={
+ 0,128,256,384,512,640,768,896,1024,1152,1280,1408,
+@@ -1106,10 +1144,24 @@
+ 0,0,0,0,0,0,0,0,
+ };
+ #endif
++static const uint8_t mdkit_pi_cc_word6_bucket[129]={
++    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
++    16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,
++    32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,
++    48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,
++    64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,
++    80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,
++    96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,
++    112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,
++    127,
++};
+ static uint32_t mdkit_pi_cc_word6(unsigned raw){
+- unsigned low=0,high=128;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_cc_word6_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_cc_word6_value[low]+mdkit_pi_cc_word6_delta[low]*(raw-mdkit_pi_cc_word6_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_cc_word6_bucket[bucket];
++ const unsigned end=mdkit_pi_cc_word6_bucket[bucket+1];
++ while(i<end&&mdkit_pi_cc_word6_start[i+1]<=raw)++i;
++ return (mdkit_pi_cc_word6_value[i]+mdkit_pi_cc_word6_delta[i]*(raw-mdkit_pi_cc_word6_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_cc_word7_start[128]={
+ 0,128,256,384,512,640,768,896,1024,1152,1280,1408,
+@@ -1158,10 +1210,24 @@
+ 0,0,0,0,0,0,0,0,
+ };
+ #endif
++static const uint8_t mdkit_pi_cc_word7_bucket[129]={
++    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
++    16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,
++    32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,
++    48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,
++    64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,
++    80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,
++    96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,
++    112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,
++    127,
++};
+ static uint32_t mdkit_pi_cc_word7(unsigned raw){
+- unsigned low=0,high=128;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_cc_word7_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_cc_word7_value[low]+mdkit_pi_cc_word7_delta[low]*(raw-mdkit_pi_cc_word7_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_cc_word7_bucket[bucket];
++ const unsigned end=mdkit_pi_cc_word7_bucket[bucket+1];
++ while(i<end&&mdkit_pi_cc_word7_start[i+1]<=raw)++i;
++ return (mdkit_pi_cc_word7_value[i]+mdkit_pi_cc_word7_delta[i]*(raw-mdkit_pi_cc_word7_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_cc_word8_start[229]={
+ 0,72,143,214,285,356,427,498,569,640,712,783,
+@@ -1237,12 +1303,45 @@
+ 0,
+ };
+ #endif
++static const uint8_t mdkit_pi_cc_word8_bucket[129]={
++    0,1,3,5,7,9,10,12,14,16,18,19,21,23,25,27,
++    28,30,32,34,36,37,39,41,43,45,46,48,50,52,54,55,
++    57,59,61,63,64,66,68,70,72,73,75,77,79,81,82,84,
++    86,88,90,91,93,95,97,99,100,102,104,106,108,109,111,113,
++    115,117,118,120,122,124,126,127,129,131,133,135,136,138,140,142,
++    144,145,147,149,151,153,154,156,158,160,162,163,165,167,169,171,
++    172,174,176,178,180,181,183,185,187,189,190,192,194,196,198,199,
++    201,203,205,207,208,210,212,214,216,217,219,221,223,225,226,228,
++    228,
++};
+ static uint32_t mdkit_pi_cc_word8(unsigned raw){
+- unsigned low=0,high=229;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_cc_word8_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_cc_word8_value[low]+mdkit_pi_cc_word8_delta[low]*(raw-mdkit_pi_cc_word8_start[low]))&0xffffff;
+-}
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_cc_word8_bucket[bucket];
++ const unsigned end=mdkit_pi_cc_word8_bucket[bucket+1];
++ while(i<end&&mdkit_pi_cc_word8_start[i+1]<=raw)++i;
++ return (mdkit_pi_cc_word8_value[i]+mdkit_pi_cc_word8_delta[i]*(raw-mdkit_pi_cc_word8_start[i]))&0xffffffu;
++}
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_cc_knobs.h"
++#endif
+ static void mdkit_pi_cc_packet(const float k[8],uint32_t out[9]){
++
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[3] | MD_CLK(k)[4] | MD_CLK(k)[5] | MD_CLK(k)[6] | MD_CLK(k)[7]) & 127u)) {
++        out[0]=mdkit_pi_cc_word0_knob[MD_CLK(k)[0] >> 7];
++        out[1]=mdkit_pi_cc_word1_knob[MD_CLK(k)[1] >> 7];
++        out[2]=mdkit_pi_cc_word2_knob[MD_CLK(k)[2] >> 7];
++        out[3]=mdkit_pi_cc_word3_knob[MD_CLK(k)[3] >> 7];
++        out[4]=mdkit_pi_cc_word4_knob[MD_CLK(k)[0] >> 7];
++        out[5]=mdkit_pi_cc_word5_knob[MD_CLK(k)[4] >> 7];
++        out[6]=mdkit_pi_cc_word6_knob[MD_CLK(k)[5] >> 7];
++        out[7]=mdkit_pi_cc_word7_knob[MD_CLK(k)[6] >> 7];
++        out[8]=mdkit_pi_cc_word8_knob[MD_CLK(k)[7] >> 7];
++        return;
++    }
++#endif
++
+  out[0]=mdkit_pi_cc_word0(MD_CLK(k)[0]);
+  out[1]=mdkit_pi_cc_word1(MD_CLK(k)[1]);
+  out[2]=mdkit_pi_cc_word2(MD_CLK(k)[2]);
+@@ -1285,26 +1384,63 @@
+  metal_output(s,gain);
+ }
+ #endif
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_PCM(word) ((int32_t)(word))
++#else
++#define MD_PI_PCM(word) md_s(word)
++#endif
+ #ifndef MD_ST_TARGET
+ static void render(void*state,float*out,unsigned frames){mdkit_pi_cc*s=state;
+  while(frames){if(s->pos==32){unsigned event=mdkit_events_boundary(&s->clock,&s->events,0);
+   if(event&MDKIT_PI_PUBLISH)controls(s);if(event&MDKIT_PI_FIRST)metal_activate(s);if(event&MDKIT_PI_TRIGGER)activate_note(s);
+-  block(s);for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];s->pos=0;}
++  block(s);
++#if !defined(MD_PI_HALF) || !defined(MD_AP_STRUCT) || defined(MD_ST_NO_NATIVE)
++  for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];
++#endif
++  s->pos=0;}
+   unsigned n=32-s->pos;if(n>frames)n=frames;
+-  for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)mdkit_s24(s->block[s->pos + i]) / 8388608.0f : 0.0f;
++  for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)MD_PI_PCM(s->block[s->pos + i]) / 8388608.0f : 0.0f;
+   s->pos+=n;frames-=n;out+=n;}
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
++#else
++#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
++#endif
+ void md_st_pi_cc_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_cc*s=state;
+- while(frames){if(s->pos==32){unsigned event=mdkit_events_boundary(&s->clock,&s->events,0);
++ while(frames){if(s->pos==32){unsigned event=MD_PI_RENDER_BOUNDARY(s);
+   if(event&MDKIT_PI_PUBLISH)controls(s);if(event&MDKIT_PI_FIRST)metal_activate(s);if(event&MDKIT_PI_TRIGGER)activate_note(s);
+-  block(s);for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];s->pos=0;}
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++  /* The first trigger seeds the noise and resets the zero delay network. */
++  if (s->events.triggered) block(s);
++#else
++  block(s);
++#endif
++#if !defined(MD_PI_HALF) || !defined(MD_AP_STRUCT) || defined(MD_ST_NO_NATIVE)
++  for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];
++#endif
++  s->pos=0;}
+   unsigned n=32-s->pos;if(n>frames)n=frames;
+-  if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+-    else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */
++
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++    if (!s->events.triggered) {
++        for (unsigned i = 0; i < n; ++i) out[i] = 0;
++    } else if (s->pos || out != (int32_t *)(void *)s->block) {
++        for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    }
++#else
++  if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    else for (unsigned i = 0; i < n; ++i) out[i] = 0;
++#endif
++
+   s->pos+=n;frames-=n;out+=n;}
+ }
+ static const char*const names[]={"PTCH","DEC","HARD","RING","AG","AU","BR","GRAB"};
+ const mdkit_voice mdkit_voice_pi_cc={"PI-CC",71,8,names,sizeof(mdkit_pi_cc),init,target,trigger,MD_ST_RENDER(render), mdkit_pi_cc_defaults
+ };
++
++#undef MD_PI_PCM
++
++#undef MD_PI_RENDER_BOUNDARY
+--- a/audio/voices/mdkit_pi_cc.h
++++ b/audio/voices/mdkit_pi_cc.h
+@@ -8,9 +8,15 @@
+ #define MDKIT_PI_CC_H
+ #include "md-types.h"
+ #include "mdkit_voice.h"
++#include "md-pi-metal.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_play_clock.h"
++typedef md_pi_play_events mdkit_pi_cc_events;
++#else
+ typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_cc_events;
++#endif
+ typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_cc_modal;
+-typedef struct { uint32_t unused; uint32_t pitch; uint32_t decay; uint32_t hardness; uint32_t ring; uint32_t window_step; uint32_t coupling_gain; uint32_t coupling_angle; uint32_t brightness; uint32_t grab; uint32_t reserved_0a; uint32_t reserved_0b; uint32_t reserved_0c; uint32_t reserved_0d; uint32_t reserved_0e; uint32_t reserved_0f; uint32_t impulse_step; uint32_t excitation_decay; uint32_t excitation_threshold; uint32_t window_budget; uint32_t page_a; uint32_t page_b; uint32_t page_c; uint32_t page_d; uint32_t reserved_18; uint32_t reserved_19; uint32_t reserved_1a; uint32_t reserved_1b; uint32_t delay_history_a; uint32_t delay_history_b; uint32_t delay_history_c; uint32_t delay_history_d; uint32_t reserved_20; uint32_t first_fraction; uint32_t first_history; uint32_t first_previous; uint32_t first_input; uint32_t first_input_previous; uint32_t second_fraction; uint32_t second_history; uint32_t second_previous; uint32_t second_input; uint32_t second_input_previous; uint32_t output_fraction; uint32_t output_history; uint32_t output_previous; uint32_t output_input; uint32_t output_input_previous; uint32_t noise_a; uint32_t noise_b; uint32_t amplitude; uint32_t attack_gate; uint32_t excitation_envelope; uint32_t excitation_cursor; uint32_t excitation_count; uint32_t gate; uint32_t attack_step; uint32_t ring_amplitude; uint32_t close_memory; uint32_t close_envelope; uint32_t close_decay; uint32_t reserved_3d; uint32_t reserved_3e; uint32_t reserved_3f; } mdkit_pi_cc_state_words;
++typedef md_pi_metal_words mdkit_pi_cc_state_words;
+ typedef union { mdkit_pi_cc_state_words voice; uint32_t state_words[64]; } mdkit_pi_cc_storage;
+ typedef struct mdkit_pi_cc {
+  mdkit_control_clock clock; mdkit_pi_cc_events events; unsigned pos, machine;
+--- a/audio/voices/mdkit_pi_hh.c
++++ b/audio/voices/mdkit_pi_hh.c
+@@ -8,7 +8,14 @@
+  * Synfact: generated from mdkit/src/pi/hh by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++/* Keep the PI hot code small when each track uses a different voice. */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
++#endif
+ #include "mdkit_pi_hh.h"
++#define MD_PI_METAL_DIRECT_FILTER 1
++#define MD_PI_METAL_SHORT_DELAY 1
++#define MD_PI_METAL_FREE_PULSE 1
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_SINE 1
+@@ -244,6 +251,9 @@
+     e->queued[i] = mdkit_pi_hh_defaults[i];
+     e->last_raw[i] = (unsigned)mdkit_pi_hh_defaults[i] * 128u;
+   }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++  e->last_raw[0] = 1;
++#endif
+ }
+ static inline void mdkit_events_target(mdkit_pi_hh_events *e, unsigned count,
+                                        unsigned i, unsigned value) {
+@@ -721,7 +731,7 @@
+  uint32_t lookup=s->storage.voice.ring,scale=500;
+  if(s->machine==70){lookup=mdkit_acc_to_word(mdkit_add(mdkit_mpy(s->storage.voice.hardness,0x7fdf3b),mdkit_from24(lookup)));scale=511;}
+  if(s->machine!=72&&mdkit_s24(s->storage.voice.ring_amplitude)<84)lookup=0xccccd;
+- unsigned index=mdkit_acc_to_word(mdkit_mpy(scale,lookup));s->fraction[0]=metal_product(metal_read(s,0,0x142b49+index),0x5a827a);
++ unsigned index=mdkit_acc_to_word(mdkit_mpy(scale,lookup));s->fraction[0]=metal_product(index<512u ? hh_env(index) : metal_read(s,0,0x142b49+index),0x5a827a);
+  s->fraction[7]=mdkit_acc_to_word(mdkit_mac(mdkit_from24(0x733333),0xccccd,s->storage.voice.coupling_gain));
+  static const uint32_t ride_steps[4]={0xffff83,0xffff95,0xffffa9,0xffffbf};
+  static const uint32_t cymbal_steps[4]={0xffff07,0xffff7b,0xffff8b,0xffffb7};
+@@ -815,9 +825,9 @@
+ };
+ #endif
+ static uint32_t mdkit_pi_hh_word0(unsigned raw){
+- unsigned low=0,high=256;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word0_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_hh_word0_value[low]+mdkit_pi_hh_word0_delta[low]*(raw-mdkit_pi_hh_word0_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=256u)i=255u;
++ return (mdkit_pi_hh_word0_value[i]+mdkit_pi_hh_word0_delta[i]*(raw-mdkit_pi_hh_word0_start[i]))&0xffffffu;
+ }
+ #ifdef MD_ST_TABLES
+ #define mdkit_pi_hh_word4_start md_shared_pi_bd_word0_start  /* Synfact: kept once (md-tables.c) */
+@@ -904,9 +914,9 @@
+ };
+ #endif
+ static uint32_t mdkit_pi_hh_word4(unsigned raw){
+- unsigned low=0,high=256;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word4_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_hh_word4_value[low]+mdkit_pi_hh_word4_delta[low]*(raw-mdkit_pi_hh_word4_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=256u)i=255u;
++ return (mdkit_pi_hh_word4_value[i]+mdkit_pi_hh_word4_delta[i]*(raw-mdkit_pi_hh_word4_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_hh_word1_start[231]={
+ 0,72,143,214,285,356,427,498,569,640,712,783,
+@@ -982,10 +992,24 @@
+ 0,0,0,
+ };
+ #endif
++static const uint8_t mdkit_pi_hh_word1_bucket[129]={
++    0,1,3,5,7,9,10,12,14,16,18,19,21,23,25,27,
++    28,30,32,34,36,37,39,41,43,45,46,48,50,52,54,55,
++    57,59,61,63,64,66,68,70,72,73,75,77,79,81,82,84,
++    86,88,90,91,93,95,97,99,100,102,104,106,108,109,111,113,
++    115,117,118,120,122,124,126,127,129,131,133,135,136,138,140,142,
++    144,145,147,149,151,153,154,156,158,160,162,163,165,167,169,171,
++    172,174,176,178,180,181,183,185,187,189,190,192,194,196,198,199,
++    201,203,205,207,208,210,212,214,216,217,219,221,223,225,226,228,
++    230,
++};
+ static uint32_t mdkit_pi_hh_word1(unsigned raw){
+- unsigned low=0,high=231;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word1_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_hh_word1_value[low]+mdkit_pi_hh_word1_delta[low]*(raw-mdkit_pi_hh_word1_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_hh_word1_bucket[bucket];
++ const unsigned end=mdkit_pi_hh_word1_bucket[bucket+1];
++ while(i<end&&mdkit_pi_hh_word1_start[i+1]<=raw)++i;
++ return (mdkit_pi_hh_word1_value[i]+mdkit_pi_hh_word1_delta[i]*(raw-mdkit_pi_hh_word1_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_hh_word2_start[1]={
+ 0,
+@@ -997,9 +1021,9 @@
+ 512,
+ };
+ static uint32_t mdkit_pi_hh_word2(unsigned raw){
+- unsigned low=0,high=1;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word2_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_hh_word2_value[low]+mdkit_pi_hh_word2_delta[low]*(raw-mdkit_pi_hh_word2_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=1u)i=0u;
++ return (mdkit_pi_hh_word2_value[i]+mdkit_pi_hh_word2_delta[i]*(raw-mdkit_pi_hh_word2_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_hh_word3_start[1]={
+ 0,
+@@ -1011,9 +1035,9 @@
+ 16,
+ };
+ static uint32_t mdkit_pi_hh_word3(unsigned raw){
+- unsigned low=0,high=1;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word3_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_hh_word3_value[low]+mdkit_pi_hh_word3_delta[low]*(raw-mdkit_pi_hh_word3_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=1u)i=0u;
++ return (mdkit_pi_hh_word3_value[i]+mdkit_pi_hh_word3_delta[i]*(raw-mdkit_pi_hh_word3_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_hh_word5_start[1]={
+ 0,
+@@ -1025,9 +1049,9 @@
+ 512,
+ };
+ static uint32_t mdkit_pi_hh_word5(unsigned raw){
+- unsigned low=0,high=1;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word5_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_hh_word5_value[low]+mdkit_pi_hh_word5_delta[low]*(raw-mdkit_pi_hh_word5_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=1u)i=0u;
++ return (mdkit_pi_hh_word5_value[i]+mdkit_pi_hh_word5_delta[i]*(raw-mdkit_pi_hh_word5_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_hh_word6_start[128]={
+ 0,128,256,384,512,640,768,896,1024,1152,1280,1408,
+@@ -1076,10 +1100,24 @@
+ 0,0,0,0,0,0,0,0,
+ };
+ #endif
++static const uint8_t mdkit_pi_hh_word6_bucket[129]={
++    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
++    16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,
++    32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,
++    48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,
++    64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,
++    80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,
++    96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,
++    112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,
++    127,
++};
+ static uint32_t mdkit_pi_hh_word6(unsigned raw){
+- unsigned low=0,high=128;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word6_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_hh_word6_value[low]+mdkit_pi_hh_word6_delta[low]*(raw-mdkit_pi_hh_word6_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_hh_word6_bucket[bucket];
++ const unsigned end=mdkit_pi_hh_word6_bucket[bucket+1];
++ while(i<end&&mdkit_pi_hh_word6_start[i+1]<=raw)++i;
++ return (mdkit_pi_hh_word6_value[i]+mdkit_pi_hh_word6_delta[i]*(raw-mdkit_pi_hh_word6_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_hh_word7_start[128]={
+ 0,128,256,384,512,640,768,896,1024,1152,1280,1408,
+@@ -1128,10 +1166,24 @@
+ 0,0,0,0,0,0,0,0,
+ };
+ #endif
++static const uint8_t mdkit_pi_hh_word7_bucket[129]={
++    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
++    16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,
++    32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,
++    48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,
++    64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,
++    80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,
++    96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,
++    112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,
++    127,
++};
+ static uint32_t mdkit_pi_hh_word7(unsigned raw){
+- unsigned low=0,high=128;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word7_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_hh_word7_value[low]+mdkit_pi_hh_word7_delta[low]*(raw-mdkit_pi_hh_word7_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_hh_word7_bucket[bucket];
++ const unsigned end=mdkit_pi_hh_word7_bucket[bucket+1];
++ while(i<end&&mdkit_pi_hh_word7_start[i+1]<=raw)++i;
++ return (mdkit_pi_hh_word7_value[i]+mdkit_pi_hh_word7_delta[i]*(raw-mdkit_pi_hh_word7_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_hh_word8_start[229]={
+ 0,72,143,214,285,356,427,498,569,640,712,783,
+@@ -1207,12 +1259,45 @@
+ 0,
+ };
+ #endif
++static const uint8_t mdkit_pi_hh_word8_bucket[129]={
++    0,1,3,5,7,9,10,12,14,16,18,19,21,23,25,27,
++    28,30,32,34,36,37,39,41,43,45,46,48,50,52,54,55,
++    57,59,61,63,64,66,68,70,72,73,75,77,79,81,82,84,
++    86,88,90,91,93,95,97,99,100,102,104,106,108,109,111,113,
++    115,117,118,120,122,124,126,127,129,131,133,135,136,138,140,142,
++    144,145,147,149,151,153,154,156,158,160,162,163,165,167,169,171,
++    172,174,176,178,180,181,183,185,187,189,190,192,194,196,198,199,
++    201,203,205,207,208,210,212,214,216,217,219,221,223,225,226,228,
++    228,
++};
+ static uint32_t mdkit_pi_hh_word8(unsigned raw){
+- unsigned low=0,high=229;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word8_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_hh_word8_value[low]+mdkit_pi_hh_word8_delta[low]*(raw-mdkit_pi_hh_word8_start[low]))&0xffffff;
+-}
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_hh_word8_bucket[bucket];
++ const unsigned end=mdkit_pi_hh_word8_bucket[bucket+1];
++ while(i<end&&mdkit_pi_hh_word8_start[i+1]<=raw)++i;
++ return (mdkit_pi_hh_word8_value[i]+mdkit_pi_hh_word8_delta[i]*(raw-mdkit_pi_hh_word8_start[i]))&0xffffffu;
++}
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_hh_knobs.h"
++#endif
+ static void mdkit_pi_hh_packet(const float k[8],uint32_t out[9]){
++
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[3] | MD_CLK(k)[4] | MD_CLK(k)[5] | MD_CLK(k)[6] | MD_CLK(k)[7]) & 127u)) {
++        out[0]=mdkit_pi_hh_word0_knob[MD_CLK(k)[0] >> 7];
++        out[1]=mdkit_pi_hh_word1_knob[MD_CLK(k)[1] >> 7];
++        out[2]=mdkit_pi_hh_word2_knob[MD_CLK(k)[2] >> 7];
++        out[3]=mdkit_pi_hh_word3_knob[MD_CLK(k)[3] >> 7];
++        out[4]=mdkit_pi_hh_word4_knob[MD_CLK(k)[0] >> 7];
++        out[5]=mdkit_pi_hh_word5_knob[MD_CLK(k)[4] >> 7];
++        out[6]=mdkit_pi_hh_word6_knob[MD_CLK(k)[5] >> 7];
++        out[7]=mdkit_pi_hh_word7_knob[MD_CLK(k)[6] >> 7];
++        out[8]=mdkit_pi_hh_word8_knob[MD_CLK(k)[7] >> 7];
++        return;
++    }
++#endif
++
+  out[0]=mdkit_pi_hh_word0(MD_CLK(k)[0]);
+  out[1]=mdkit_pi_hh_word1(MD_CLK(k)[1]);
+  out[2]=mdkit_pi_hh_word2(MD_CLK(k)[2]);
+@@ -1257,26 +1342,63 @@
+  metal_output(s,0x666666);
+ }
+ #endif
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_PCM(word) ((int32_t)(word))
++#else
++#define MD_PI_PCM(word) md_s(word)
++#endif
+ #ifndef MD_ST_TARGET
+ static void render(void*state,float*out,unsigned frames){mdkit_pi_hh*s=state;
+  while(frames){if(s->pos==32){unsigned event=mdkit_events_boundary(&s->clock,&s->events,0);
+   if(event&MDKIT_PI_PUBLISH)controls(s);if(event&MDKIT_PI_FIRST)metal_activate(s);if(event&MDKIT_PI_TRIGGER)activate_note(s);
+-  block(s);for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];s->pos=0;}
++  block(s);
++#if !defined(MD_PI_HALF) || !defined(MD_AP_STRUCT) || defined(MD_ST_NO_NATIVE)
++  for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];
++#endif
++  s->pos=0;}
+   unsigned n=32-s->pos;if(n>frames)n=frames;
+-  for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)mdkit_s24(s->block[s->pos + i]) / 8388608.0f : 0.0f;
++  for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)MD_PI_PCM(s->block[s->pos + i]) / 8388608.0f : 0.0f;
+   s->pos+=n;frames-=n;out+=n;}
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
++#else
++#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
++#endif
+ void md_st_pi_hh_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_hh*s=state;
+- while(frames){if(s->pos==32){unsigned event=mdkit_events_boundary(&s->clock,&s->events,0);
++ while(frames){if(s->pos==32){unsigned event=MD_PI_RENDER_BOUNDARY(s);
+   if(event&MDKIT_PI_PUBLISH)controls(s);if(event&MDKIT_PI_FIRST)metal_activate(s);if(event&MDKIT_PI_TRIGGER)activate_note(s);
+-  block(s);for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];s->pos=0;}
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++  /* The first trigger seeds the noise and resets the zero delay network. */
++  if (s->events.triggered) block(s);
++#else
++  block(s);
++#endif
++#if !defined(MD_PI_HALF) || !defined(MD_AP_STRUCT) || defined(MD_ST_NO_NATIVE)
++  for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];
++#endif
++  s->pos=0;}
+   unsigned n=32-s->pos;if(n>frames)n=frames;
+-  if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+-    else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */
++
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++    if (!s->events.triggered) {
++        for (unsigned i = 0; i < n; ++i) out[i] = 0;
++    } else if (s->pos || out != (int32_t *)(void *)s->block) {
++        for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    }
++#else
++  if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    else for (unsigned i = 0; i < n; ++i) out[i] = 0;
++#endif
++
+   s->pos+=n;frames-=n;out+=n;}
+ }
+ static const char*const names[]={"PTCH","DEC","CLSN","RING","AG","AU","BR","CLOS"};
+ const mdkit_voice mdkit_voice_pi_hh={"PI-HH",72,8,names,sizeof(mdkit_pi_hh),init,target,trigger,MD_ST_RENDER(render), mdkit_pi_hh_defaults
+ };
++
++#undef MD_PI_PCM
++
++#undef MD_PI_RENDER_BOUNDARY
+--- a/audio/voices/mdkit_pi_hh.h
++++ b/audio/voices/mdkit_pi_hh.h
+@@ -8,9 +8,15 @@
+ #define MDKIT_PI_HH_H
+ #include "md-types.h"
+ #include "mdkit_voice.h"
++#include "md-pi-metal.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_play_clock.h"
++typedef md_pi_play_events mdkit_pi_hh_events;
++#else
+ typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_hh_events;
++#endif
+ typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_hh_modal;
+-typedef struct { uint32_t unused; uint32_t pitch; uint32_t decay; uint32_t hardness; uint32_t ring; uint32_t window_step; uint32_t coupling_gain; uint32_t coupling_angle; uint32_t brightness; uint32_t grab; uint32_t reserved_0a; uint32_t reserved_0b; uint32_t reserved_0c; uint32_t reserved_0d; uint32_t reserved_0e; uint32_t reserved_0f; uint32_t impulse_step; uint32_t excitation_decay; uint32_t excitation_threshold; uint32_t window_budget; uint32_t page_a; uint32_t page_b; uint32_t page_c; uint32_t page_d; uint32_t reserved_18; uint32_t reserved_19; uint32_t reserved_1a; uint32_t reserved_1b; uint32_t delay_history_a; uint32_t delay_history_b; uint32_t delay_history_c; uint32_t delay_history_d; uint32_t reserved_20; uint32_t first_fraction; uint32_t first_history; uint32_t first_previous; uint32_t first_input; uint32_t first_input_previous; uint32_t second_fraction; uint32_t second_history; uint32_t second_previous; uint32_t second_input; uint32_t second_input_previous; uint32_t output_fraction; uint32_t output_history; uint32_t output_previous; uint32_t output_input; uint32_t output_input_previous; uint32_t noise_a; uint32_t noise_b; uint32_t amplitude; uint32_t attack_gate; uint32_t excitation_envelope; uint32_t excitation_cursor; uint32_t excitation_count; uint32_t gate; uint32_t attack_step; uint32_t ring_amplitude; uint32_t close_memory; uint32_t close_envelope; uint32_t close_decay; uint32_t reserved_3d; uint32_t reserved_3e; uint32_t reserved_3f; } mdkit_pi_hh_state_words;
++typedef md_pi_metal_words mdkit_pi_hh_state_words;
+ typedef union { mdkit_pi_hh_state_words voice; uint32_t state_words[64]; } mdkit_pi_hh_storage;
+ typedef struct mdkit_pi_hh {
+  mdkit_control_clock clock; mdkit_pi_hh_events events; unsigned pos, machine;
+--- a/audio/voices/mdkit_pi_ma.c
++++ b/audio/voices/mdkit_pi_ma.c
+@@ -8,6 +8,10 @@
+  * Synfact: generated from mdkit/src/pi/ma by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++/* Keep the PI hot code small when each track uses a different voice. */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
++#endif
+ #include "mdkit_pi_ma.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -189,6 +193,9 @@
+     e->queued[i] = mdkit_pi_ma_defaults[i];
+     e->last_raw[i] = (unsigned)mdkit_pi_ma_defaults[i] * 128u;
+   }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++  e->last_raw[0] = 1;
++#endif
+ }
+ static inline void mdkit_events_target(mdkit_pi_ma_events *e, unsigned count,
+                                        unsigned i, unsigned value) {
+@@ -2646,7 +2653,28 @@
+ 233337,231600,229863,228126,226389,224652,222915,221757,
+ 220020,218283,216546,215388,213651,212493,210756,209598,
+ };
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_ma_knobs.h"
++#endif
+ static void mdkit_pi_ma_packet(const float k[8],uint32_t out[6]){
++
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[4]) & 127u)) {
++        out[0]=mdkit_pi_ma_word0_knob[MD_CLK(k)[0] >> 7];
++#ifdef MD_ST_TABLES
++        /* Synfact: computed on the host by this same code (md-tables.c) */
++        { unsigned k_ = (unsigned)(0); MD_ST_DOMAIN(k_ < 1u, "pi_ma_gain", k_); out[1]=(uint32_t)md_mul_shift_exact((int32_t)md_pi_ma_gain_row[MD_CLK(k)[0]>>7], (int32_t)md_pi_ma_gain_col[MD_CLK(k)[2]>>7], 23); }
++#else
++        out[1]=mdkit_pi_ma_gain[((MD_CLK(k)[0]>>7))*128+(MD_CLK(k)[2]>>7)];
++#endif
++        out[2]=mdkit_pi_ma_word2_knob[MD_CLK(k)[1] >> 7];
++        out[3]=mdkit_pi_ma_word3_knob[MD_CLK(k)[2] >> 7];
++        out[4]=mdkit_pi_ma_word4_knob[MD_CLK(k)[4] >> 7];
++        out[5]=6342141;
++        return;
++    }
++#endif
++
+ out[0]=mdkit_pi_ma_word0(MD_CLK(k)[0]);
+ 
+ #ifdef MD_ST_TABLES
+@@ -2663,7 +2691,7 @@
+ }
+ 
+ 
+-static uint64_t ma_sub_round(uint64_t a, uint32_t x, uint32_t y) {
++static __attribute__((unused)) uint64_t ma_sub_round(uint64_t a, uint32_t x, uint32_t y) {
+   a = mdkit_sub(a, mdkit_mpy(x, y));
+   a = mdkit_add(a, UINT64_C(1) << 23);
+   if (!(a & MD_MASK24))
+@@ -2701,6 +2729,72 @@
+   mdkit_events_target(&((mdkit_pi_ma *)state)->events, 5, i, v);
+ }
+ static void ma_trigger(void *state) { ((mdkit_pi_ma *)state)->events.trigger = 1; }
++#if defined(MD_EMAC) && !defined(MD_ST_NO_NATIVE)
++/* Keep the MAC in fractional rounding mode throughout the hot loop.
++ * The grain and envelope products read six extra bits before truncating.
++ * A positive decay must lose at least one unit to reach exact zero. */
++static inline int32_t ma_mpy_round(int32_t x, int32_t y)
++{
++    int32_t result;
++    __asm__ volatile ("mac.l %1,%2,%%acc0\n\tmovclr.l %%acc0,%0"
++                      : "=d" (result) : "r" (x), "r" (y));
++    return result;
++}
++
++static inline int32_t ma_sub_round_word(int32_t a, int32_t x, int32_t y)
++{
++    int32_t result;
++    __asm__ volatile ("move.l %1,%%acc0\n\tmsac.l %2,%3,%%acc0\n\tmovclr.l %%acc0,%0"
++                      : "=d" (result) : "r" (a), "r" (MD_EX(x)), "r" (y));
++    return result;
++}
++
++static void ma_block(mdkit_pi_ma *s)
++{
++    int32_t grain = md_s(s->grain_level), envelope = md_s(s->envelope);
++    int32_t first = md_s(s->filter_a), second = md_s(s->filter_b);
++    if (!(grain | envelope | first | second)) {
++        /* All five signal words are zero. Advance the 24-bit Fibonacci
++         * noise generator by 32 samples and leave the signal path at zero. */
++        const uint32_t a = s->noise_a, b = s->noise_b;
++        s->noise_a = md_w24(1346269u * a + 2178309u * b);
++        s->noise_b = md_w24(2178309u * a + 3524578u * b);
++        md_pi_clear(s->block, sizeof s->block);
++        return;
++    }
++    uint32_t noise_a = s->noise_a << 8, noise_b = s->noise_b << 8;
++    const uint32_t noise_limit = s->grain_threshold << 8;
++    const int32_t memory = MD_EY(s->grain_memory), gain = md_s(s->output_gain);
++    const int32_t decay = MD_EY(s->decay);
++    const int32_t feedback_a = md_s(s->feedback_a), feedback_b = md_s(s->feedback_b);
++    __asm__ volatile ("move.l %0,%%macsr" :: "d" (0x30u));
++    for (unsigned i = 0; i < 32; ++i) {
++        const uint32_t next_noise = noise_a + noise_b;
++        noise_a = noise_b;
++        noise_b = next_noise;
++        const uint32_t magnitude = (int32_t)next_noise < 0 ? 0u - next_noise : next_noise;
++        grain = ma_mpy_round(MD_EX(grain), memory) >> 6;
++        if (magnitude <= noise_limit) grain += envelope;
++        if (grain > 0x7fffff) grain = 0x7fffff;
++        const int32_t sample = ma_mpy_round((int32_t)next_noise, grain);
++        const int32_t level = ma_mpy_round(MD_EX(sample), gain);
++        const int32_t stage = ma_sub_round_word(4 * level, first, feedback_a);
++        const int32_t filtered = md_sat(ma_sub_round_word(2 * stage, second, feedback_b));
++        s->block[i] = (uint32_t)md_sat(first - second);
++        second = first;
++        first = filtered;
++        const int32_t next = ma_mpy_round(MD_EX(envelope), decay) >> 6;
++        envelope = next == envelope && next ? next - 1 : next;
++    }
++    __asm__ volatile ("move.l %0,%%macsr" :: "d" (0x20u));
++    s->noise_a = noise_a >> 8;
++    s->noise_b = noise_b >> 8;
++    s->grain_level = md_w24(grain);
++    s->envelope = md_w24(envelope);
++    s->filter_a = md_w24(first);
++    s->filter_b = s->previous = md_w24(second);
++}
++#else
+ static void ma_block(mdkit_pi_ma *s) {
+   uint32_t noise[32];
+   uint64_t b = mdkit_from24(s->noise_a);
+@@ -2741,6 +2835,7 @@
+     s->envelope = mdkit_acc_to_word(b);
+   }
+ }
++#endif
+ #ifndef MD_ST_TARGET
+ static void ma_render(void *state, float *out, unsigned frames) {
+   mdkit_pi_ma *s = state;
+@@ -2768,11 +2863,16 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
++#else
++#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
++#endif
+ void md_st_pi_ma_render_words(void *state, int32_t *out, unsigned frames) {
+   mdkit_pi_ma *s = state;
+   while (frames) {
+     if (s->pos == 32) {
+-      unsigned e = mdkit_events_boundary(&s->clock, &s->events, 0);
++      unsigned e = MD_PI_RENDER_BOUNDARY(s);
+       if (e & MDKIT_PI_PUBLISH)
+         ma_packet(s);
+       if (e & MDKIT_PI_FIRST)
+@@ -2785,8 +2885,16 @@
+     unsigned n = 32 - s->pos;
+     if (n > frames)
+       n = frames;
++#if defined(MD_EMAC) && !defined(MD_ST_NO_NATIVE)
++    if (!s->events.triggered) {
++      for (unsigned i = 0; i < n; ++i) out[i] = 0;
++    } else if (s->pos || out != (int32_t *)(void *)s->block) {
++      for (unsigned i = 0; i < n; ++i) out[i] = (int32_t)s->block[s->pos + i];
++    }
++#else
+     if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+     else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */
++#endif
+     s->pos += n;
+     out += n;
+     frames -= n;
+@@ -2797,3 +2905,5 @@
+     "PI-MA", 68,        5,          names,    sizeof(mdkit_pi_ma),
+     ma_init, ma_target, ma_trigger, MD_ST_RENDER(ma_render), mdkit_pi_ma_defaults
+ };
++
++#undef MD_PI_RENDER_BOUNDARY
+--- a/audio/voices/mdkit_pi_ma.h
++++ b/audio/voices/mdkit_pi_ma.h
+@@ -8,7 +8,12 @@
+ #define MDKIT_PI_MA_H
+ #include "md-types.h"
+ #include "mdkit_voice.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_play_clock.h"
++typedef md_pi_play_events mdkit_pi_ma_events;
++#else
+ typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_ma_events;
++#endif
+ typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_ma_modal;
+ typedef struct mdkit_pi_ma {
+  mdkit_control_clock clock; mdkit_pi_ma_events events;
+--- a/audio/voices/mdkit_pi_ml.c
++++ b/audio/voices/mdkit_pi_ml.c
+@@ -8,7 +8,12 @@
+  * Synfact: generated from mdkit/src/pi/ml by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++/* Keep the PI hot code small when each track uses a different voice. */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
++#endif
+ #include "mdkit_pi_ml.h"
++#define MD_PI_BODY_QUARTER 1
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_SINE 1
+@@ -566,6 +571,9 @@
+     e->queued[i] = mdkit_pi_ml_defaults[i];
+     e->last_raw[i] = (unsigned)mdkit_pi_ml_defaults[i] * 128u;
+   }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++  e->last_raw[0] = 1;
++#endif
+ }
+ static inline void mdkit_events_target(mdkit_pi_ml_events *e, unsigned count,
+                                        unsigned i, unsigned value) {
+@@ -1016,7 +1024,24 @@
+  while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_ml_word5_start[mid]<=raw)low=mid;else high=mid;}
+  return (mdkit_pi_ml_word5_value[low]+mdkit_pi_ml_word5_delta[low]*(raw-mdkit_pi_ml_word5_start[low]))&0xffffff;
+ }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_ml_knobs.h"
++#endif
+ static void mdkit_pi_ml_packet(const float k[8],uint32_t out[7]){
++
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[3]) & 127u)) {
++        out[0]=mdkit_pi_ml_word0_knob[MD_CLK(k)[0] >> 7];
++        out[1]=mdkit_pi_ml_word1_knob[MD_CLK(k)[1] >> 7];
++        out[2]=mdkit_pi_ml_word2_knob[MD_CLK(k)[2] >> 7];
++        out[3]=mdkit_pi_ml_word3_knob[MD_CLK(k)[1] >> 7];
++        out[4]=mdkit_pi_ml_word4_knob[MD_CLK(k)[3] >> 7];
++        out[5]=mdkit_pi_ml_word5_knob[MD_CLK(k)[3] >> 7];
++        out[6]=mdkit_pi_ml_word6_knob[MD_CLK(k)[2] >> 7];
++        return;
++    }
++#endif
++
+  out[0]=mdkit_pi_ml_word0(MD_CLK(k)[0]);
+  out[1]=mdkit_pi_ml_word1(MD_CLK(k)[1]);
+  out[2]=mdkit_pi_ml_word2(MD_CLK(k)[2]);
+@@ -1150,11 +1175,16 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
++#else
++#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
++#endif
+ void md_st_pi_ml_render_words(void *state, int32_t *out, unsigned frames) {
+   mdkit_pi_ml *s = state;
+   while (frames) {
+     if (s->pos == 32) {
+-      unsigned e = mdkit_events_boundary(&s->clock, &s->events, 0);
++      unsigned e = MD_PI_RENDER_BOUNDARY(s);
+       if (e & MDKIT_PI_PUBLISH)
+         ml_controls(s);
+       if (e & MDKIT_PI_FIRST)
+@@ -1170,7 +1200,14 @@
+     unsigned n = 32 - s->pos;
+     if (n > frames)
+       n = frames;
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (s->events.triggered) {
++      if (s->pos || out != (int32_t *)(void *)s->block)
++        for (unsigned i = 0; i < n; ++i) out[i] = (int32_t)s->block[s->pos + i];
++    }
++#else
+     if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
++#endif
+     else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */
+     s->pos += n;
+     out += n;
+@@ -1182,3 +1219,5 @@
+     "PI-ML", 67,        4,          names,    sizeof(mdkit_pi_ml),
+     ml_init, ml_target, ml_trigger, MD_ST_RENDER(ml_render), mdkit_pi_ml_defaults
+ };
++
++#undef MD_PI_RENDER_BOUNDARY
+--- a/audio/voices/mdkit_pi_ml.h
++++ b/audio/voices/mdkit_pi_ml.h
+@@ -8,7 +8,12 @@
+ #define MDKIT_PI_ML_H
+ #include "md-types.h"
+ #include "mdkit_voice.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_play_clock.h"
++typedef md_pi_play_events mdkit_pi_ml_events;
++#else
+ typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_ml_events;
++#endif
+ typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_ml_modal;
+ typedef struct mdkit_pi_ml {
+  mdkit_control_clock clock; mdkit_pi_ml_events events; unsigned pos;
+@@ -16,6 +21,8 @@
+  uint32_t allpass_gain, mode_decay, amplitude, phase_lo, phase_hi, excitation_filter, attack;
+  uint32_t feedback_hi, feedback_prev, noise_a, noise_b, ring_a, ring_b, ring_c;
+  mdkit_pi_ml_modal body; uint32_t block[32];
++ uint32_t quarter_key[5];
++ int32_t quarter_coefficients[8][3];
+ } mdkit_pi_ml;
+ enum { MDKIT_PI_ML_PTCH, MDKIT_PI_ML_DEC, MDKIT_PI_ML_HARD, MDKIT_PI_ML_TENS, MDKIT_PI_ML_CONTROLS };
+ extern const mdkit_voice mdkit_voice_pi_ml;
+--- a/audio/voices/mdkit_pi_mt.c
++++ b/audio/voices/mdkit_pi_mt.c
+@@ -8,7 +8,12 @@
+  * Synfact: generated from mdkit/src/pi/mt by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++/* Keep the PI hot code small when each track uses a different voice. */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
++#endif
+ #include "mdkit_pi_mt.h"
++#define MD_PI_BODY_QUARTER 1
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_SINE 1
+@@ -455,6 +460,9 @@
+     e->queued[i] = mdkit_pi_mt_defaults[i];
+     e->last_raw[i] = (unsigned)mdkit_pi_mt_defaults[i] * 128u;
+   }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++  e->last_raw[0] = 1;
++#endif
+ }
+ static inline void mdkit_events_target(mdkit_pi_mt_events *e, unsigned count,
+                                        unsigned i, unsigned value) {
+@@ -948,7 +956,25 @@
+  return (mdkit_pi_mt_word5_value[low]+mdkit_pi_mt_word5_delta[low]*(raw-mdkit_pi_mt_word5_start[low]))&0xffffff;
+ }
+ static const uint32_t mdkit_pi_mt_size_damp[33]={5976727,5889071,5795914,5696946,5591853,5480326,5362068,5236795,5104249,4964202,4816471,4660928,4497514,4326257,4147291,3960875,3767423,3567528,3361998,3151886,2938533,2723610,2509155,2297625,2091930,1895464,1712122,1546285,1402772,1286732,1203475,1158225,1000000};
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_mt_knobs.h"
++#endif
+ static void mdkit_pi_mt_packet(const float k[8],uint32_t out[8]){
++
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[3] | MD_CLK(k)[4] | MD_CLK(k)[7] | MD_CLK(k)[6]) & 127u)) {
++        out[0]=mdkit_pi_mt_word0_knob[MD_CLK(k)[0] >> 7];
++        out[1]=mdkit_pi_mt_word1_knob[MD_CLK(k)[1] >> 7];
++        out[2]=mdkit_pi_mt_word2_knob[MD_CLK(k)[2] >> 7];
++        out[3]=mdkit_pi_mt_word3_knob[MD_CLK(k)[3] >> 7];
++        out[4]=mdkit_pi_mt_word4_knob[MD_CLK(k)[4] >> 7];
++        out[5]=mdkit_pi_mt_word5_knob[MD_CLK(k)[7] >> 7];
++        out[6]=mdkit_pi_mt_word6_knob[MD_CLK(k)[6] >> 7];
++        unsigned index=(MD_CLK(k)[6]>>10)+(MD_CLK(k)[5]>>9);out[7]=mdkit_pi_mt_size_damp[index>32?32:index];
++        return;
++    }
++#endif
++
+ out[0]=mdkit_pi_mt_word0(MD_CLK(k)[0]);
+ out[1]=mdkit_pi_mt_word1(MD_CLK(k)[1]);
+ out[2]=mdkit_pi_mt_word2(MD_CLK(k)[2]);
+@@ -1001,12 +1027,36 @@
+  for(unsigned i=0;i<32;++i)s->block[i]=w[0x40+i];
+ }
+ #endif
++#if defined(MD_PI_BODY_QUARTER) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_PCM(word) ((int32_t)(word))
++#else
++#define MD_PI_PCM(word) md_s(word)
++#endif
+ #ifndef MD_ST_TARGET
+-static void mt_render(void*state,float*out,unsigned frames){mdkit_pi_mt*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)mt_controls(s);if(e&MDKIT_PI_FIRST)mt_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x143691;s->phase_lo=0;s->excitation_fast=0x7fffac;}mt_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)mdkit_s24(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
++static void mt_render(void*state,float*out,unsigned frames){mdkit_pi_mt*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)mt_controls(s);if(e&MDKIT_PI_FIRST)mt_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x143691;s->phase_lo=0;s->excitation_fast=0x7fffac;}mt_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)MD_PI_PCM(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
+ #endif
+ /* Synfact: the same render, the words themselves */
+-void md_st_pi_mt_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_mt*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)mt_controls(s);if(e&MDKIT_PI_FIRST)mt_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x143691;s->phase_lo=0;s->excitation_fast=0x7fffac;}mt_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+-    else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */frames-=n;out+=n;s->pos+=n;}}
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
++#else
++#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
++#endif
++void md_st_pi_mt_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_mt*s=state;while(frames){if(s->pos==32){unsigned e=MD_PI_RENDER_BOUNDARY(s);if(e&MDKIT_PI_PUBLISH)mt_controls(s);if(e&MDKIT_PI_FIRST)mt_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x143691;s->phase_lo=0;s->excitation_fast=0x7fffac;}mt_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;
++#if defined(MD_PI_BODY_QUARTER) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++    if (!s->events.triggered) {
++        for (unsigned i = 0; i < n; ++i) out[i] = 0;
++    } else if (s->pos || out != (int32_t *)(void *)s->block) {
++        for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    }
++#else
++if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    else for (unsigned i = 0; i < n; ++i) out[i] = 0;
++#endif
++   frames-=n;out+=n;s->pos+=n;}}
+ static const char*const names[]={"PTCH","DEC","HARD","HAMR","TUNE","DAMP","SIZE","POS"};
+ const mdkit_voice mdkit_voice_pi_mt={"PI-MT",66,8,names,sizeof(mdkit_pi_mt),mt_init,mt_target,mt_trigger,MD_ST_RENDER(mt_render), mdkit_pi_mt_defaults
+ };
++
++#undef MD_PI_PCM
++
++#undef MD_PI_RENDER_BOUNDARY
+--- a/audio/voices/mdkit_pi_mt.h
++++ b/audio/voices/mdkit_pi_mt.h
+@@ -8,7 +8,12 @@
+ #define MDKIT_PI_MT_H
+ #include "md-types.h"
+ #include "mdkit_voice.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_play_clock.h"
++typedef md_pi_play_events mdkit_pi_mt_events;
++#else
+ typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_mt_events;
++#endif
+ typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_mt_modal;
+ typedef struct mdkit_pi_mt {
+  mdkit_control_clock clock; mdkit_pi_mt_events events; mdkit_pi_mt_modal body; unsigned pos, variant;
+@@ -17,6 +22,8 @@
+  uint32_t feedback, feedback_previous, noise_a, noise_b, rattle_threshold, rattle_gate, rattle_tension, noise_filter;
+  uint32_t block[32];
+  uint32_t table_key[3], tables[24];   /* Synfact: valid, POS, TUNE; the words (native/pi_mt_block.c) */
++ uint32_t quarter_key[3];
++ int32_t quarter_coefficients[8][3];
+ } mdkit_pi_mt;
+ enum { MDKIT_PI_MT_PTCH, MDKIT_PI_MT_DEC, MDKIT_PI_MT_HARD, MDKIT_PI_MT_HAMR, MDKIT_PI_MT_TUNE, MDKIT_PI_MT_DAMP, MDKIT_PI_MT_SIZE, MDKIT_PI_MT_POS, MDKIT_PI_MT_CONTROLS };
+ extern const mdkit_voice mdkit_voice_pi_mt;
+--- a/audio/voices/mdkit_pi_rc.c
++++ b/audio/voices/mdkit_pi_rc.c
+@@ -8,7 +8,14 @@
+  * Synfact: generated from mdkit/src/pi/rc by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++/* Keep the PI hot code small when each track uses a different voice. */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
++#endif
+ #include "mdkit_pi_rc.h"
++#define MD_PI_METAL_DIRECT_FILTER 1
++#define MD_PI_METAL_SHORT_DELAY 1
++#define MD_PI_METAL_FREE_PULSE 1
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_SINE 1
+@@ -244,6 +251,9 @@
+     e->queued[i] = mdkit_pi_rc_defaults[i];
+     e->last_raw[i] = (unsigned)mdkit_pi_rc_defaults[i] * 128u;
+   }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++  e->last_raw[0] = 1;
++#endif
+ }
+ static inline void mdkit_events_target(mdkit_pi_rc_events *e, unsigned count,
+                                        unsigned i, unsigned value) {
+@@ -721,7 +731,7 @@
+  uint32_t lookup=s->storage.voice.ring,scale=500;
+  if(s->machine==70){lookup=mdkit_acc_to_word(mdkit_add(mdkit_mpy(s->storage.voice.hardness,0x7fdf3b),mdkit_from24(lookup)));scale=511;}
+  if(s->machine!=72&&mdkit_s24(s->storage.voice.ring_amplitude)<84)lookup=0xccccd;
+- unsigned index=mdkit_acc_to_word(mdkit_mpy(scale,lookup));s->fraction[0]=metal_product(metal_read(s,0,0x142b49+index),0x5a827a);
++ unsigned index=mdkit_acc_to_word(mdkit_mpy(scale,lookup));s->fraction[0]=metal_product(index<512u ? rc_env(index) : metal_read(s,0,0x142b49+index),0x5a827a);
+  s->fraction[7]=mdkit_acc_to_word(mdkit_mac(mdkit_from24(0x733333),0xccccd,s->storage.voice.coupling_gain));
+  static const uint32_t ride_steps[4]={0xffff83,0xffff95,0xffffa9,0xffffbf};
+  static const uint32_t cymbal_steps[4]={0xffff07,0xffff7b,0xffff8b,0xffffb7};
+@@ -815,9 +825,9 @@
+ };
+ #endif
+ static uint32_t mdkit_pi_rc_word0(unsigned raw){
+- unsigned low=0,high=256;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rc_word0_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_rc_word0_value[low]+mdkit_pi_rc_word0_delta[low]*(raw-mdkit_pi_rc_word0_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=256u)i=255u;
++ return (mdkit_pi_rc_word0_value[i]+mdkit_pi_rc_word0_delta[i]*(raw-mdkit_pi_rc_word0_start[i]))&0xffffffu;
+ }
+ #ifdef MD_ST_TABLES
+ #define mdkit_pi_rc_word4_start md_shared_pi_bd_word0_start  /* Synfact: kept once (md-tables.c) */
+@@ -900,9 +910,9 @@
+ };
+ #endif
+ static uint32_t mdkit_pi_rc_word4(unsigned raw){
+- unsigned low=0,high=256;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rc_word4_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_rc_word4_value[low]+mdkit_pi_rc_word4_delta[low]*(raw-mdkit_pi_rc_word4_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=256u)i=255u;
++ return (mdkit_pi_rc_word4_value[i]+mdkit_pi_rc_word4_delta[i]*(raw-mdkit_pi_rc_word4_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_rc_word1_start[231]={
+ 0,72,143,214,285,356,427,498,569,640,712,783,
+@@ -978,10 +988,24 @@
+ 0,0,0,
+ };
+ #endif
++static const uint8_t mdkit_pi_rc_word1_bucket[129]={
++    0,1,3,5,7,9,10,12,14,16,18,19,21,23,25,27,
++    28,30,32,34,36,37,39,41,43,45,46,48,50,52,54,55,
++    57,59,61,63,64,66,68,70,72,73,75,77,79,81,82,84,
++    86,88,90,91,93,95,97,99,100,102,104,106,108,109,111,113,
++    115,117,118,120,122,124,126,127,129,131,133,135,136,138,140,142,
++    144,145,147,149,151,153,154,156,158,160,162,163,165,167,169,171,
++    172,174,176,178,180,181,183,185,187,189,190,192,194,196,198,199,
++    201,203,205,207,208,210,212,214,216,217,219,221,223,225,226,228,
++    230,
++};
+ static uint32_t mdkit_pi_rc_word1(unsigned raw){
+- unsigned low=0,high=231;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rc_word1_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_rc_word1_value[low]+mdkit_pi_rc_word1_delta[low]*(raw-mdkit_pi_rc_word1_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_rc_word1_bucket[bucket];
++ const unsigned end=mdkit_pi_rc_word1_bucket[bucket+1];
++ while(i<end&&mdkit_pi_rc_word1_start[i+1]<=raw)++i;
++ return (mdkit_pi_rc_word1_value[i]+mdkit_pi_rc_word1_delta[i]*(raw-mdkit_pi_rc_word1_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_rc_word2_start[1]={
+ 0,
+@@ -993,9 +1017,9 @@
+ 16776704,
+ };
+ static uint32_t mdkit_pi_rc_word2(unsigned raw){
+- unsigned low=0,high=1;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rc_word2_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_rc_word2_value[low]+mdkit_pi_rc_word2_delta[low]*(raw-mdkit_pi_rc_word2_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=1u)i=0u;
++ return (mdkit_pi_rc_word2_value[i]+mdkit_pi_rc_word2_delta[i]*(raw-mdkit_pi_rc_word2_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_rc_word3_start[1]={
+ 0,
+@@ -1007,9 +1031,9 @@
+ 64,
+ };
+ static uint32_t mdkit_pi_rc_word3(unsigned raw){
+- unsigned low=0,high=1;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rc_word3_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_rc_word3_value[low]+mdkit_pi_rc_word3_delta[low]*(raw-mdkit_pi_rc_word3_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=1u)i=0u;
++ return (mdkit_pi_rc_word3_value[i]+mdkit_pi_rc_word3_delta[i]*(raw-mdkit_pi_rc_word3_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_rc_word5_start[1]={
+ 0,
+@@ -1021,9 +1045,9 @@
+ 512,
+ };
+ static uint32_t mdkit_pi_rc_word5(unsigned raw){
+- unsigned low=0,high=1;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rc_word5_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_rc_word5_value[low]+mdkit_pi_rc_word5_delta[low]*(raw-mdkit_pi_rc_word5_start[low]))&0xffffff;
++ unsigned i=raw>>6;
++ if(i>=1u)i=0u;
++ return (mdkit_pi_rc_word5_value[i]+mdkit_pi_rc_word5_delta[i]*(raw-mdkit_pi_rc_word5_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_rc_word6_start[128]={
+ 0,128,256,384,512,640,768,896,1024,1152,1280,1408,
+@@ -1072,10 +1096,24 @@
+ 0,0,0,0,0,0,0,0,
+ };
+ #endif
++static const uint8_t mdkit_pi_rc_word6_bucket[129]={
++    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
++    16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,
++    32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,
++    48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,
++    64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,
++    80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,
++    96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,
++    112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,
++    127,
++};
+ static uint32_t mdkit_pi_rc_word6(unsigned raw){
+- unsigned low=0,high=128;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rc_word6_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_rc_word6_value[low]+mdkit_pi_rc_word6_delta[low]*(raw-mdkit_pi_rc_word6_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_rc_word6_bucket[bucket];
++ const unsigned end=mdkit_pi_rc_word6_bucket[bucket+1];
++ while(i<end&&mdkit_pi_rc_word6_start[i+1]<=raw)++i;
++ return (mdkit_pi_rc_word6_value[i]+mdkit_pi_rc_word6_delta[i]*(raw-mdkit_pi_rc_word6_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_rc_word7_start[128]={
+ 0,128,256,384,512,640,768,896,1024,1152,1280,1408,
+@@ -1124,10 +1162,24 @@
+ 0,0,0,0,0,0,0,0,
+ };
+ #endif
++static const uint8_t mdkit_pi_rc_word7_bucket[129]={
++    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
++    16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,
++    32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,
++    48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,
++    64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,
++    80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,
++    96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,
++    112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,
++    127,
++};
+ static uint32_t mdkit_pi_rc_word7(unsigned raw){
+- unsigned low=0,high=128;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rc_word7_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_rc_word7_value[low]+mdkit_pi_rc_word7_delta[low]*(raw-mdkit_pi_rc_word7_start[low]))&0xffffff;
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_rc_word7_bucket[bucket];
++ const unsigned end=mdkit_pi_rc_word7_bucket[bucket+1];
++ while(i<end&&mdkit_pi_rc_word7_start[i+1]<=raw)++i;
++ return (mdkit_pi_rc_word7_value[i]+mdkit_pi_rc_word7_delta[i]*(raw-mdkit_pi_rc_word7_start[i]))&0xffffffu;
+ }
+ static const uint16_t mdkit_pi_rc_word8_start[229]={
+ 0,72,143,214,285,356,427,498,569,640,712,783,
+@@ -1203,12 +1255,45 @@
+ 0,
+ };
+ #endif
++static const uint8_t mdkit_pi_rc_word8_bucket[129]={
++    0,1,3,5,7,9,10,12,14,16,18,19,21,23,25,27,
++    28,30,32,34,36,37,39,41,43,45,46,48,50,52,54,55,
++    57,59,61,63,64,66,68,70,72,73,75,77,79,81,82,84,
++    86,88,90,91,93,95,97,99,100,102,104,106,108,109,111,113,
++    115,117,118,120,122,124,126,127,129,131,133,135,136,138,140,142,
++    144,145,147,149,151,153,154,156,158,160,162,163,165,167,169,171,
++    172,174,176,178,180,181,183,185,187,189,190,192,194,196,198,199,
++    201,203,205,207,208,210,212,214,216,217,219,221,223,225,226,228,
++    228,
++};
+ static uint32_t mdkit_pi_rc_word8(unsigned raw){
+- unsigned low=0,high=229;
+- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rc_word8_start[mid]<=raw)low=mid;else high=mid;}
+- return (mdkit_pi_rc_word8_value[low]+mdkit_pi_rc_word8_delta[low]*(raw-mdkit_pi_rc_word8_start[low]))&0xffffff;
+-}
++ unsigned bucket=raw>>7;
++ if(bucket>127u)bucket=127u;
++ unsigned i=mdkit_pi_rc_word8_bucket[bucket];
++ const unsigned end=mdkit_pi_rc_word8_bucket[bucket+1];
++ while(i<end&&mdkit_pi_rc_word8_start[i+1]<=raw)++i;
++ return (mdkit_pi_rc_word8_value[i]+mdkit_pi_rc_word8_delta[i]*(raw-mdkit_pi_rc_word8_start[i]))&0xffffffu;
++}
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_rc_knobs.h"
++#endif
+ static void mdkit_pi_rc_packet(const float k[8],uint32_t out[9]){
++
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[3] | MD_CLK(k)[4] | MD_CLK(k)[5] | MD_CLK(k)[6] | MD_CLK(k)[7]) & 127u)) {
++        out[0]=mdkit_pi_rc_word0_knob[MD_CLK(k)[0] >> 7];
++        out[1]=mdkit_pi_rc_word1_knob[MD_CLK(k)[1] >> 7];
++        out[2]=mdkit_pi_rc_word2_knob[MD_CLK(k)[2] >> 7];
++        out[3]=mdkit_pi_rc_word3_knob[MD_CLK(k)[3] >> 7];
++        out[4]=mdkit_pi_rc_word4_knob[MD_CLK(k)[0] >> 7];
++        out[5]=mdkit_pi_rc_word5_knob[MD_CLK(k)[4] >> 7];
++        out[6]=mdkit_pi_rc_word6_knob[MD_CLK(k)[5] >> 7];
++        out[7]=mdkit_pi_rc_word7_knob[MD_CLK(k)[6] >> 7];
++        out[8]=mdkit_pi_rc_word8_knob[MD_CLK(k)[7] >> 7];
++        return;
++    }
++#endif
++
+  out[0]=mdkit_pi_rc_word0(MD_CLK(k)[0]);
+  out[1]=mdkit_pi_rc_word1(MD_CLK(k)[1]);
+  out[2]=mdkit_pi_rc_word2(MD_CLK(k)[2]);
+@@ -1249,26 +1334,63 @@
+  metal_output(s,complement);
+ }
+ #endif
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_PCM(word) ((int32_t)(word))
++#else
++#define MD_PI_PCM(word) md_s(word)
++#endif
+ #ifndef MD_ST_TARGET
+ static void render(void*state,float*out,unsigned frames){mdkit_pi_rc*s=state;
+  while(frames){if(s->pos==32){unsigned event=mdkit_events_boundary(&s->clock,&s->events,0);
+   if(event&MDKIT_PI_PUBLISH)controls(s);if(event&MDKIT_PI_FIRST)metal_activate(s);if(event&MDKIT_PI_TRIGGER)activate_note(s);
+-  block(s);for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];s->pos=0;}
++  block(s);
++#if !defined(MD_PI_HALF) || !defined(MD_AP_STRUCT) || defined(MD_ST_NO_NATIVE)
++  for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];
++#endif
++  s->pos=0;}
+   unsigned n=32-s->pos;if(n>frames)n=frames;
+-  for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)mdkit_s24(s->block[s->pos + i]) / 8388608.0f : 0.0f;
++  for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)MD_PI_PCM(s->block[s->pos + i]) / 8388608.0f : 0.0f;
+   s->pos+=n;frames-=n;out+=n;}
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
++#else
++#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
++#endif
+ void md_st_pi_rc_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_rc*s=state;
+- while(frames){if(s->pos==32){unsigned event=mdkit_events_boundary(&s->clock,&s->events,0);
++ while(frames){if(s->pos==32){unsigned event=MD_PI_RENDER_BOUNDARY(s);
+   if(event&MDKIT_PI_PUBLISH)controls(s);if(event&MDKIT_PI_FIRST)metal_activate(s);if(event&MDKIT_PI_TRIGGER)activate_note(s);
+-  block(s);for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];s->pos=0;}
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++  /* The first trigger seeds the noise and resets the zero delay network. */
++  if (s->events.triggered) block(s);
++#else
++  block(s);
++#endif
++#if !defined(MD_PI_HALF) || !defined(MD_AP_STRUCT) || defined(MD_ST_NO_NATIVE)
++  for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];
++#endif
++  s->pos=0;}
+   unsigned n=32-s->pos;if(n>frames)n=frames;
+-  if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+-    else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */
++
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++    if (!s->events.triggered) {
++        for (unsigned i = 0; i < n; ++i) out[i] = 0;
++    } else if (s->pos || out != (int32_t *)(void *)s->block) {
++        for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    }
++#else
++  if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    else for (unsigned i = 0; i < n; ++i) out[i] = 0;
++#endif
++
+   s->pos+=n;frames-=n;out+=n;}
+ }
+ static const char*const names[]={"PTCH","DEC","HARD","RING","AG","AU","BR","GRAB"};
+ const mdkit_voice mdkit_voice_pi_rc={"PI-RC",70,8,names,sizeof(mdkit_pi_rc),init,target,trigger,MD_ST_RENDER(render), mdkit_pi_rc_defaults
+ };
++
++#undef MD_PI_PCM
++
++#undef MD_PI_RENDER_BOUNDARY
+--- a/audio/voices/mdkit_pi_rc.h
++++ b/audio/voices/mdkit_pi_rc.h
+@@ -8,9 +8,15 @@
+ #define MDKIT_PI_RC_H
+ #include "md-types.h"
+ #include "mdkit_voice.h"
++#include "md-pi-metal.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_play_clock.h"
++typedef md_pi_play_events mdkit_pi_rc_events;
++#else
+ typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_rc_events;
++#endif
+ typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_rc_modal;
+-typedef struct { uint32_t unused; uint32_t pitch; uint32_t decay; uint32_t hardness; uint32_t ring; uint32_t window_step; uint32_t coupling_gain; uint32_t coupling_angle; uint32_t brightness; uint32_t grab; uint32_t reserved_0a; uint32_t reserved_0b; uint32_t reserved_0c; uint32_t reserved_0d; uint32_t reserved_0e; uint32_t reserved_0f; uint32_t impulse_step; uint32_t excitation_decay; uint32_t excitation_threshold; uint32_t window_budget; uint32_t page_a; uint32_t page_b; uint32_t page_c; uint32_t page_d; uint32_t reserved_18; uint32_t reserved_19; uint32_t reserved_1a; uint32_t reserved_1b; uint32_t delay_history_a; uint32_t delay_history_b; uint32_t delay_history_c; uint32_t delay_history_d; uint32_t reserved_20; uint32_t first_fraction; uint32_t first_history; uint32_t first_previous; uint32_t first_input; uint32_t first_input_previous; uint32_t second_fraction; uint32_t second_history; uint32_t second_previous; uint32_t second_input; uint32_t second_input_previous; uint32_t output_fraction; uint32_t output_history; uint32_t output_previous; uint32_t output_input; uint32_t output_input_previous; uint32_t noise_a; uint32_t noise_b; uint32_t amplitude; uint32_t attack_gate; uint32_t excitation_envelope; uint32_t excitation_cursor; uint32_t excitation_count; uint32_t gate; uint32_t attack_step; uint32_t ring_amplitude; uint32_t close_memory; uint32_t close_envelope; uint32_t close_decay; uint32_t reserved_3d; uint32_t reserved_3e; uint32_t reserved_3f; } mdkit_pi_rc_state_words;
++typedef md_pi_metal_words mdkit_pi_rc_state_words;
+ typedef union { mdkit_pi_rc_state_words voice; uint32_t state_words[64]; } mdkit_pi_rc_storage;
+ typedef struct mdkit_pi_rc {
+  mdkit_control_clock clock; mdkit_pi_rc_events events; unsigned pos, machine;
+--- a/audio/voices/mdkit_pi_rs.c
++++ b/audio/voices/mdkit_pi_rs.c
+@@ -8,7 +8,12 @@
+  * Synfact: generated from mdkit/src/pi/rs by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++/* Keep the PI hot code small when each track uses a different voice. */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
++#endif
+ #include "mdkit_pi_rs.h"
++#define MD_PI_AIR 2
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_SINE 1
+@@ -325,6 +330,9 @@
+     e->queued[i] = mdkit_pi_rs_defaults[i];
+     e->last_raw[i] = (unsigned)mdkit_pi_rs_defaults[i] * 128u;
+   }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++  e->last_raw[0] = 1;
++#endif
+ }
+ static inline void mdkit_events_target(mdkit_pi_rs_events *e, unsigned count,
+                                        unsigned i, unsigned value) {
+@@ -2891,7 +2899,25 @@
+  while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_rs_word6_start[mid]<=raw)low=mid;else high=mid;}
+  return (mdkit_pi_rs_word6_value[low]+mdkit_pi_rs_word6_delta[low]*(raw-mdkit_pi_rs_word6_start[low]))&0xffffff;
+ }
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_rs_knobs.h"
++#endif
+ static void mdkit_pi_rs_packet(const float k[8],uint32_t out[8]){
++
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[4] | MD_CLK(k)[5] | MD_CLK(k)[3]) & 127u)) {
++        out[0]=mdkit_pi_rs_word0_knob[MD_CLK(k)[0] >> 7];
++        out[1]=mdkit_pi_rs_word1_knob[MD_CLK(k)[1] >> 7];
++        out[2]=mdkit_pi_rs_word2_knob[MD_CLK(k)[2] >> 7];
++        out[3]=0;
++        out[4]=0;
++        out[5]=mdkit_pi_rs_word5_knob[MD_CLK(k)[4] >> 7];
++        out[6]=mdkit_pi_rs_word6_knob[MD_CLK(k)[5] >> 7];
++        out[7]=mdkit_pi_rs_word7_knob[MD_CLK(k)[3] >> 7];
++        return;
++    }
++#endif
++
+  out[0]=mdkit_pi_rs_word0(MD_CLK(k)[0]);
+  out[1]=mdkit_pi_rs_word1(MD_CLK(k)[1]);
+  out[2]=mdkit_pi_rs_word2(MD_CLK(k)[2]);
+@@ -2937,12 +2963,36 @@
+  drum_modes(s,drum_coefficients(s,y[0xfe]));
+ }
+ #endif
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_PCM(word) ((int32_t)(word))
++#else
++#define MD_PI_PCM(word) md_s(word)
++#endif
+ #ifndef MD_ST_TARGET
+-static void rs_render(void*state,float*out,unsigned frames){mdkit_pi_rs*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)rs_controls(s);if(e&MDKIT_PI_FIRST)rs_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x144cb2;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}rs_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)mdkit_s24(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
++static void rs_render(void*state,float*out,unsigned frames){mdkit_pi_rs*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)rs_controls(s);if(e&MDKIT_PI_FIRST)rs_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x144cb2;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}rs_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)MD_PI_PCM(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
+ #endif
+ /* Synfact: the same render, the words themselves */
+-void md_st_pi_rs_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_rs*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)rs_controls(s);if(e&MDKIT_PI_FIRST)rs_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x144cb2;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}rs_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+-    else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */frames-=n;out+=n;s->pos+=n;}}
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
++#else
++#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
++#endif
++void md_st_pi_rs_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_rs*s=state;while(frames){if(s->pos==32){unsigned e=MD_PI_RENDER_BOUNDARY(s);if(e&MDKIT_PI_PUBLISH)rs_controls(s);if(e&MDKIT_PI_FIRST)rs_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x144cb2;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}rs_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++    if (!s->events.triggered) {
++        for (unsigned i = 0; i < n; ++i) out[i] = 0;
++    } else if (s->pos || out != (int32_t *)(void *)s->block) {
++        for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    }
++#else
++if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    else for (unsigned i = 0; i < n; ++i) out[i] = 0;
++#endif
++   frames-=n;out+=n;s->pos+=n;}}
+ static const char*const names[]={"PTCH","DEC","HARD","RING","RVOL","RDEC"};
+ const mdkit_voice mdkit_voice_pi_rs={"PI-RS",69,6,names,sizeof(mdkit_pi_rs),rs_init,rs_target,rs_trigger,MD_ST_RENDER(rs_render), mdkit_pi_rs_defaults
+ };
++
++#undef MD_PI_PCM
++
++#undef MD_PI_RENDER_BOUNDARY
+--- a/audio/voices/mdkit_pi_rs.h
++++ b/audio/voices/mdkit_pi_rs.h
+@@ -8,7 +8,12 @@
+ #define MDKIT_PI_RS_H
+ #include "md-types.h"
+ #include "mdkit_voice.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_play_clock.h"
++typedef md_pi_play_events mdkit_pi_rs_events;
++#else
+ typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_rs_events;
++#endif
+ typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_rs_modal;
+ typedef struct mdkit_pi_rs {
+  mdkit_control_clock clock; mdkit_pi_rs_events events; mdkit_pi_rs_modal body; unsigned pos, variant;
+@@ -17,6 +22,7 @@
+  uint32_t feedback, feedback_previous, noise_a, noise_b, rattle_threshold, rattle_gate, rattle_tension, noise_filter;
+  uint32_t block[32];
+  uint32_t coef_key[5];   /* valid variant, PTCH, DEC, mode gain, envelope pitch */
++ int32_t quarter_damping[8][3]; /* mode damping and squared pole */
+  int32_t half_coefficients[8][3];   /* EMAC operands for the half-rate modes */
+ } mdkit_pi_rs;
+ enum { MDKIT_PI_RS_PTCH, MDKIT_PI_RS_DEC, MDKIT_PI_RS_HARD, MDKIT_PI_RS_RING, MDKIT_PI_RS_RVOL, MDKIT_PI_RS_RDEC, MDKIT_PI_RS_CONTROLS };
+--- a/audio/voices/mdkit_pi_sd.c
++++ b/audio/voices/mdkit_pi_sd.c
+@@ -8,7 +8,12 @@
+  * Synfact: generated from mdkit/src/pi/sd by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++/* Keep the PI hot code small when each track uses a different voice. */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
++#endif
+ #include "mdkit_pi_sd.h"
++#define MD_PI_AIR 2
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+ #define MD_AP_SINE 1
+@@ -3119,12 +3124,36 @@
+  drum_modes(s,drum_coefficients(s,y[0xfe]));
+ }
+ #endif
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_PCM(word) ((int32_t)(word))
++#else
++#define MD_PI_PCM(word) md_s(word)
++#endif
+ #ifndef MD_ST_TARGET
+-static void sd_render(void*state,float*out,unsigned frames){mdkit_pi_sd*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)sd_controls(s);if(e&MDKIT_PI_FIRST)sd_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x142f4b;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}sd_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)mdkit_s24(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
++static void sd_render(void*state,float*out,unsigned frames){mdkit_pi_sd*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)sd_controls(s);if(e&MDKIT_PI_FIRST)sd_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x142f4b;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}sd_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)MD_PI_PCM(s->block[s->pos + i]) / 8388608.0f : 0.0f;frames-=n;out+=n;s->pos+=n;}}
+ #endif
+ /* Synfact: the same render, the words themselves */
+-void md_st_pi_sd_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_sd*s=state;while(frames){if(s->pos==32){unsigned e=mdkit_events_boundary(&s->clock,&s->events,0);if(e&MDKIT_PI_PUBLISH)sd_controls(s);if(e&MDKIT_PI_FIRST)sd_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x142f4b;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}sd_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+-    else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */frames-=n;out+=n;s->pos+=n;}}
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
++#else
++#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
++#endif
++void md_st_pi_sd_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_sd*s=state;while(frames){if(s->pos==32){unsigned e=MD_PI_RENDER_BOUNDARY(s);if(e&MDKIT_PI_PUBLISH)sd_controls(s);if(e&MDKIT_PI_FIRST)sd_activate(s);if(e&MDKIT_PI_TRIGGER){s->phase_hi=0x142f4b;s->phase_lo=s->rattle_gate=0;s->excitation_fast=s->excitation_slow=s->rattle_tension=s->rattle_threshold=0x7fffff;}sd_block(s);s->pos=0;}unsigned n=32-s->pos;if(n>frames)n=frames;
++#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
++    if (!s->events.triggered) {
++        for (unsigned i = 0; i < n; ++i) out[i] = 0;
++    } else if (s->pos || out != (int32_t *)(void *)s->block) {
++        for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    }
++#else
++if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
++    else for (unsigned i = 0; i < n; ++i) out[i] = 0;
++#endif
++   frames-=n;out+=n;s->pos+=n;}}
+ static const char*const names[]={"PTCH","DEC","HARD","RING","TENS","RVOL","RDEC"};
+ const mdkit_voice mdkit_voice_pi_sd={"PI-SD",65,7,names,sizeof(mdkit_pi_sd),sd_init,sd_target,sd_trigger,MD_ST_RENDER(sd_render), mdkit_pi_sd_defaults
+ };
++
++#undef MD_PI_PCM
++
++#undef MD_PI_RENDER_BOUNDARY
+--- a/audio/voices/mdkit_pi_sd.h
++++ b/audio/voices/mdkit_pi_sd.h
+@@ -8,7 +8,12 @@
+ #define MDKIT_PI_SD_H
+ #include "md-types.h"
+ #include "mdkit_voice.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
++#include "../native/pi_play_clock.h"
++typedef md_pi_play_events mdkit_pi_sd_events;
++#else
+ typedef struct { uint32_t queued[8], last_raw[8]; unsigned targets, trigger, triggered; } mdkit_pi_sd_events;
++#endif
+ typedef struct { uint32_t work[512], fraction[512], history[8][3]; } mdkit_pi_sd_modal;
+ typedef struct mdkit_pi_sd {
+  mdkit_control_clock clock; mdkit_pi_sd_events events; mdkit_pi_sd_modal body; unsigned pos, variant;
+@@ -17,6 +22,7 @@
+  uint32_t feedback, feedback_previous, noise_a, noise_b, rattle_threshold, rattle_gate, rattle_tension, noise_filter;
+  uint32_t block[32];
+  uint32_t coef_key[5];   /* valid variant, PTCH, DEC, mode gain, envelope pitch */
++ int32_t quarter_damping[8][3]; /* mode damping and squared pole */
+  int32_t half_coefficients[8][3];   /* EMAC operands for the half-rate modes */
+ } mdkit_pi_sd;
+ enum { MDKIT_PI_SD_PTCH, MDKIT_PI_SD_DEC, MDKIT_PI_SD_HARD, MDKIT_PI_SD_RING, MDKIT_PI_SD_TENS, MDKIT_PI_SD_RVOL, MDKIT_PI_SD_RDEC, MDKIT_PI_SD_CONTROLS };
+--- a/audio/voices/mdkit_trx_b2.c
++++ b/audio/voices/mdkit_trx_b2.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/b2 by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_b2.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -120,7 +123,11 @@
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+ static uint32_t b2_local_sine(uint16_t index)
+ {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    return md_trx_sine_word(index);
++#else
+     return md_sine_word(&md_trx_b2_sine, index);
++#endif
+ }
+ #else
+ static uint32_t b2_local_sine(uint16_t index){double y=8388608.0*b2_local_sin(6.283185307179586476925286766559*(double)(index&32767u)/32768.0);int64_t v=(int64_t)(y+(y<0?-0.5:0.5));if(v>8388607)v=8388607;if(v< -8388608)v=-8388608;return (uint32_t)v&MD_MASK24;}
+@@ -529,6 +536,59 @@
+ 
+ static void b2_block(mdkit_trx_b2 *s)
+ {
++#ifdef MD_EMAC
++    const int32_t ramp_decay = MD_EY(0x7fef9e), tick_decay = MD_EY(0x733333);
++    uint32_t phase = s->phase, first = s->noise_a, second = s->noise_b;
++    int32_t ramp = md_s(s->ramp), amplitude = md_s(s->amplitude), tick = md_s(s->tick);
++    int32_t attack = md_s(s->attack_step);
++    const uint32_t pitch = s->pitch;
++    const int32_t bias = md_s(s->dirt_bias);
++    const uint32_t dirt_mask = ~((1u << (s->dirt_shift & 31u)) - 1u);
++    const int32_t noise_gain = md_word_mpy_exact(md_s(s->noise_amplitude),0x75c28f);
++    const int32_t noise_operand = noise_gain * 8;
++    const int32_t hold = md_word_mpy_exact(md_s(s->hold_decay),md_s(s->hold));
++    const int32_t envelope_decay = MD_EY(hold >= 0x147ae ? 0x7ffff8u : s->decay);
++    const int32_t warp[4] = { -md_s(s->warp[0]), md_s(s->warp[1]), -md_s(s->warp[2]), md_s(s->warp[3]) };
++    static const int32_t index_base[4] = {0,0x4000,0x4000,0x8000};
++    for (unsigned i=0; i<32; ++i) {
++        ramp = md_ar1s(MD_EX(ramp),ramp_decay) >> 6;
++        phase = (phase + pitch + (uint32_t)ramp) & 0x7fffffu;
++        const unsigned quadrant = phase >> 21;
++        const int32_t offset = (int32_t)phase - (quadrant ? 0x400000 : 0) - (quadrant == 3 ? 0x400000 : 0);
++        int32_t position = md_mul_shift_exact(offset,warp[quadrant],23);
++        if (quadrant & 1u) { if (position < -8191) position = -8191; }
++        else if (position > 8191) position = 8191;
++        const uint32_t index = (uint32_t)(position + index_base[quadrant]) & 0x7fffu;
++        const int32_t raw = md_s(b2_local_sine((uint16_t)index));
++        const int32_t tone = md_trx_sat((int32_t)((uint32_t)(raw + bias) & dirt_mask));
++        const int32_t next = (md_ar1s(MD_EX(amplitude),envelope_decay) >> 6) + attack;
++        if (next >= 0x400000) attack = 0;
++        amplitude = md_trx_sat(next);
++        const int32_t sample = md_trx_sat(md_ar1s(MD_EX(tone),MD_EY(amplitude)) >> 6);
++        int32_t tick_read, mixed;
++        if (!(i & 3u)) {
++            const uint32_t sum = md_w24(first+second);
++            first = second; second = sum;
++            const int32_t noise = md_s(sum);
++            __asm__ volatile ("mac.l %2,%3,%%acc0\n\tmove.l %%acc0,%0\n\t"
++                              "mac.l %4,%5,%%acc0\n\tmovclr.l %%acc0,%1"
++                              : "=&d" (tick_read), "=&d" (mixed)
++                              : "r" (MD_EX(tick)), "r" (tick_decay), "r" (MD_EX(noise)), "r" (noise_operand));
++            if ((mixed & 7) == 7) {
++                const uint32_t low = 8u*md_low32(tick,0x733333) + md_low32(noise,noise_gain);
++                mixed += (int32_t)((low - ((uint32_t)mixed << 20)) >> 20);
++            }
++        } else {
++            tick_read = md_ar1s(MD_EX(tick),tick_decay);
++            mixed = tick_read;
++        }
++        tick = tick_read >> 6;
++        s->block[i] = md_w24(md_trx_sat(sample + (mixed >> 3)));
++    }
++    s->ramp=md_w24(ramp); s->phase=phase; s->hold=md_w24(hold);
++    s->noise_a=first; s->noise_b=second; s->noise_amplitude=md_w24(noise_gain);
++    s->tick=md_w24(tick); s->attack_step=md_w24(attack); s->amplitude=md_w24(amplitude);
++#else
+     uint32_t phase[32], tone[32], noise[32];
+ 
+ 
+@@ -598,6 +658,7 @@
+         mixed = b2_mac(mixed, noise[i], s->noise_amplitude);
+         s->block[i] = b2_acc_to_word(mixed);
+     }
++#endif
+ }
+ 
+ #ifndef MD_ST_TARGET
+@@ -620,6 +681,7 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_b2_render_words(void *state, int32_t *out, unsigned frames)
+ {
+     mdkit_trx_b2 *s = state;
+@@ -630,8 +692,7 @@
+         }
+         unsigned count = 32 - s->pos;
+         if (count > frames) count = frames;
+-        for (unsigned i = 0; i < count; ++i)
+-            out[i] = (int32_t)b2_s24(s->block[s->pos+i]);
++        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, count, 1);
+         out += count;
+         frames -= count;
+         s->pos = (s->pos + count) & 31;
+--- a/audio/voices/mdkit_trx_bd.c
++++ b/audio/voices/mdkit_trx_bd.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/bd by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_bd.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -455,7 +458,11 @@
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+ static uint32_t trx_bd_bd_sine(uint16_t index)
+ {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    return md_trx_sine_word(index);
++#else
+     return md_sine_word(&md_trx_bd_sine, index);
++#endif
+ }
+ #else
+ static uint32_t trx_bd_bd_sine(uint16_t index){return trx_bd_local_sine(index&0x7fff);}
+@@ -779,6 +786,7 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_bd_render_words(void *state, int32_t *out, unsigned frames)
+ {
+     mdkit_trx_bd *s = (mdkit_trx_bd *)state;
+@@ -797,10 +805,7 @@
+         }
+         unsigned n = trx_bd_MD_VOICE_BLOCK - s->pos;
+         if (n > frames) n = frames;
+-        for (unsigned i = 0; i < n; ++i) {
+-            const uint32_t w = s->block[s->pos + i] & trx_bd_MD_MASK24;
+-            out[i] = (int32_t)(int32_t)((w & 0x800000u) ? (int32_t)w - 0x1000000 : (int32_t)w);
+-        }
++        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);
+         out += n; frames -= n; s->pos += n;
+         if (s->pos >= trx_bd_MD_VOICE_BLOCK) s->pos = 0;
+     }
+--- a/audio/voices/mdkit_trx_cb.c
++++ b/audio/voices/mdkit_trx_cb.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/cb by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_cb.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -113,7 +116,11 @@
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+ static uint32_t trx_cb_local_sine(unsigned index)
+ {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    return md_trx_sine_word(index);
++#else
+     return md_sine_word(&md_trx_cb_sine, index);
++#endif
+ }
+ #else
+ static uint32_t trx_cb_local_sine(unsigned index) {
+@@ -426,13 +433,36 @@
+ 
+ 
+ 
+-static inline void trx_cb_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
++static __attribute__((noinline)) void trx_cb_metal_coeff_calculate(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
+ {
+  uint32_t pole=trx_cb_metal_filter(0x1900+index+trx_cb_md_s24(trx_cb_metal_offsets(128+resonance)));
+  uint64_t product=trx_cb_md_mpy(pole,trx_cb_metal_norm(0x900+index+trx_cb_md_s24(trx_cb_metal_offsets(resonance))));
+  *square=trx_cb_md_acc_to_word(trx_cb_md_sub(0,trx_cb_md_mpy(pole,pole)));
+  *feedback=trx_cb_md_acc_to_word(trx_cb_md_asl(product,1));
+  *feed=trx_cb_md_acc_to_word(trx_cb_md_sub(trx_cb_md_from24(0x400000),trx_cb_md_add(trx_cb_md_asl(product,1),trx_cb_md_from24(*square))));
++}
++static inline void trx_cb_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
++{
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    static struct {
++        uint32_t first, second;
++        uint32_t feedback;
++        uint32_t square;
++        uint32_t feed;
++    } saved[16];
++    const uint32_t key = index ^ 0x80000000u;
++    const unsigned slot = (index ^ (index >> 4) ^ (3u * resonance)) & 15u;
++    if (saved[slot].first != key || saved[slot].second != resonance) {
++        trx_cb_metal_coeff_calculate(index, resonance, &saved[slot].feedback, &saved[slot].square, &saved[slot].feed);
++        saved[slot].first = key;
++        saved[slot].second = resonance;
++    }
++    *feedback = saved[slot].feedback;
++    *square = saved[slot].square;
++    *feed = saved[slot].feed;
++#else
++    trx_cb_metal_coeff_calculate(index, resonance, feedback, square, feed);
++#endif
+ }
+ 
+ 
+@@ -499,6 +529,25 @@
+ static void trx_cb_cb_trigger(void*state){((mdkit_trx_cb*)state)->events.trigger=1;}
+ static void trx_cb_cb_boundary(mdkit_trx_cb*s)
+ {unsigned flags=trx_cb_md_trx_events_boundary(&s->clock,&s->events,0);if(flags&trx_cb_MD_TRX_PUBLISH){uint32_t bump=s->bump;trx_cb_cb_controls(s);if(!(flags&trx_cb_MD_TRX_TRIGGER))s->bump=bump;}if(flags&trx_cb_MD_TRX_FIRST){s->phase[0]=s->phase[1]=0;trx_cb_clear_state(s->history,sizeof s->history);}if(flags&trx_cb_MD_TRX_TRIGGER){s->envelope=trx_cb_md_acc_to_word(trx_cb_md_add(trx_cb_md_from24(0x50c335),trx_cb_md_from24(s->envelope)));s->delay=3;}}
++#include "../native/trx-workspace.h"
++#if defined(MD_EMAC) && !defined(MD_ST_EXACT)
++static void trx_cb_cb_oscillator(mdkit_trx_cb *s, unsigned osc, uint32_t bump, uint32_t gain)
++{
++    const int32_t pitch = md_s(s->pitch[osc]);
++    const uint32_t step = (uint32_t)(osc ? pitch + md_s(bump) : pitch - md_s(bump)) << 16;
++    const int32_t clip = md_s(s->clip[osc]), scale = MD_EY(gain);
++    uint32_t *out = MD_TRX_WORK(s) + (osc ? 96 : 32);
++    const md_acc old = s->phase[osc];
++    uint32_t phase = ((uint32_t)MD_T(old) << 17) | ((MD_L(old) >> 23) << 16);
++    for (unsigned i=0; i<32; ++i) {
++        const int32_t sample=md_s(trx_cb_local_sine(phase >> 17));
++        const int32_t wave = -sample > clip ? -0x7ffcb9 : sample > clip ? 0x7ffcb9 : sample;
++        phase += step;
++        out[i] = md_w24(md_ar1s(MD_EX(wave), scale) >> 6);
++    }
++    s->phase[osc] = md_acc_pack48(phase >> 17, ((phase >> 16) & 1u) << 23);
++}
++#else
+ static void trx_cb_cb_oscillator(mdkit_trx_cb*s,unsigned osc,uint32_t bump)
+ {
+  uint64_t step=osc?trx_cb_md_add(trx_cb_md_from24(s->pitch[osc]),trx_cb_md_from24(bump)):trx_cb_md_sub(trx_cb_md_from24(s->pitch[osc]),trx_cb_md_from24(bump));step=trx_cb_md_asr(step,1);
+@@ -506,19 +555,30 @@
+  for(unsigned i=0;i<32;++i){uint32_t original=trx_cb_local_sine(trx_cb_md_mid(phase)&0x7fff),wave=original;phase=trx_cb_md_and_mid(trx_cb_md_add(phase,step),0x7fff);
+  if(trx_cb_md_s24(wave)>trx_cb_md_s24(s->clip[osc]))wave=0x7ffcb9;
+  if(-trx_cb_md_s24(original)>trx_cb_md_s24(s->clip[osc]))wave=0x800347;
+- s->workspace[base+i]=wave;}
++ MD_TRX_WORK(s)[base+i]=wave;}
+  s->phase[osc]=trx_cb_md_pack48(trx_cb_md_mid(phase),trx_cb_md_low(phase));
+ }
++#endif
+ static void trx_cb_cb_block(mdkit_trx_cb*s)
+ {
+  if(s->delay){--s->delay;for(unsigned i=0;i<32;++i)s->block[i]=0;if(s->delay>1){uint32_t value=s->last_output;for(unsigned i=0;i<32;++i){value=trx_cb_md_acc_to_word(trx_cb_md_mpy(value,0x733333));s->block[i]=value;}}return;}
++#if defined(MD_EMAC) && !defined(MD_ST_EXACT)
++ const uint32_t bump = s->bump;
++ const int32_t envelope = md_s(s->envelope);
++ trx_cb_cb_oscillator(s,0,bump,md_w24(md_word_mpy_exact(md_s(s->gain[0]),envelope)));
++ trx_cb_cb_oscillator(s,1,bump,md_w24(md_word_mpy_exact(md_s(s->gain[1]),envelope)));
++ s->bump = md_w24(md_word_mpy_exact(md_s(s->bump_decay),md_s(bump)));
++ s->envelope = md_w24(md_word_mpy_exact(md_s(s->decay),envelope));
++#else
+  uint32_t bump=s->bump;trx_cb_cb_oscillator(s,0,bump);trx_cb_cb_oscillator(s,1,bump);s->bump=trx_cb_md_acc_to_word(trx_cb_md_mpy(s->bump_decay,bump));
+  uint32_t gain[2];for(unsigned i=0;i<2;++i)gain[i]=trx_cb_md_acc_to_word(trx_cb_md_mpy(s->gain[i],s->envelope));
+- for(unsigned i=0;i<32;++i)for(unsigned osc=0;osc<2;++osc){unsigned base=osc?96:32;s->workspace[base+i]=trx_cb_md_acc_to_word(trx_cb_md_mpy(gain[osc],s->workspace[base+i]));}
++ for(unsigned i=0;i<32;++i)for(unsigned osc=0;osc<2;++osc){unsigned base=osc?96:32;MD_TRX_WORK(s)[base+i]=trx_cb_md_acc_to_word(trx_cb_md_mpy(gain[osc],MD_TRX_WORK(s)[base+i]));}
+  s->envelope=trx_cb_md_acc_to_word(trx_cb_md_mpy(s->decay,s->envelope));
+- trx_cb_metal_difference_cascade(s->workspace,32,0,64,s->history[0],s->filter_index[0],127);
+- trx_cb_metal_difference_cascade(s->workspace,96,64,32,s->history[1],s->filter_index[1],127);
+- for(unsigned i=0;i<32;++i)s->block[i]=trx_cb_md_acc_to_word(trx_cb_md_asr(trx_cb_md_add(trx_cb_md_from24(s->workspace[i]),trx_cb_md_from24(s->workspace[64+i])),2));
++#endif
++ trx_cb_metal_difference_cascade(MD_TRX_WORK(s),32,0,64,s->history[0],s->filter_index[0],127);
++ trx_cb_metal_difference_cascade(MD_TRX_WORK(s),96,64,32,s->history[1],s->filter_index[1],127);
++ for (unsigned i=0; i<32; ++i)
++     s->block[i] = md_w24((md_s(MD_TRX_WORK(s)[i]) + md_s(MD_TRX_WORK(s)[64+i])) >> 2);
+  s->last_output=s->block[31];
+ }
+ #ifndef MD_ST_TARGET
+@@ -526,8 +586,9 @@
+ {mdkit_trx_cb*s=state;while(frames){if(!s->pos){trx_cb_cb_boundary(s);trx_cb_cb_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=(float)trx_cb_md_s24(s->block[s->pos+i])/8388608;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_cb_render_words(void*state,int32_t *out,unsigned frames)
+-{mdkit_trx_cb*s=state;while(frames){if(!s->pos){trx_cb_cb_boundary(s);trx_cb_cb_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=(int32_t)trx_cb_md_s24(s->block[s->pos+i]);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
++{mdkit_trx_cb*s=state;while(frames){if(!s->pos){trx_cb_cb_boundary(s);trx_cb_cb_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+ static const char*const trx_cb_names[]={"PTCH","DEC","ENH","DAMP","TONE","BUMP"};
+ const mdkit_voice mdkit_voice_trx_cb={"TRX-CB",21,6,trx_cb_names,sizeof(mdkit_trx_cb),trx_cb_cb_init,trx_cb_cb_set,trx_cb_cb_trigger,MD_ST_RENDER(trx_cb_cb_render), mdkit_trx_cb_defaults
+ };
+--- a/audio/voices/mdkit_trx_ch.c
++++ b/audio/voices/mdkit_trx_ch.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/ch by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_ch.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -294,13 +297,36 @@
+  }
+ }
+ #endif
+-static inline void trx_ch_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
++static __attribute__((noinline)) void trx_ch_metal_coeff_calculate(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
+ {
+  uint32_t pole=trx_ch_metal_filter(0x1900+index+trx_ch_md_s24(trx_ch_metal_offsets(128+resonance)));
+  uint64_t product=trx_ch_md_mpy(pole,trx_ch_metal_norm(0x900+index+trx_ch_md_s24(trx_ch_metal_offsets(resonance))));
+  *square=trx_ch_md_acc_to_word(trx_ch_md_sub(0,trx_ch_md_mpy(pole,pole)));
+  *feedback=trx_ch_md_acc_to_word(trx_ch_md_asl(product,1));
+  *feed=trx_ch_md_acc_to_word(trx_ch_md_sub(trx_ch_md_from24(0x400000),trx_ch_md_add(trx_ch_md_asl(product,1),trx_ch_md_from24(*square))));
++}
++static inline void trx_ch_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
++{
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    static struct {
++        uint32_t first, second;
++        uint32_t feedback;
++        uint32_t square;
++        uint32_t feed;
++    } saved[16];
++    const uint32_t key = index ^ 0x80000000u;
++    const unsigned slot = (index ^ (index >> 4) ^ (3u * resonance)) & 15u;
++    if (saved[slot].first != key || saved[slot].second != resonance) {
++        trx_ch_metal_coeff_calculate(index, resonance, &saved[slot].feedback, &saved[slot].square, &saved[slot].feed);
++        saved[slot].first = key;
++        saved[slot].second = resonance;
++    }
++    *feedback = saved[slot].feedback;
++    *square = saved[slot].square;
++    *feed = saved[slot].feed;
++#else
++    trx_ch_metal_coeff_calculate(index, resonance, feedback, square, feed);
++#endif
+ }
+ 
+ #ifndef MD_ST_NO_NATIVE
+@@ -419,16 +445,95 @@
+  s->pending_trigger=0;s->triggered=1;}
+  ++c->block;
+ }
+-static void trx_ch_hat_block(mdkit_trx_ch*s)
+-{
+- uint32_t*w=s->workspace,a=s->noise_a,b=s->noise_b;
++#include "../native/trx-workspace.h"
++#if defined(MD_ST_TARGET) && defined(MD_EMAC) && defined(MD_AP_ACC) && !defined(MD_ST_NO_NATIVE)
++static void trx_ch_noise_and_metal(mdkit_trx_ch *s, uint32_t *out)
++{
++    /* CH and OH share these gain tables. Noise is at most 0x080000 and
++     * each square is below 0x050000 even when its note latches a different
++     * METAL value, so the mixture never saturates. */
++    const int32_t first_low = MD_T(md_acc_mpy_x(0x800347u, s->metal_gain));
++    const int32_t first_high = MD_T(md_acc_mpy_x(8387769u, s->metal_gain));
++    const int32_t other_low = MD_T(md_acc_mpy_x(0x800347u, s->latched_metal_gain));
++    const int32_t other_high = MD_T(md_acc_mpy_x(8387769u, s->latched_metal_gain));
++    const int32_t other_rise = other_high - other_low;
++    const int32_t rises[6] = {first_high - first_low, other_rise, other_rise,
++                             other_rise, other_rise, other_rise};
++    struct md_trx_edges edges;
++    md_trx_metal_prepare(&edges, s->cursors, first_low + 5 * other_low, rises);
++    uint32_t mask = edges.mask;
++    int32_t metal = edges.value;
++    uint32_t a = MD_EX(s->noise_a), b = MD_EX(s->noise_b);
++    const int32_t gain = MD_EY(s->noise_gain);
++    for (unsigned i = 0; i < 32; ++i) {
++        if (mask & 0x80000000u) metal += edges.changes[i];
++        mask <<= 1;
++        const uint32_t next = a + b;
++        out[i] = md_w24((md_ar1s((int32_t)next, gain) >> 6) + metal);
++        a = b;
++        b = next;
++    }
++    s->noise_a = a >> 8;
++    s->noise_b = b >> 8;
++}
++#endif
++#ifdef MD_ST_TARGET
++#define trx_ch_hat_block md_st_trx_hat_block
++void md_st_trx_hat_block(mdkit_trx_ch *s)
++#else
++static void trx_ch_hat_block(mdkit_trx_ch *s)
++#endif
++{
++#if defined(MD_ST_TARGET) && defined(MD_EMAC) && defined(MD_AP_ACC) && !defined(MD_ST_NO_NATIVE)
++ uint32_t *w = MD_TRX_WORK(s);
++ trx_ch_noise_and_metal(s, w + 32);
++#else
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++ uint32_t *w = MD_TRX_WORK(s);
++ uint32_t a = MD_EX(s->noise_a), b = MD_EX(s->noise_b);
++ const int32_t noise_gain = MD_EY(s->noise_gain);
++ for (unsigned i = 0; i < 32; ++i) {
++     const uint32_t next = a+b;
++     w[32+i] = md_w24(md_trx_sat(md_ar1s((int32_t)next, noise_gain) >> 6));
++     a=b; b=next;
++ }
++ s->noise_a=a>>8; s->noise_b=b>>8;
++#else
++ uint32_t*w=MD_TRX_WORK(s),a=s->noise_a,b=s->noise_b;
+  for(unsigned i=0;i<32;++i){uint32_t sum=(a+b)&trx_ch_MD_MASK24;w[32+i]=trx_ch_md_acc_to_word(trx_ch_md_mpy(sum,s->noise_gain));a=b;b=sum;}
+  s->noise_a=a;s->noise_b=b;
++#endif
+  uint32_t gains[6];for(unsigned i=0;i<6;++i)gains[i]=i?s->latched_metal_gain:s->metal_gain;
+  trx_ch_metal_source(w,32,s->cursors,gains,1);
++#endif
+  trx_ch_metal_resonant_lowpass(w,32,32,s->resonant_history,s->lowpass_index,s->lowpass_resonance);
+  trx_ch_metal_difference_filter(w,32,96,s->difference_history[0],s->highpass_index,s->highpass_resonance);
+  trx_ch_metal_difference_filter(w,96,32,s->difference_history[1],0x30,0);
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++ int32_t envelope = md_s(s->amplitude), gain = envelope;
++ if (s->hold_blocks) {
++     --s->hold_blocks;
++     const int32_t coefficient = MD_EY(gain);
++     for (unsigned i=0; i<32; ++i)
++         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), coefficient) >> 7);
++ } else if (s->fade_blocks) {
++     --s->fade_blocks;
++     const int32_t step = md_s(s->linear_step);
++     for (unsigned i=0; i<32; ++i) {
++         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), MD_EY(gain)) >> 7);
++         envelope -= step;
++         gain = md_trx_sat(envelope);
++     }
++     s->amplitude = md_w24(gain);
++ } else {
++     const int32_t decay = MD_EY(s->decay);
++     for (unsigned i=0; i<32; ++i) {
++         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), MD_EY(gain)) >> 7);
++         gain = md_trx_sat(md_ar1s(MD_EX(gain), decay) >> 6);
++     }
++     s->amplitude = md_w24(gain);
++ }
++#else
+  uint64_t envelope=trx_ch_md_from24(s->amplitude);
+  int mode=s->hold_blocks?0:s->fade_blocks?1:2;
+  if(mode==0)--s->hold_blocks;else if(mode==1)--s->fade_blocks;
+@@ -440,14 +545,16 @@
+   if(mode)gain=trx_ch_md_acc_to_word(envelope);
+  }
+  if(mode)s->amplitude=trx_ch_md_acc_to_word(envelope);
++#endif
+ }
+ #ifndef MD_ST_TARGET
+ static void trx_ch_hat_render(void*state,float*out,unsigned frames)
+ {mdkit_trx_ch*s=state;while(frames){if(!s->pos){trx_ch_hat_boundary(s);trx_ch_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((float)trx_ch_md_s24(s->block[s->pos+i])/8388608):0.0f;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_ch_render_words(void*state,int32_t *out,unsigned frames)
+-{mdkit_trx_ch*s=state;while(frames){if(!s->pos){trx_ch_hat_boundary(s);trx_ch_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((int32_t)trx_ch_md_s24(s->block[s->pos+i])):0;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
++{mdkit_trx_ch*s=state;while(frames){if(!s->pos){trx_ch_hat_boundary(s);trx_ch_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, s->triggered);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+ static const char*const trx_ch_names[]={"GAP","DEC","HPF","LPF","MTAL"};
+ const mdkit_voice mdkit_voice_trx_ch={"TRX-CH",22,5,trx_ch_names,sizeof(mdkit_trx_ch),trx_ch_hat_init,trx_ch_hat_set,trx_ch_hat_trigger,MD_ST_RENDER(trx_ch_hat_render), mdkit_trx_ch_defaults
+ };
+--- a/audio/voices/mdkit_trx_ch.h
++++ b/audio/voices/mdkit_trx_ch.h
+@@ -21,6 +21,9 @@
+  uint32_t workspace[128],block[32];
+ } mdkit_trx_ch;
+ 
++#ifdef MD_ST_TARGET
++void md_st_trx_hat_block(mdkit_trx_ch *state);
++#endif
+ extern const mdkit_voice mdkit_voice_trx_ch;
+ /* Synfact: the 24-bit words, sign-extended, at 44.1 kHz */
+ void md_st_trx_ch_render_words(void *state, int32_t *out, unsigned frames);
+--- a/audio/voices/mdkit_trx_cl.c
++++ b/audio/voices/mdkit_trx_cl.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/cl by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_cl.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -113,7 +116,11 @@
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+ static uint32_t trx_cl_local_sine(unsigned index)
+ {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    return md_trx_sine_word(index);
++#else
+     return md_sine_word(&md_trx_cl_sine, index);
++#endif
+ }
+ #else
+ static uint32_t trx_cl_local_sine(unsigned index) {
+@@ -301,24 +308,43 @@
+     s->delay_a=w[input];s->delay_b=w[input-1];
+ }
+ #endif
++#include "../native/trx-workspace.h"
+ static void trx_cl_cl_block(mdkit_trx_cl*s)
+ {
+-    uint32_t*w=s->workspace;
++    uint32_t*w=MD_TRX_WORK(s);
+     if(!s->fill_count)trx_cl_cl_scan(&s->phase_a_hi,&s->phase_a_lo,trx_cl_md_asr(trx_cl_md_from24(s->pitch_a),1),w,0,32);
+     else if(s->fill_count>32){for(unsigned i=0;i<32;++i)w[i]=s->click;s->fill_count-=32;}
+     else{
+         unsigned fill=s->fill_count;for(unsigned i=0;i<fill;++i)w[i]=s->click;
+         unsigned remaining=32-fill;
++        if (!remaining && !s->phase_a_hi && !s->phase_a_lo) {
++            /* The zero-count branch reads sine(0) for all 65,536
++             * iterations. Its output and ending phase are both zero. */
++            for (unsigned i=0; i<32; ++i) w[i]=0;
++        } else {
+         trx_cl_cl_scan(&s->phase_a_hi,&s->phase_a_lo,trx_cl_md_from24(remaining),w,fill,remaining?remaining:65536);
++        }
+         s->fill_count=0;
+     }
+     trx_cl_cl_scan(&s->phase_b_hi,&s->phase_b_lo,trx_cl_md_asr(trx_cl_md_from24(s->pitch_b),1),w+32,0,32);
++#ifdef MD_EMAC
++    const int32_t dual=MD_EY(s->dual_gain), decay=MD_EY(s->decay);
++    int32_t amplitude=md_s(s->amplitude);
++    for (unsigned i=0; i<32; ++i) {
++        const int32_t second=md_trx_sat(md_ar1s(MD_EX(w[32+i]),dual)>>6);
++        const int32_t mixed=md_trx_sat(md_s(w[i])+second);
++        w[32+i]=md_w24(md_ar1s(MD_EX(mixed),MD_EY(amplitude))>>9);
++        amplitude=md_trx_sat(md_ar1s(MD_EX(amplitude),decay)>>6);
++    }
++    s->amplitude=md_w24(amplitude);
++#else
+     for(unsigned i=0;i<32;++i)w[32+i]=trx_cl_md_acc_to_word(trx_cl_md_mpy(s->dual_gain,w[32+i]));
+     for(unsigned i=0;i<32;++i){
+         uint32_t mixed=trx_cl_md_acc_to_word(trx_cl_md_add(trx_cl_md_from24(w[i]),trx_cl_md_from24(w[32+i])));
+         w[32+i]=trx_cl_md_acc_to_word(trx_cl_md_asr(trx_cl_md_mpy(s->amplitude,mixed),3));
+         s->amplitude=trx_cl_md_acc_to_word(trx_cl_md_mpy(s->amplitude,s->decay));
+     }
++#endif
+     trx_cl_cl_filter(s);for(unsigned i=0;i<32;++i)s->block[i]=w[64+i];
+ }
+ #ifndef MD_ST_TARGET
+@@ -339,6 +365,7 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_cl_render_words(void*state,int32_t *out,unsigned frames)
+ {
+     mdkit_trx_cl*s=state;
+@@ -350,7 +377,7 @@
+             trx_cl_cl_block(s);
+         }
+         unsigned n=32-s->pos;if(n>frames)n=frames;
+-        for(unsigned i=0;i<n;++i)out[i]=(int32_t)trx_cl_md_s24(s->block[s->pos+i]);
++        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);
+         out+=n;frames-=n;s->pos=(s->pos+n)&31;
+     }
+ }
+--- a/audio/voices/mdkit_trx_cp.c
++++ b/audio/voices/mdkit_trx_cp.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/cp by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_cp.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -210,13 +213,34 @@
+ 
+ 
+ 
+-static inline void trx_cp_cp_coefficients(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
++static __attribute__((noinline)) void trx_cp_cp_coefficients_calculate(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
+ {
+  unsigned norm=(position+trx_cp_cp_filter_a(width))&0xffffff;
+  unsigned reson=(position+trx_cp_cp_filter_b(width))&0xffffff;
+  uint32_t coefficient=trx_cp_cp_filter(reson);
+  *feedback=trx_cp_md_acc_to_word(trx_cp_md_asl(trx_cp_md_mpy(coefficient,trx_cp_cp_norm(norm)),1));
+  *square=trx_cp_md_acc_to_word(trx_cp_md_sub(0,trx_cp_md_mpy(coefficient,coefficient)));
++}
++static inline void trx_cp_cp_coefficients(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
++{
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    static struct {
++        uint32_t first, second;
++        uint32_t feedback;
++        uint32_t square;
++    } saved[16];
++    const uint32_t key = position ^ 0x80000000u;
++    const unsigned slot = (position ^ (position >> 4) ^ (3u * width)) & 15u;
++    if (saved[slot].first != key || saved[slot].second != width) {
++        trx_cp_cp_coefficients_calculate(position, width, &saved[slot].feedback, &saved[slot].square);
++        saved[slot].first = key;
++        saved[slot].second = width;
++    }
++    *feedback = saved[slot].feedback;
++    *square = saved[slot].square;
++#else
++    trx_cp_cp_coefficients_calculate(position, width, feedback, square);
++#endif
+ }
+ #ifndef MD_ST_NO_NATIVE
+ /* Synfact: trx_cp_cp_filter4 in plain 32-bit integers, the same words */
+@@ -319,24 +343,44 @@
+  }++c->block;
+ }
+ static void trx_cp_cp_noise(mdkit_trx_cp*s,uint32_t*out){uint32_t first=s->noise_a,second=s->noise_b;for(unsigned i=0;i<32;++i){uint32_t sum=(first+second)&0xffffff;out[i]=sum;first=second;second=sum;}s->noise_a=first;s->noise_b=second;}
++#include "../native/trx-workspace.h"
+ static void trx_cp_cp_block(mdkit_trx_cp*s){
+- uint32_t*w=s->workspace;trx_cp_cp_noise(s,w+96);
++ uint32_t*w=MD_TRX_WORK(s);trx_cp_cp_noise(s,w+96);
+  trx_cp_cp_filter4(w,96,s->prefilter,s->parameters[CP_ROOM_FREQUENCY],s->parameters[CP_ROOM_WIDTH]);
+- for(unsigned i=0;i<32;++i)s->auxiliary[96+i]=w[96+i];
++ for(unsigned i=0;i<32;++i)MD_TRX_AUX(s)[96+i]=w[96+i];
+  trx_cp_cp_noise(s,w+96);
+  unsigned stage=3;for(unsigned j=0;j<3;++j)if(s->burst_count[j]){stage=j;--s->burst_count[j];break;}
+  s->burst_amplitude=trx_cp_md_acc_to_word(trx_cp_md_add(trx_cp_md_from24(s->burst_amplitude),trx_cp_md_from24(s->burst_seed[stage])));s->burst_seed[stage]=0;
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++ int32_t amplitude = md_s(s->burst_amplitude);
++ const int32_t decay = MD_EY(s->burst_decay[stage]);
++ for (unsigned i=96; i<128; ++i) {
++     w[i] = md_w24(md_trx_sat(md_ar1s(MD_EX(amplitude), MD_EY(md_s(w[i]))) >> 6));
++     amplitude = md_trx_sat(md_ar1s(MD_EX(amplitude), decay) >> 6);
++ }
++ s->burst_amplitude = md_w24(amplitude);
++#else
+  for(unsigned i=0;i<32;++i){uint32_t amplitude=s->burst_amplitude;w[96+i]=trx_cp_md_acc_to_word(trx_cp_md_mpy(amplitude,w[96+i]));s->burst_amplitude=trx_cp_md_acc_to_word(trx_cp_md_mpy(s->burst_decay[stage],amplitude));}
+- trx_cp_cp_filter6(w,s->auxiliary,94,32,0,s->body_filter,s->parameters[CP_BODY_FREQUENCY],s->parameters[CP_BODY_WIDTH]);
++#endif
++ trx_cp_cp_filter6(w,MD_TRX_AUX(s),94,32,0,s->body_filter,s->parameters[CP_BODY_FREQUENCY],s->parameters[CP_BODY_WIDTH]);
+  trx_cp_cp_filter4(w,32,s->tone_filter,s->parameters[CP_TONE_FREQUENCY],s->parameters[CP_TONE_WIDTH]);
+  uint32_t room=s->room_amplitude;s->room_amplitude=trx_cp_md_acc_to_word(trx_cp_md_mpy(room,s->parameters[CP_ROOM_DECAY]));
+- for(unsigned i=0;i<32;++i)s->block[i]=trx_cp_md_acc_to_word(trx_cp_md_asr(trx_cp_md_mac(trx_cp_md_from24(w[32+i]),room,s->auxiliary[96+i]),2));
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++ const int32_t room_gain = MD_EY(room);
++ for (unsigned i=0; i<32; ++i) {
++     const int32_t wet = md_ar1s(MD_EX(MD_TRX_AUX(s)[96+i]), room_gain) >> 6;
++     s->block[i] = md_w24((md_s(w[32+i]) + wet) >> 2);
++ }
++#else
++ for(unsigned i=0;i<32;++i)s->block[i]=trx_cp_md_acc_to_word(trx_cp_md_asr(trx_cp_md_mac(trx_cp_md_from24(w[32+i]),room,MD_TRX_AUX(s)[96+i]),2));
++#endif
+ }
+ #ifndef MD_ST_TARGET
+ static void trx_cp_cp_render(void*state,float*out,unsigned frames){mdkit_trx_cp*s=state;while(frames){if(!s->pos){trx_cp_cp_boundary(s);trx_cp_cp_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((float)trx_cp_md_s24(s->block[s->pos+i])/8388608.0f):0.0f;out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
+ #endif
+ /* Synfact: the same render, the words themselves */
+-void md_st_trx_cp_render_words(void*state,int32_t *out,unsigned frames){mdkit_trx_cp*s=state;while(frames){if(!s->pos){trx_cp_cp_boundary(s);trx_cp_cp_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((int32_t)trx_cp_md_s24(s->block[s->pos+i])):0;out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
++#include "../native/trx_output.h"
++void md_st_trx_cp_render_words(void*state,int32_t *out,unsigned frames){mdkit_trx_cp*s=state;while(frames){if(!s->pos){trx_cp_cp_boundary(s);trx_cp_cp_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, s->triggered);out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
+ static const char*const trx_cp_names[8]={"CLPY","TONE","HARD","RICH","RATE","ROOM","RSIZ","RTUN"};
+ const mdkit_voice mdkit_voice_trx_cp={"TRX-CP",19,8,trx_cp_names,sizeof(mdkit_trx_cp),trx_cp_cp_init,trx_cp_cp_set,trx_cp_cp_trigger,MD_ST_RENDER(trx_cp_cp_render), mdkit_trx_cp_defaults
+ };
+--- a/audio/voices/mdkit_trx_cy.c
++++ b/audio/voices/mdkit_trx_cy.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/cy by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_cy.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -446,13 +449,36 @@
+  }
+ }
+ #endif
+-static inline void trx_cy_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
++static __attribute__((noinline)) void trx_cy_metal_coeff_calculate(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
+ {
+  uint32_t pole=trx_cy_metal_filter(0x1900+index+trx_cy_md_s24(trx_cy_metal_offsets(128+resonance)));
+  uint64_t product=trx_cy_md_mpy(pole,trx_cy_metal_norm(0x900+index+trx_cy_md_s24(trx_cy_metal_offsets(resonance))));
+  *square=trx_cy_md_acc_to_word(trx_cy_md_sub(0,trx_cy_md_mpy(pole,pole)));
+  *feedback=trx_cy_md_acc_to_word(trx_cy_md_asl(product,1));
+  *feed=trx_cy_md_acc_to_word(trx_cy_md_sub(trx_cy_md_from24(0x400000),trx_cy_md_add(trx_cy_md_asl(product,1),trx_cy_md_from24(*square))));
++}
++static inline void trx_cy_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
++{
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    static struct {
++        uint32_t first, second;
++        uint32_t feedback;
++        uint32_t square;
++        uint32_t feed;
++    } saved[16];
++    const uint32_t key = index ^ 0x80000000u;
++    const unsigned slot = (index ^ (index >> 4) ^ (3u * resonance)) & 15u;
++    if (saved[slot].first != key || saved[slot].second != resonance) {
++        trx_cy_metal_coeff_calculate(index, resonance, &saved[slot].feedback, &saved[slot].square, &saved[slot].feed);
++        saved[slot].first = key;
++        saved[slot].second = resonance;
++    }
++    *feedback = saved[slot].feedback;
++    *square = saved[slot].square;
++    *feed = saved[slot].feed;
++#else
++    trx_cy_metal_coeff_calculate(index, resonance, feedback, square, feed);
++#endif
+ }
+ 
+ #ifndef MD_ST_NO_NATIVE
+@@ -542,7 +568,18 @@
+  while(bytes--)*cursor++=0;
+ }
+ static void trx_cy_cy_controls(mdkit_trx_cy*s)
+-{uint32_t raw[8],p[64];for(unsigned i=0;i<8;++i)raw[i]=MD_CLK(s->clock.current)[i];trx_cy_cy_convert(raw,p);s->decay=p[0];for(unsigned i=0;i<6;++i)s->metal_gains[i]=p[1+i];s->top_index=p[7];s->size_index[0]=p[8];s->size_index[1]=p[9];s->top_gain=p[10];s->peak=p[11];s->body_decay=p[12];}
++{uint32_t raw[8],p[64];for(unsigned i=0;i<8;++i)raw[i]=MD_CLK(s->clock.current)[i];trx_cy_cy_convert(raw,p);s->decay=p[0];for(unsigned i=0;i<6;++i)s->metal_gains[i]=p[1+i];s->top_index=p[7];s->size_index[0]=p[8];s->size_index[1]=p[9];s->top_gain=p[10];s->peak=p[11];s->body_decay=p[12];
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE) && !defined(MD_ST_EXACT)
++ s->metal_low = 0;
++ for (unsigned i = 0; i < 6; ++i) {
++     const uint32_t gain = s->metal_gains[i];
++     const int32_t low = MD_T(md_acc_mpy_x(0x800347u, gain));
++     const int32_t high = MD_T(md_acc_mpy_x(8387769u, gain));
++     s->metal_low += low;
++     s->metal_rise[i] = high - low;
++ }
++#endif
++}
+ 
+ static void trx_cy_cy_init(void*state)
+ {mdkit_trx_cy*s=state;trx_cy_clear_state(s,sizeof*s);trx_cy_md_trx_events_init(&s->clock,&s->events);trx_cy_cy_controls(s);}
+@@ -550,24 +587,119 @@
+ static void trx_cy_cy_trigger(void*state){((mdkit_trx_cy*)state)->events.trigger=1;}
+ static void trx_cy_cy_boundary(mdkit_trx_cy*s)
+ {unsigned flags=trx_cy_md_trx_events_boundary(&s->clock,&s->events,0);if(flags&trx_cy_MD_TRX_PUBLISH)trx_cy_cy_controls(s);if(flags&trx_cy_MD_TRX_FIRST){trx_cy_clear_state(s->cursors,sizeof s->cursors);trx_cy_clear_state(s->difference_history,sizeof s->difference_history);trx_cy_clear_state(s->resonant_history,sizeof s->resonant_history);}if(flags&trx_cy_MD_TRX_TRIGGER){s->latched_peak=s->peak;}if(flags&trx_cy_MD_TRX_TRIGGER)for(unsigned i=0;i<2;++i)s->amplitude[i]=trx_cy_md_acc_to_word(trx_cy_md_add(trx_cy_md_from24(0x50c335),trx_cy_md_from24(s->amplitude[i])));}
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++/* Pole pairs are squared for 22.05 kHz. The new DC denominator is
++ * the old one times (1 + a - b). Adjust the LP gain by that ratio
++ * and the HP's second difference by one quarter of it. Only the
++ * body branch is reduced; TOP still runs at the full voice rate. */
++struct trx_cy_pair { int32_t a, b, gain; };
++static inline struct trx_cy_pair trx_cy_pair_coeff(unsigned index, unsigned peak, int highpass)
++{
++    uint32_t feedback, square, feed;
++    trx_cy_metal_coeff(index, peak, &feedback, &square, &feed);
++    const int32_t a = md_s(feedback), b = md_s(square);
++    const int32_t ratio = 0x400000 + a - b;
++    const int32_t gain = highpass ? ratio >> 2 : md_mul_shift_exact(md_s(feed),ratio,22);
++    const struct trx_cy_pair result = {
++        MD_EY(md_mul_shift_exact(a,a,22) + 2*b),
++        MD_EY(-md_mul_shift_exact(b,b,22)),
++        highpass ? MD_EX(gain) : MD_EY(gain),
++    };
++    return result;
++}
++static void trx_cy_body(mdkit_trx_cy *s, uint32_t *w)
++{
++    const struct trx_cy_pair hp = trx_cy_pair_coeff(s->size_index[0],s->latched_peak,1);
++    const struct trx_cy_pair lp = trx_cy_pair_coeff(s->size_index[1],s->latched_peak,0);
++    uint32_t *h = s->difference_history[1], *l = s->resonant_history[1];
++    int32_t older=md_s(h[0]), prior=md_s(h[1]);
++    int32_t first0=md_s(h[2]), first1=md_s(h[3]);
++    int32_t second0=MD_EX(h[4]), second1=MD_EX(h[5]);
++    int32_t lp0=MD_EX(l[0]), lp1=MD_EX(l[1]);
++    int32_t out0=MD_EX(l[2]), out1=MD_EX(l[3]);
++    int32_t previous=out1>>8;
++    for (unsigned i=0; i<32; i+=2) {
++        const int32_t input=(md_s(w[96+i])+md_s(w[97+i]))>>1;
++        const int32_t first=md_trx_sat(md_ar3s(hp.b,MD_EX(first0),hp.a,MD_EX(first1),hp.gain,MD_EY(input-2*prior+older)) >> 5);
++        older=prior; prior=input;
++        const int32_t filtered=md_trx_sat(md_ar3s(hp.b,second0,hp.a,second1,hp.gain,MD_EY(first-2*first1+first0)) >> 5);
++        first0=first1; first1=first; second0=second1; second1=MD_EX(filtered);
++        const int32_t low=md_trx_sat(md_ar3s(lp.b,lp0,lp.a,lp1,lp.gain,second1) >> 5);
++        lp0=lp1; lp1=MD_EX(low);
++        const int32_t next=md_trx_sat(md_ar3s(lp.b,out0,lp.a,out1,lp.gain,lp1) >> 5);
++        out0=out1; out1=MD_EX(next);
++        w[38+i]=md_w24((previous+next)>>1); w[39+i]=md_w24(next);
++        previous=next;
++    }
++    h[0]=md_w24(older); h[1]=md_w24(prior);
++    h[2]=md_w24(first0); h[3]=md_w24(first1);
++    h[4]=(uint32_t)second0>>8; h[5]=(uint32_t)second1>>8;
++    l[0]=(uint32_t)lp0>>8; l[1]=(uint32_t)lp1>>8;
++    l[2]=(uint32_t)out0>>8; l[3]=(uint32_t)out1>>8;
++}
++#endif
++#include "../native/trx-workspace.h"
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE) && !defined(MD_ST_EXACT)
++/* The sum of the six absolute maxima is below 0x300000 across all
++ * RICH settings, so none of the original intermediate adds saturate. */
++static void trx_cy_metal_events(mdkit_trx_cy *s, uint32_t *out)
++{
++    struct md_trx_edges edges;
++    md_trx_metal_prepare(&edges, s->cursors, s->metal_low, s->metal_rise);
++    uint32_t mask = edges.mask;
++    int32_t value = edges.value;
++    unsigned i = 0;
++    while (mask) {
++        const unsigned next = __builtin_clz(mask);
++        const uint32_t word = md_w24(value);
++        for (; i < next; ++i) out[i] = word;
++        value += edges.changes[next];
++        mask ^= 0x80000000u >> next;
++    }
++    const uint32_t word = md_w24(value);
++    for (; i < 32u; ++i) out[i] = word;
++}
++#endif
+ static void trx_cy_cy_block(mdkit_trx_cy*s)
+ {
+- uint32_t*w=s->workspace;trx_cy_metal_source(w,96,s->cursors,s->metal_gains,0);
++ uint32_t *w = MD_TRX_WORK(s);
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE) && !defined(MD_ST_EXACT)
++ trx_cy_metal_events(s, w + 96);
++#else
++ trx_cy_metal_source(w,96,s->cursors,s->metal_gains,0);
++#endif
+  trx_cy_metal_difference_cascade(w,96,4,0,s->difference_history[0],0x680,s->peak);
+  trx_cy_metal_resonant_lowpass(w,4,4,s->resonant_history[0],s->top_index,s->latched_peak);
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++ trx_cy_body(s,w);
++#else
+  trx_cy_metal_difference_cascade(w,96,38,0,s->difference_history[1],s->size_index[0],s->latched_peak);
+  trx_cy_metal_resonant_lowpass(w,38,38,s->resonant_history[1],s->size_index[1],s->latched_peak);
++#endif
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++ const int32_t top_amp = MD_EY(s->amplitude[0]), body_amp = MD_EY(s->amplitude[1]);
++ const int32_t top_gain = MD_EY(s->top_gain), half = MD_EY(0x400000);
++ for (unsigned i = 0; i < 32; ++i) {
++     const int32_t top = md_trx_sat(md_ar1s(MD_EX(w[4+i]),top_amp) >> 6);
++     const int32_t body = md_trx_sat(md_ar1s(MD_EX(w[38+i]),body_amp) >> 6);
++     s->block[i] = md_w24(md_trx_sat(md_ar2s(MD_EX(top),top_gain,MD_EX(body),half) >> 7));
++ }
++ s->amplitude[0]=md_w24(md_word_mpy_exact(md_s(s->amplitude[0]),md_s(s->body_decay)));
++ s->amplitude[1]=md_w24(md_word_mpy_exact(md_s(s->amplitude[1]),md_s(s->decay)));
++#else
+  for(unsigned i=0;i<32;++i){w[4+i]=trx_cy_md_acc_to_word(trx_cy_md_mpy(w[4+i],s->amplitude[0]));w[38+i]=trx_cy_md_acc_to_word(trx_cy_md_mpy(w[38+i],s->amplitude[1]));}
+  s->amplitude[0]=trx_cy_md_acc_to_word(trx_cy_md_mpy(s->body_decay,s->amplitude[0]));s->amplitude[1]=trx_cy_md_acc_to_word(trx_cy_md_mpy(s->decay,s->amplitude[1]));
+  for(unsigned i=0;i<32;++i)s->block[i]=trx_cy_md_acc_to_word(trx_cy_md_asr(trx_cy_md_mac(trx_cy_md_mpy(w[4+i],s->top_gain),w[38+i],0x400000),1));
++#endif
+ }
+ #ifndef MD_ST_TARGET
+ static void trx_cy_cy_render(void*state,float*out,unsigned frames)
+ {mdkit_trx_cy*s=state;while(frames){if(!s->pos){trx_cy_cy_boundary(s);trx_cy_cy_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=(float)trx_cy_md_s24(s->block[s->pos+i])/8388608;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_cy_render_words(void*state,int32_t *out,unsigned frames)
+-{mdkit_trx_cy*s=state;while(frames){if(!s->pos){trx_cy_cy_boundary(s);trx_cy_cy_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=(int32_t)trx_cy_md_s24(s->block[s->pos+i]);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
++{mdkit_trx_cy*s=state;while(frames){if(!s->pos){trx_cy_cy_boundary(s);trx_cy_cy_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+ static const char*const trx_cy_names[]={"RICH","DEC","TOP","TTUN","SIZE","PEAK"};
+ const mdkit_voice mdkit_voice_trx_cy={"TRX-CY",24,6,trx_cy_names,sizeof(mdkit_trx_cy),trx_cy_cy_init,trx_cy_cy_set,trx_cy_cy_trigger,MD_ST_RENDER(trx_cy_cy_render), mdkit_trx_cy_defaults
+ };
+--- a/audio/voices/mdkit_trx_cy.h
++++ b/audio/voices/mdkit_trx_cy.h
+@@ -15,6 +15,10 @@
+ typedef struct {
+  mdkit_control_clock clock;mdkit_trx_cy_events events;unsigned pos;
+  uint32_t decay,metal_gains[6],top_index,size_index[2],top_gain,peak,latched_peak,body_decay;
++#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE) && !defined(MD_ST_EXACT)
++ int32_t metal_low;
++ int32_t metal_rise[6];
++#endif
+  uint32_t amplitude[2],cursors[6],difference_history[2][6],resonant_history[2][4];
+  uint32_t workspace[160],block[32];
+ } mdkit_trx_cy;
+--- a/audio/voices/mdkit_trx_ma.c
++++ b/audio/voices/mdkit_trx_ma.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/ma by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_ma.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -143,13 +146,34 @@
+ 
+ 
+ 
+-static inline void trx_ma_cp_coefficients(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
++static __attribute__((noinline)) void trx_ma_cp_coefficients_calculate(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
+ {
+  unsigned norm=(position+trx_ma_cp_filter_a(width))&0xffffff;
+  unsigned reson=(position+trx_ma_cp_filter_b(width))&0xffffff;
+  uint32_t coefficient=trx_ma_cp_filter(reson);
+  *feedback=trx_ma_md_acc_to_word(trx_ma_md_asl(trx_ma_md_mpy(coefficient,trx_ma_cp_norm(norm)),1));
+  *square=trx_ma_md_acc_to_word(trx_ma_md_sub(0,trx_ma_md_mpy(coefficient,coefficient)));
++}
++static inline void trx_ma_cp_coefficients(uint32_t position,uint32_t width,uint32_t *feedback,uint32_t *square)
++{
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    static struct {
++        uint32_t first, second;
++        uint32_t feedback;
++        uint32_t square;
++    } saved[16];
++    const uint32_t key = position ^ 0x80000000u;
++    const unsigned slot = (position ^ (position >> 4) ^ (3u * width)) & 15u;
++    if (saved[slot].first != key || saved[slot].second != width) {
++        trx_ma_cp_coefficients_calculate(position, width, &saved[slot].feedback, &saved[slot].square);
++        saved[slot].first = key;
++        saved[slot].second = width;
++    }
++    *feedback = saved[slot].feedback;
++    *square = saved[slot].square;
++#else
++    trx_ma_cp_coefficients_calculate(position, width, feedback, square);
++#endif
+ }
+ 
+ #ifndef MD_ST_NO_NATIVE
+@@ -251,7 +275,8 @@
+ static void trx_ma_ma_render(void*state,float*out,unsigned frames){mdkit_trx_ma*s=state;while(frames){if(!s->pos){trx_ma_ma_boundary(s);trx_ma_ma_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((float)trx_ma_md_s24(s->block[s->pos+i])/8388608.0f):0.0f;out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
+ #endif
+ /* Synfact: the same render, the words themselves */
+-void md_st_trx_ma_render_words(void*state,int32_t *out,unsigned frames){mdkit_trx_ma*s=state;while(frames){if(!s->pos){trx_ma_ma_boundary(s);trx_ma_ma_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((int32_t)trx_ma_md_s24(s->block[s->pos+i])):0;out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
++#include "../native/trx_output.h"
++void md_st_trx_ma_render_words(void*state,int32_t *out,unsigned frames){mdkit_trx_ma*s=state;while(frames){if(!s->pos){trx_ma_ma_boundary(s);trx_ma_ma_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, s->triggered);out+=n;frames-=n;s->pos=(s->pos+n)&31;}}
+ static const char*const trx_ma_names[8]={"ATT","SUS","REV","DAMP","RATL","RTYP","TONE","HARD"};
+ const mdkit_voice mdkit_voice_trx_ma={"TRX-MA",25,8,trx_ma_names,sizeof(mdkit_trx_ma),trx_ma_ma_init,trx_ma_ma_set,trx_ma_ma_trigger,MD_ST_RENDER(trx_ma_ma_render), mdkit_trx_ma_defaults
+ };
+--- a/audio/voices/mdkit_trx_oh.c
++++ b/audio/voices/mdkit_trx_oh.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/oh by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_oh.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -419,16 +422,57 @@
+  s->pending_trigger=0;s->triggered=1;}
+  ++c->block;
+ }
++#include "../native/trx-workspace.h"
++#ifdef MD_ST_TARGET
++#define trx_oh_hat_block md_st_trx_hat_block
++#else
+ static void trx_oh_hat_block(mdkit_trx_oh*s)
+ {
+- uint32_t*w=s->workspace,a=s->noise_a,b=s->noise_b;
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++ uint32_t *w = MD_TRX_WORK(s);
++ uint32_t a = MD_EX(s->noise_a), b = MD_EX(s->noise_b);
++ const int32_t noise_gain = MD_EY(s->noise_gain);
++ for (unsigned i = 0; i < 32; ++i) {
++     const uint32_t next = a+b;
++     w[32+i] = md_w24(md_trx_sat(md_ar1s((int32_t)next, noise_gain) >> 6));
++     a=b; b=next;
++ }
++ s->noise_a=a>>8; s->noise_b=b>>8;
++#else
++ uint32_t*w=MD_TRX_WORK(s),a=s->noise_a,b=s->noise_b;
+  for(unsigned i=0;i<32;++i){uint32_t sum=(a+b)&trx_oh_MD_MASK24;w[32+i]=trx_oh_md_acc_to_word(trx_oh_md_mpy(sum,s->noise_gain));a=b;b=sum;}
+  s->noise_a=a;s->noise_b=b;
++#endif
+  uint32_t gains[6];for(unsigned i=0;i<6;++i)gains[i]=i?s->latched_metal_gain:s->metal_gain;
+  trx_oh_metal_source(w,32,s->cursors,gains,1);
+  trx_oh_metal_resonant_lowpass(w,32,32,s->resonant_history,s->lowpass_index,s->lowpass_resonance);
+  trx_oh_metal_difference_filter(w,32,96,s->difference_history[0],s->highpass_index,s->highpass_resonance);
+  trx_oh_metal_difference_filter(w,96,32,s->difference_history[1],0x30,0);
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++ int32_t envelope = md_s(s->amplitude), gain = envelope;
++ if (s->hold_blocks) {
++     --s->hold_blocks;
++     const int32_t coefficient = MD_EY(gain);
++     for (unsigned i=0; i<32; ++i)
++         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), coefficient) >> 7);
++ } else if (s->fade_blocks) {
++     --s->fade_blocks;
++     const int32_t step = md_s(s->linear_step);
++     for (unsigned i=0; i<32; ++i) {
++         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), MD_EY(gain)) >> 7);
++         envelope -= step;
++         gain = md_trx_sat(envelope);
++     }
++     s->amplitude = md_w24(gain);
++ } else {
++     const int32_t decay = MD_EY(s->decay);
++     for (unsigned i=0; i<32; ++i) {
++         s->block[i] = md_w24(md_ar1s(MD_EX(w[32+i]), MD_EY(gain)) >> 7);
++         gain = md_trx_sat(md_ar1s(MD_EX(gain), decay) >> 6);
++     }
++     s->amplitude = md_w24(gain);
++ }
++#else
+  uint64_t envelope=trx_oh_md_from24(s->amplitude);
+  int mode=s->hold_blocks?0:s->fade_blocks?1:2;
+  if(mode==0)--s->hold_blocks;else if(mode==1)--s->fade_blocks;
+@@ -440,14 +484,17 @@
+   if(mode)gain=trx_oh_md_acc_to_word(envelope);
+  }
+  if(mode)s->amplitude=trx_oh_md_acc_to_word(envelope);
+-}
++#endif
++}
++#endif
+ #ifndef MD_ST_TARGET
+ static void trx_oh_hat_render(void*state,float*out,unsigned frames)
+ {mdkit_trx_oh*s=state;while(frames){if(!s->pos){trx_oh_hat_boundary(s);trx_oh_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((float)trx_oh_md_s24(s->block[s->pos+i])/8388608):0.0f;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_oh_render_words(void*state,int32_t *out,unsigned frames)
+-{mdkit_trx_oh*s=state;while(frames){if(!s->pos){trx_oh_hat_boundary(s);trx_oh_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=s->triggered?((int32_t)trx_oh_md_s24(s->block[s->pos+i])):0;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
++{mdkit_trx_oh*s=state;while(frames){if(!s->pos){trx_oh_hat_boundary(s);trx_oh_hat_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, s->triggered);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+ static const char*const trx_oh_names[]={"GAP","DEC","HPF","LPF","MTAL"};
+ 
+ const mdkit_voice mdkit_voice_trx_oh={"TRX-OH",23,5,trx_oh_names,sizeof(mdkit_trx_oh),trx_oh_open_init,trx_oh_hat_set,trx_oh_hat_trigger,MD_ST_RENDER(trx_oh_hat_render), mdkit_trx_oh_defaults
+--- a/audio/voices/mdkit_trx_oh.h
++++ b/audio/voices/mdkit_trx_oh.h
+@@ -10,6 +10,10 @@
+ #include "mdkit_voice.h"
+ 
+ 
++#ifdef MD_ST_TARGET
++#include "mdkit_trx_ch.h"
++typedef mdkit_trx_ch mdkit_trx_oh;
++#else
+ typedef struct {
+  mdkit_control_clock clock;
+  unsigned machine,pos,pending_trigger,triggered,target_mask;
+@@ -20,6 +24,7 @@
+  uint32_t amplitude,noise_a,noise_b,cursors[6],resonant_history[4],difference_history[2][4];
+  uint32_t workspace[128],block[32];
+ } mdkit_trx_oh;
++#endif
+ 
+ 
+ extern const mdkit_voice mdkit_voice_trx_oh;
+--- a/audio/voices/mdkit_trx_rs.c
++++ b/audio/voices/mdkit_trx_rs.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/rs by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_rs.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -116,7 +119,11 @@
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+ static uint32_t trx_rs_local_sine(unsigned index)
+ {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    return md_trx_sine_word(index);
++#else
+     return md_sine_word(&md_trx_rs_sine, index);
++#endif
+ }
+ #else
+ static uint32_t trx_rs_local_sine(unsigned index) {
+@@ -324,9 +331,37 @@
+  s->second_delay=w[output];s->input_a=w[input];s->input_b=w[input-1];
+ }
+ #endif
++#include "../native/trx-workspace.h"
+ static void trx_rs_rs_block(mdkit_trx_rs*s)
+ {
+- uint32_t*w=s->workspace;
++#if defined(MD_EMAC) && defined(MD_AP_ACC)
++ uint32_t *w = MD_TRX_WORK(s);
++ const int32_t threshold = md_s(s->threshold), bias = md_s(s->bias);
++ const int32_t decay = MD_EY(s->decay);
++ const uint32_t increment = (uint32_t)md_s(s->pitch);
++ uint32_t phase = ((s->phase_hi & 0x7fffu) << 5) | (s->phase_lo >> 19);
++ int32_t carry = md_s(s->clip_carry), amplitude = md_s(s->amplitude);
++ const unsigned attack = s->attack_cursor;
++ if (attack < 0x300u) s->attack_cursor += 32;
++ for (unsigned i = 0; i < 32; ++i) {
++     const unsigned index = (phase >> 5) & 0x7fffu;
++     const int32_t sample = md_s(trx_rs_local_sine(index));
++     int32_t value = sample;
++     phase = (phase & 0xfffffu) + increment;
++     if (sample >= threshold) { value = md_trx_sat(0x7eb852 - carry); carry += bias; }
++     else if (-sample >= threshold) { value = md_trx_sat(-0x7eb852 + carry); carry += bias; }
++     else carry = 0;
++     value >>= 1;
++     if (attack < 0x300u) value = md_trx_sat(value + md_s(trx_rs_trx_rs_attack(attack+i)));
++     w[96+i] = md_w24(md_trx_sat(md_ar1s(MD_EX(amplitude), MD_EY(value)) >> 6));
++     amplitude = md_trx_sat(md_ar1s(MD_EX(amplitude), decay) >> 6);
++ }
++ s->phase_hi = md_w24(phase >> 5); s->phase_lo = (phase & 31u) << 19;
++ s->clip_carry = md_w24(md_trx_sat(carry)); s->amplitude = md_w24(amplitude);
++ trx_rs_rs_filter(s);
++ for (unsigned i = 0; i < 32; ++i) s->block[i] = md_w24(md_trx_sat(2 * md_s(w[32+i])));
++#else
++ uint32_t*w=MD_TRX_WORK(s);
+  uint64_t phase=trx_rs_md_from48(trx_rs_md_pack48(s->phase_hi,s->phase_lo));
+  uint64_t increment=trx_rs_md_asr(trx_rs_md_from24(s->pitch),5);
+  for(unsigned i=0;i<32;++i){phase=trx_rs_md_and_mid(phase,0x7fff);unsigned index=trx_rs_md_mid(phase);phase=trx_rs_md_add(phase,increment);w[i]=trx_rs_local_sine(index);}
+@@ -352,6 +387,7 @@
+   s->amplitude=trx_rs_md_acc_to_word(trx_rs_md_mpy(s->amplitude,s->decay));
+  }
+  trx_rs_rs_filter(s);for(unsigned i=0;i<32;++i)s->block[i]=trx_rs_md_acc_to_word(trx_rs_md_asl(trx_rs_md_from24(w[32+i]),1));
++#endif
+ }
+ #ifndef MD_ST_TARGET
+ static void trx_rs_rs_render(void*state,float*out,unsigned frames)
+@@ -375,6 +411,7 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_rs_render_words(void*state,int32_t *out,unsigned frames)
+ {
+  mdkit_trx_rs*s=state;
+@@ -390,7 +427,7 @@
+    trx_rs_rs_block(s);
+   }
+   unsigned n=32-s->pos;if(n>frames)n=frames;
+-  for(unsigned i=0;i<n;++i)out[i]=(int32_t)trx_rs_md_s24(s->block[s->pos+i]);
++  md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);
+   out+=n;frames-=n;s->pos=(s->pos+n)&31;
+  }
+ }
+--- a/audio/voices/mdkit_trx_sd.c
++++ b/audio/voices/mdkit_trx_sd.c
+@@ -4,6 +4,9 @@
+  * Synfact: generated from mdkit/src/trx/sd by tools/md_port.py; do not edit.
+  * The changes are listed there, and marked "Synfact" here.
+  */
++#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
++#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
++#endif
+ #include "mdkit_trx_sd.h"
+ /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
+ #define MD_AP_MID 1
+@@ -83,7 +86,11 @@
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+ static uint32_t trx_sd_local_sine(unsigned index)
+ {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    return md_trx_sine_word(index);
++#else
+     return md_sine_word(&md_trx_sd_sine, index);
++#endif
+ }
+ #else
+ static uint32_t trx_sd_local_sine(unsigned index) {
+@@ -552,13 +559,14 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_sd_render_words(void *state,int32_t *out,unsigned frames)
+ {
+     mdkit_trx_sd *s=state;
+     while(frames) {
+         if(!s->pos){trx_sd_sd_boundary(s);trx_sd_sd_block(s);}
+         unsigned count=32-s->pos; if(count>frames)count=frames;
+-        for(unsigned i=0;i<count;++i)out[i]=s->triggered?((int32_t)trx_sd_md_s24(s->block[s->pos+i])):0;
++        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, count, s->triggered);
+         frames-=count; out+=count; s->pos=(s->pos+count)&31;
+     }
+ }
+--- a/audio/voices/mdkit_trx_xc.c
++++ b/audio/voices/mdkit_trx_xc.c
+@@ -117,7 +117,11 @@
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+ static uint32_t xc_local_sine(uint16_t index)
+ {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    return md_trx_sine_word(index);
++#else
+     return md_sine_word(&md_trx_xc_sine, index);
++#endif
+ }
+ #else
+ static uint32_t xc_local_sine(uint16_t index){double y=8388608.0*xc_local_sin(6.283185307179586476925286766559*(double)(index&32767u)/32768.0);int64_t v=(int64_t)(y+(y<0?-0.5:0.5));if(v>8388607)v=8388607;if(v< -8388608)v=-8388608;return (uint32_t)v&MD_MASK24;}
+@@ -376,6 +380,7 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_xc_render_words(void *state, int32_t *out, unsigned frames)
+ {
+     mdkit_trx_xc *s = (mdkit_trx_xc *)state;
+@@ -406,10 +411,7 @@
+         }
+         unsigned n = 32u - s->pos;
+         if (n > frames) n = frames;
+-        for (unsigned i = 0; i < n; ++i) {
+-            const uint32_t w = s->block[s->pos + i] & MD_MASK24;
+-            out[i] = (int32_t)(int32_t)((w & 0x800000u) ? (int32_t)w - 0x1000000 : (int32_t)w);
+-        }
++        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);
+         out += n; frames -= n; s->pos += n;
+         if (s->pos >= 32u) s->pos = 0;
+     }
+--- a/audio/voices/mdkit_trx_xt.c
++++ b/audio/voices/mdkit_trx_xt.c
+@@ -117,7 +117,11 @@
+ /* Synfact: computed on the host by this same code (md-tables.c) */
+ static uint32_t xt_local_sine(uint16_t index)
+ {
++#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
++    return md_trx_sine_word(index);
++#else
+     return md_sine_word(&md_trx_xt_sine, index);
++#endif
+ }
+ #else
+ static uint32_t xt_local_sine(uint16_t index){double y=8388608.0*xt_local_sin(6.283185307179586476925286766559*(double)(index&32767u)/32768.0);int64_t v=(int64_t)(y+(y<0?-0.5:0.5));if(v>8388607)v=8388607;if(v< -8388608)v=-8388608;return (uint32_t)v&MD_MASK24;}
+@@ -376,6 +380,7 @@
+ }
+ #endif
+ /* Synfact: the same render, the words themselves */
++#include "../native/trx_output.h"
+ void md_st_trx_xt_render_words(void *state, int32_t *out, unsigned frames)
+ {
+     mdkit_trx_xt *s = (mdkit_trx_xt *)state;
+@@ -406,10 +411,7 @@
+         }
+         unsigned n = 32u - s->pos;
+         if (n > frames) n = frames;
+-        for (unsigned i = 0; i < n; ++i) {
+-            const uint32_t w = s->block[s->pos + i] & MD_MASK24;
+-            out[i] = (int32_t)(int32_t)((w & 0x800000u) ? (int32_t)w - 0x1000000 : (int32_t)w);
+-        }
++        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);
+         out += n; frames -= n; s->pos += n;
+         if (s->pos >= 32u) s->pos = 0;
+     }

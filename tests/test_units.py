@@ -1015,12 +1015,15 @@ def test_os142_bank_allows_only_declared_optional_modules():
     check_module_composition(new)
     fast=deepcopy(new);fast['modules']+=['mix_fast_module','icache_lock_module']
     check_module_composition(fast)
+    with_state=deepcopy(fast);with_state['modules'].insert(3,'state_service_module')
+    check_module_composition(with_state)
     bad=[]
     for module in ('recorder_module','st_subtype_module','sp_sampler_input_module'):
         report=deepcopy(new);report['modules'].remove(module);bad.append(report)
     for module in ('unknown_module','st_subtype_module'):
         report=deepcopy(new);report['modules'].append(module);bad.append(report)
     report=deepcopy(old);report['modules'].append('st_subtype_module');bad.append(report)
+    report=deepcopy(fast);report['modules'].append('state_service_module');bad.append(report)
     for report in bad:
         try:check_module_composition(report)
         except AssertionError:pass
@@ -1168,6 +1171,28 @@ def test_wavetable_added_to_a_bank_changes_nothing_else():
     else:raise AssertionError('samplers said changed but identical')
 
 
+def test_grain_added_to_a_bank_changes_nothing_else():
+    from copy import deepcopy
+    from test_st_common_regressions import check_grain_added
+    old={'machines':[66,67,68,69,65,72],'modules':['sp_sampler_input_module','fm_tone_module','wt_slot_module','b'],
+         'source_sha256':{},'object_sha256':{f'audio{m}-{n}.o':f'{m}-{n}' for m in range(3) for n in range(3)}}
+    new=deepcopy(old)
+    new['machines'].append(73)
+    new['modules']=['sp_sampler_input_module','fm_tone_module','wt_slot_module','grain_input_module','b']
+    for n in range(2):new['object_sha256'][f'audio3-{n}.o']='grain'+str(n)
+    new['source_sha256']['/mods/grain-st/engine.c']='source'
+    check_grain_added(new,old)
+    for change in ('object','machine','module','folder'):
+        bad=deepcopy(new)
+        if change=='object':bad['object_sha256']['audio1-2.o']='changed'
+        elif change=='machine':bad['machines']=[66,67,68,69,73,65,72]
+        elif change=='module':bad['modules']=['sp_sampler_input_module','fm_tone_module','wt_slot_module','b','grain_input_module']
+        else:bad['object_sha256']['audio4-0.o']='elsewhere'
+        try:check_grain_added(bad,old)
+        except AssertionError:continue
+        raise AssertionError(change+' accepted')
+
+
 def test_digimono_added_to_a_bank_changes_nothing_else():
     from copy import deepcopy
     from test_st_common_regressions import check_digimono_added
@@ -1238,7 +1263,7 @@ def test_internal_smz_services_are_explicit_acyclic_and_included_once():
     from pathlib import Path
     from elekloader.sdk.syntakt.smz import service_modules
     with tempfile.TemporaryDirectory() as tmp:
-        root=Path(tmp)
+        root=Path(tmp).resolve()
         def mod(name,services=(),internal=False):
             p=root/name;p.mkdir(exist_ok=True)
             (p/'mod.json').write_text(json.dumps(dict(id=name,internal_service=internal,smz_module=dict(services=list(services)))))
@@ -1257,6 +1282,32 @@ def test_internal_smz_services_are_explicit_acyclic_and_included_once():
         try:service_modules([arp])
         except ValueError as e:assert 'invalid' in str(e)
         else:raise AssertionError('accepted an escaping service path')
+
+
+def test_high_ram_windows_stay_in_the_retired_blob():
+    """<syntakt/high-ram.h>: windows inside the blob the core streams, clear
+    of the resident core, and the core still replaces every stock blob path."""
+    import re
+    root = os.path.dirname(HERE)
+    text = open(os.path.join(root, 'elekloader/sdk/include/syntakt/high-ram.h'), encoding='utf-8').read()
+    v = {k: int(n, 16) for k, n in re.findall(r'#define ST_HIGH_RAM(\w*) (0x[0-9a-f]+)u', text)}
+    from elekloader.devices.syntakt import DEVICE
+    assert DEVICE.ddr_for('2.12.3') == (0x46000000, 0x46010000)
+    core = DEVICE.ddr_for('2.13.0')
+    assert core == (0x46000000, 0x46020000)
+    assert (v[''], v['_END']) == (0x4584f2c0, 0x4784f2c0)
+    assert (v['_CORE'], v['_UPPER']) == core
+    assert v['_UPPER'] < v['_END']
+    assert v[''] <= v['_RECORDER'] < v['_RECORDER_END'] <= v['_CORE'] and not v['_RECORDER'] & 0xffff
+    assert v['_RECORDER_END'] - v['_RECORDER'] == 2 * 60 * 48000
+    sites = {int(s['addr'], 16): s.get('target') for s in
+             json.load(open(os.path.join(root, 'mods/core-st/mod.json')))['sites'] if 'addr' in s}
+    assert sites.get(0x4008287a) == 'core_pool_blob'      # the builder's only call
+    assert sites.get(0x40082fb6) == 'core_pool_count'     # the sender's blob reads
+    assert sites.get(0x40082fce) == 'core_pool_map'
+    rec = os.path.join(root, 'mods/recorder-st')
+    assert '#define REC_PCM ((short *)ST_HIGH_RAM_RECORDER)' in open(os.path.join(rec, 'main.c')).read()
+    assert 'MALLOC(2u*SAM_MAX_FRAMES)' not in open(os.path.join(rec, 'recorder.c')).read()
 
 
 if __name__ == '__main__':

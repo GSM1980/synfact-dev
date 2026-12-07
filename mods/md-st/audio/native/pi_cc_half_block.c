@@ -5,18 +5,26 @@
  * (tools/md_port.py, NATIVE).
  */
 #if defined(MD_PI_HALF) && defined(MD_AP_STRUCT)
+#define MD_MH_TYPE 71u
 #include "pi_metal_half.c"
+#undef MD_MH_TYPE
 static void block(mdkit_pi_cc*s){
- s->storage.voice.ring_amplitude=metal_product(s->storage.voice.ring_amplitude,s->storage.voice.grab);
- uint32_t old=s->storage.voice.close_envelope;s->storage.voice.close_envelope=metal_product(old,s->storage.voice.close_decay);
+#ifdef MD_PI_METAL_SHORT_DELAY
+ uint32_t work[8 + MD_MH_N];
+#else
+ uint32_t *const work = s->work;
+#endif
+ s->storage.voice.ring_amplitude=md_mh_exact_product(s->storage.voice.ring_amplitude,s->storage.voice.grab);
+ uint32_t old=s->storage.voice.close_envelope;s->storage.voice.close_envelope=md_mh_exact_product(old,s->storage.voice.close_decay);
  s->storage.voice.amplitude=mdkit_acc_to_word(mdkit_add(mdkit_from24(s->storage.voice.amplitude),mdkit_from24(old)));
  if(s->storage.voice.gate)s->storage.voice.close_memory=s->storage.voice.amplitude;
- metal_noise(s,8);md_mh_excitation(s,s->storage.voice.impulse_step,s->storage.voice.excitation_threshold);md_mh_body_filters(s);
- uint32_t step=metal_product(s->storage.voice.gate?0x733333:s->storage.voice.pitch,0x49);
- uint32_t gain=mdkit_s24(s->storage.voice.hardness)>=0x19999a?metal_product(s->storage.voice.hardness,0x19999a):0;
- md_mh_window(s,step,gain,0);md_mh_amplitude(s);md_mh_coefficients(s);md_mh_coupling(s);
+ md_mh_excitation(s,work,s->storage.voice.impulse_step,s->storage.voice.excitation_threshold);md_mh_body_filters(s,work);
+ uint32_t step=md_mh_exact_product(s->storage.voice.gate?0x733333:s->storage.voice.pitch,0x49);
+ uint32_t gain=mdkit_s24(s->storage.voice.hardness)>=0x19999a?md_mh_exact_product(s->storage.voice.hardness,0x19999a):0;
+ md_mh_window(s,work,step,gain,0);md_mh_amplitude(s,work);const uint32_t *coeff = md_mh_coefficients(s);
+ int32_t mix[MD_MH_N];md_mh_coupling(s,work,mix,coeff);
  gain=mdkit_s24(s->storage.voice.hardness)>0x19999a?s->storage.voice.hardness-0x19999a:0;
- md_mh_output(s,gain);
+ md_mh_output(s,work,gain,mix);
 }
 #else
 static void block(mdkit_pi_cc*s){

@@ -15,6 +15,18 @@
  */
 static void trx_sd_sd_tone(uint64_t *phase, uint32_t pitch, uint32_t bump, uint32_t gain, uint32_t *out)
 {
+#ifdef MD_EMAC
+    const uint32_t step = (uint32_t)(md_s(pitch) + 2 * md_s(bump)) << 12;
+    const int32_t g = MD_EY(gain);
+    uint32_t pos = ((uint32_t)MD_T(*phase) << 17) | ((MD_L(*phase) >> 19) << 12);
+    for (unsigned i = 0; i < 32; ++i) {
+        const int32_t sine = MD_EX(trx_sd_local_sine(pos >> 17));
+        pos += step;
+        /* The sine never reaches -2^23, so a word product cannot overflow. */
+        out[i] = md_w24(md_ar1s(sine, g) >> 6);
+    }
+    *phase = md_acc_make((int32_t)(pos >> 17), ((pos >> 12) & 31u) << 19);
+#else
     const int32_t d = md_s(pitch) + 2 * md_s(bump), g = md_s(gain);
     const uint32_t step_hi = (uint32_t)(d >> 5), step_lo = ((uint32_t)d & 31u) << 19;
     uint32_t hi = (uint32_t)MD_T(*phase) & 0x7fffu, lo = MD_L(*phase) & 0xffffffu;
@@ -26,4 +38,5 @@ static void trx_sd_sd_tone(uint64_t *phase, uint32_t pitch, uint32_t bump, uint3
         out[i] = md_acc_limit(md_mid_mpy_exact(sine, g));
     }
     *phase = md_acc_make((int32_t)hi, lo);
+#endif
 }

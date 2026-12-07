@@ -5,11 +5,12 @@
 typedef unsigned char pool_u8;
 typedef unsigned short pool_u16;
 typedef unsigned int pool_u32;
-struct st_machine_wave;struct st_machine_cursor;
+struct st_machine_wave;struct st_machine_cursor;struct st_machine_marks;
 const struct st_machine_wave *core_pool_wave(pool_u32);
 void core_pool_wave_idle(pool_u32,pool_u32);
 int core_pool_sample_name(pool_u32,char *);
 const struct st_machine_cursor *core_pool_cursor(pool_u32,pool_u32);
+const struct st_machine_marks *core_pool_marks(pool_u32,pool_u32); /* UI API 10 */
 void core_pool_cursor_tick(void);
 pool_u32 core_pool_sample_source(pool_u32,const pool_u8 **,pool_u32 *);
 pool_u32 core_pool_sample_channels(pool_u32 slot);
@@ -18,8 +19,12 @@ pool_u32 core_pool_wavetable_level(pool_u32 slot,pool_u32 level,short *out,pool_
 pool_u32 core_pool_sample_read(pool_u32 slot,pool_u32 first,pool_u32 count,short *out); /* UI API 9 */
 pool_u32 core_pool_code_used(pool_u32 code);
 void core_pool_wave_begin(pool_u32 code,pool_u32 frames,pool_u32 channels);
+/* Feed complete mono frames or stereo frame pairs from the PCM body. */
 void core_pool_wave_feed(const pool_u8 *,pool_u32);
 void core_pool_wave_finish(pool_u32);
+void core_pool_wave_boot_begin(pool_u32 code,pool_u32 frames,pool_u32 channels,
+                               pool_u32 first_sector,pool_u32 pcm_crc,pool_u8 *scratch);
+void core_pool_wave_boot_finish(pool_u32 ok,pool_u32 pcm_crc,pool_u8 *scratch);
 int core_pool_wave_storage(pool_u32 slot,pool_u32 out[5]);
 void core_pool_stock_changed(pool_u32 address);
 #define CORE_POOL_SLOTS 128u

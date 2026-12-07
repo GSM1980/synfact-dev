@@ -7,6 +7,7 @@
 #include "md-types.h"
 #include "md-types.h"
 #include "mdkit_efm_rs.h"
+#include "../native/efm-knob.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_FM 1
@@ -238,28 +239,28 @@ static void rs_build_controls(mdkit_efm_rs *s)
 
 #ifdef MD_ST_TABLES
 /* Synfact: computed on the host by this same code (md-tables.c) */
-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_RS_SPTC]); MD_ST_DOMAIN(k_ < 128u, "efm_rs_pitch0", k_); s->a_rate=md_efm_rs_pitch0[k_]; }
+{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_RS_SPTC])); MD_ST_DOMAIN(k_ < 128u, "efm_rs_pitch0", k_); s->a_rate=md_efm_rs_pitch0[k_]; }
 #else
-    s->a_rate=mdkit_pitch_poly(mdkit_rs_sptc,3,(unsigned)k[MDKIT_EFM_RS_SPTC]);
+    s->a_rate=mdkit_pitch_poly(mdkit_rs_sptc,3,md_efm_knob(k[MDKIT_EFM_RS_SPTC]));
 #endif
 
 
 #ifdef MD_ST_TABLES
 /* Synfact: computed on the host by this same code (md-tables.c) */
-{ unsigned k_ = (unsigned)((unsigned)k[MDKIT_EFM_RS_PTCH]); MD_ST_DOMAIN(k_ < 128u, "efm_rs_pitch1", k_); s->b_rate=md_efm_rs_pitch1[k_]; }
+{ unsigned k_ = (unsigned)(md_efm_knob(k[MDKIT_EFM_RS_PTCH])); MD_ST_DOMAIN(k_ < 128u, "efm_rs_pitch1", k_); s->b_rate=md_efm_rs_pitch1[k_]; }
 #else
-    s->b_rate=mdkit_pitch_poly(mdkit_rs_pitch,3,(unsigned)k[MDKIT_EFM_RS_PTCH]);
+    s->b_rate=mdkit_pitch_poly(mdkit_rs_pitch,3,md_efm_knob(k[MDKIT_EFM_RS_PTCH]));
 #endif
 
     s->a_const=0x600000u; s->b_const=0x600000u;
-    s->a_mod=mdkit_affine((unsigned)k[MDKIT_EFM_RS_SMOD],16u);
+    s->a_mod=mdkit_affine(md_efm_knob(k[MDKIT_EFM_RS_SMOD]),16u);
     if(s->a_mod<0x10000u) s->a_mod=0x10000u;
-    s->b_mod=mdkit_affine((unsigned)k[MDKIT_EFM_RS_MOD],14u);
+    s->b_mod=mdkit_affine(md_efm_knob(k[MDKIT_EFM_RS_MOD]),14u);
     s->a_index=0x7a1200u; s->b_index=0x7a1200u;
-    s->a_out_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_RS_SDEC],70u);
-    s->b_out_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_RS_DEC],70u);
-    s->snare_gain=mdkit_affine((unsigned)k[MDKIT_EFM_RS_SNAR],16u);
-    s->tail_coef=mdkit_inverse((unsigned)k[MDKIT_EFM_RS_HPF],15u);
+    s->a_out_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_RS_SDEC]),70u);
+    s->b_out_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_RS_DEC]),70u);
+    s->snare_gain=mdkit_affine(md_efm_knob(k[MDKIT_EFM_RS_SNAR]),16u);
+    s->tail_coef=mdkit_inverse(md_efm_knob(k[MDKIT_EFM_RS_HPF]),15u);
 }
 
 /* ---- Default controls --------------------------------------------------- */

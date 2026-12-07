@@ -71,18 +71,29 @@ def problems(index):
     return out
 
 
+def free_extents(indexes, windows):
+    """Yield (start, length) in blocks free in every valid catalogue copy."""
+    at = DATA_FIRST_K
+    for lo, hi in sorted({span for index in indexes if index for span in index.used()}):
+        if at >= windows:
+            break
+        end = min(lo, windows)
+        if end > at:
+            yield at, end - at
+        at = max(at, hi)
+    if windows > at:
+        yield at, windows - at
+
+
 def allocate(blocks, indexes, windows):
     """First fit over blocks free in EVERY given index copy."""
-    used = sorted({span for index in indexes if index for span in index.used()})
-    k = DATA_FIRST_K
-    for lo, hi in used:
-        if lo - k >= blocks:
-            return k
-        k = max(k, hi)
-    if windows - k >= blocks:
-        return k
+    free = 0
+    for start, length in free_extents(indexes, windows):
+        if length >= blocks:
+            return start
+        free += length
     raise ValueError(f'no {blocks} contiguous free blocks ({blocks * WINDOW / 2**20:.1f} MiB); '
-                     f'free total {free_blocks(indexes[0], windows) * WINDOW / 2**20:.1f} MiB')
+                     f'free total {free * WINDOW / 2**20:.1f} MiB')
 
 
 def free_blocks(index, windows):
@@ -367,10 +378,8 @@ def cmd_ls(store):
     store.log(f'HZFS sequence {index.seq}: {len(index.entries)} samples')
     for e in index.entries:store.log(f"{e['id']:5}  {e['name']:<32} {seconds(e):9.3f} s {kind(e)} {e['bytes']/2**20:8.2f} MiB")
     # Safe allocation includes extents still referenced by the other catalogue.
-    spans=sorted({s for c in copies if c for s in c.used()});at=DATA_FIRST_K;free=largest=0
-    for lo,hi in spans:
-        hole=max(0,lo-at);free+=hole;largest=max(largest,hole);at=max(at,hi)
-    hole=max(0,index.windows-at);free+=hole;largest=max(largest,hole)
+    holes=[length for _,length in free_extents(copies,index.windows)]
+    free,largest=sum(holes),max(holes,default=0)
     store.log(f'Allocatable {free*WINDOW/2**20:.1f} MiB; largest hole {largest*WINDOW/2**20:.1f} MiB')
     return index
 

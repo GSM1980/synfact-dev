@@ -14,7 +14,8 @@ class Main(Callback):
     def __init__(self,folder,bank,mode,three_fm=False):
         native=(folder/'main.bin').read_bytes();super().__init__(native,bank)
         v=json.loads((folder/'verification.json').read_text());self.core=v['symbols']
-        layout=v['link'];lo,hi=layout['ddr'];self.u.mem_map(lo,0x10000)
+        layout=v['link'];lo,hi=layout['ddr'];self.core_code=(lo,hi)
+        self.u.mem_map(lo,layout['ddr_size'])
         self.u.mem_write(lo,native[layout['run_load']-0x40000400:layout['run_load']-0x40000400+hi-lo])
         self.u.mem_map(0x10000000,0x10000);self.u.mem_map(0xfc070000,0x1000)
         self.u.mem_map(0x43000000,0x10000)
@@ -67,7 +68,8 @@ class Main(Callback):
         self.u.hook_add(UC_HOOK_CODE,self.count)
         self.u.ctl_flush_tb()
     def count(self,u,at,size,user):
-        key='sram' if 0x80000000<=at<0x80010000 else 'bank_ddr' if BANK<=at<BANK+0x100000 else 'core_ddr' if 0x46000000<=at<0x46010000 else 'stock_rom'
+        core_start,core_end=self.core_code
+        key='sram' if 0x80000000<=at<0x80010000 else 'bank_ddr' if BANK<=at<BANK+0x100000 else 'core_ddr' if core_start<=at<core_end else 'stock_rom'
         row=self.stages.setdefault(self.current,{});row[key]=row.get(key,0)+1
     def stage(self,name,fn,*args):
         self.current=name;self.call(fn,*args)

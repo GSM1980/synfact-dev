@@ -2,15 +2,17 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {SYNTAKT, identify} from '../src/devices.ts'
+import {ddrFor} from '../src/link.ts'
 import {Syx, packMain, write, verify} from '../src/syx.ts'
 import {be32, concat, fromHex, putU32} from '../src/bytes.ts'
 import {contentChecksum, encodeSyx} from '../src/codec/transport.ts'
 
-test('Syntakt profile identifies pinned stock and reserves only its 64 KiB area', () => {
+test('Syntakt profile identifies pinned stock and reserves MAIN RAM by core version', () => {
   const [d,r] = identify('8e2488f462c4a5656396a895f113bcd415e9900fa8709340dccf45d4cb9ed19e')
   assert.equal(d,SYNTAKT)
   assert.equal(r.version,'1.41')
-  assert.deepEqual(d.ddr,[0x46000000,0x46010000])
+  assert.deepEqual(ddrFor(d,'2.12.3'),[0x46000000,0x46010000])
+  assert.deepEqual(ddrFor(d,'2.13.0'),[0x46000000,0x46020000])
   assert.equal(d.flashLimit-d.flashAt,2029392)
   const [newDevice,newRelease] = identify('ded3c59fdb909eb9e2c3307b30a486452c8fa6947b12c14e0ce35a187b7f37c1')
   assert.equal(newDevice,d)

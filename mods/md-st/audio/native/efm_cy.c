@@ -46,20 +46,30 @@
 #define CY_MPYR_SMALL(x, y) md_mpyr((x), (y))
 #endif
 
+#include "efm_resonance.h"
 static void efm_cy_resonance(const int32_t in[32], int32_t out[32], uint32_t coefficient, uint32_t *history, uint32_t *delay)
 {
     const uint32_t gain = mdkit_mid(mdkit_add(mdkit_asr(mdkit_from24(coefficient), 1), mdkit_from24(0x400000)));
     const int32_t g = md_s(gain), c = md_s(coefficient);
     int32_t hist = md_s(*history), previous = md_s(*delay);
+#if defined(MD_EMAC) && defined(MD_AP_FM)
+    const int32_t scaled_gain = MD_EY(g), scaled_coef = MD_EY(c);
+    for (unsigned i = 0; i < 32; ++i) {
+        previous = md_efm_resonator(MD_EX(in[i]), scaled_gain, MD_EX(previous), scaled_coef, &hist, 1);
+        out[i] = previous;
+    }
+#else
     for (unsigned i = 0; i < 32; ++i) {
         const int32_t x = in[i], old = hist;
         hist = CY_MID_MPY(x, g);              /* g <= 1: in range */
         previous = md_round_sum2_less(x, g, previous, c, old);
         out[i] = previous;
     }
+#endif
     *history = md_w24(hist); *delay = md_w24(previous);
 }
 
+#include "trx_output.h"
 void md_st_efm_cy_render_words(void *state, int32_t *out, unsigned frames)
 {
     mdkit_efm_cy *s = (mdkit_efm_cy *)state;
@@ -69,32 +79,43 @@ void md_st_efm_cy_render_words(void *state, int32_t *out, unsigned frames)
             s->have_block = 0;
         }
         if (!s->have_block) {
-            int32_t wave[4][32], mix[32], tail[32], block[32];
+            int32_t mix[32];
             const int32_t AMP = md_s(s->wave_amp), WD = md_s(s->wave_env_decay), FB = md_s(s->fm_fb), D = md_s(s->env_decay);
             int32_t env;
             unsigned op, i;
             /* The ranges make wrap and limit no-ops below: MOD's amplitude is at most
              * 0xca80, the envelopes are 0..0x7fffff and their decays under 1, the mix
              * of four words divided by 4 is a word. */
-#ifdef MD_AP_MID
-            /* MD_AP_MID: the scans' amplitude times the shared envelope as one gain a
-             * sample, then one product an operator (each within a unit of mdkit's two) */
-            {
-                int32_t gain[32];
-                env = md_s(s->wave_env);
-                for (i = 0; i < 32; ++i) {gain[i] = md_mpyr(AMP, env); env = CY_MID_MPY(WD, env);}
-                s->wave_env = md_w24(env);
-                for (op = 0; op < 4; ++op) {
-                    uint32_t pointer = s->scan_ptr[op];
-                    const uint32_t step = s->scan_step[op];
-                    for (i = 0; i < 32; ++i) {
-                        wave[op][i] = CY_MPYR_SMALL(CY_SINE(pointer), gain[i]);
-                        pointer = 0x148000u | ((pointer + step) & 0x7fffu);
-                    }
-                    s->scan_ptr[op] = pointer;
-                }
+#if defined(MD_AP_MID)
+            int32_t gain[32];
+            env = md_s(s->wave_env);
+            for (i = 0; i < 32; ++i) {
+                gain[i] = md_mpyr(AMP, env);
+                env = CY_MID_MPY(WD, env);
+                mix[i] = 0;
             }
+            s->wave_env = md_w24(env);
+            for (op = 0; op < 4; ++op) {
+                uint32_t pointer = s->scan_ptr[op], phase = s->fm_phase[op], f = 0, index = 0;
+                const uint32_t step = s->scan_step[op], rate = s->fm_rate[op];
+                int32_t feedback = md_s(s->fm_fb_reg[op]);
+                for (i = 0; i < 32; ++i) {
+                    const int32_t wave = CY_MPYR_SMALL(CY_SINE(pointer), gain[i]);
+                    pointer += step;
+                    f = (uint32_t)(feedback + wave);
+                    index = phase + f;
+                    const int32_t sample = CY_SINE(index);
+                    phase += rate;
+                    mix[i] += sample;
+                    feedback = CY_MPYR_SMALL(sample, FB);
+                }
+                s->scan_ptr[op] = 0x148000u | (pointer & 0x7fffu);
+                s->fm_phase[op] = ((index & 0x7fffu) - f + rate) & 0xffffffu;
+                s->fm_fb_reg[op] = md_w24(md_wrap(feedback));
+            }
+            for (i = 0; i < 32; ++i) mix[i] >>= 2;
 #else
+            int32_t wave[4][32];
             /* the wave scans */
             for (op = 0; op < 4; ++op) {
                 uint32_t pointer = s->scan_ptr[op];
@@ -112,7 +133,6 @@ void md_st_efm_cy_render_words(void *state, int32_t *out, unsigned frames)
                 env = CY_MID_MPY(WD, env);
             }
             s->wave_env = md_w24(env);
-#endif
             /* the FM scans */
             for (op = 0; op < 4; ++op) {
                 uint32_t phase = s->fm_phase[op], f = 0, idx = 0;
@@ -131,6 +151,7 @@ void md_st_efm_cy_render_words(void *state, int32_t *out, unsigned frames)
             }
             /* the mix */
             for (i = 0; i < 32; ++i) mix[i] = (wave[0][i] + wave[1][i] + wave[2][i] + wave[3][i]) >> 2;
+#endif
             env = md_s(s->amp_env);
             for (i = 0; i < 32; ++i) {
                 const int32_t next = CY_MID_MPY(D, env);
@@ -138,15 +159,15 @@ void md_st_efm_cy_render_words(void *state, int32_t *out, unsigned frames)
                 env = next;
             }
             s->amp_env = md_w24(env);
-            efm_cy_resonance(mix, tail, s->hp_coef, &s->hp1_hist, &s->hp1_delay);
-            efm_cy_resonance(tail, block, s->hp_coef, &s->hp2_hist, &s->hp2_delay);
-            for (i = 0; i < 32; ++i) s->block[i] = md_w24(block[i]);
+            efm_cy_resonance(mix, mix, s->hp_coef, &s->hp1_hist, &s->hp1_delay);
+            efm_cy_resonance(mix, mix, s->hp_coef, &s->hp2_hist, &s->hp2_delay);
+            for (i = 0; i < 32; ++i) s->block[i] = md_w24(mix[i]);
             s->have_block = 1;
         }
         {
-            unsigned n = 32u - s->pos, i;
+            unsigned n = 32u - s->pos;
             if (n > frames) n = frames;
-            for (i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
+            md_trx_output(out, s->block, s->pos, n, 1);
             out += n; frames -= n; s->pos += n;
             if (s->pos >= 32u) s->pos = 0;
         }

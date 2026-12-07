@@ -51,29 +51,6 @@ core_native_\name:
         clr.l %d5
         jmp 0x400a4b5e
 
-| Host API 21: the 12 tracks' final pitches, after MAIN's loop writes them
-| (400a4b6a..400a4bb6) and before the digital frame copy and analog slots read
-| them. args = {80004688, 12}; subscribers rewrite in place, unconsumed.
-        .globl core_native_pitch
-core_native_pitch:
-        tst.b core_native_interest+22
-        beq.s 98f
-        lea -24(%sp),%sp
-        movem.l %d0-%d1/%a0-%a1,(%sp)
-        lea 0x80004688,%a0
-        move.l %a0,16(%sp)
-        moveq #12,%d0
-        move.l %d0,20(%sp)
-        pea 16(%sp)
-        pea 22
-        jsr core_native
-        addq.l #8,%sp
-        movem.l (%sp),%d0-%d1/%a0-%a1
-        lea 24(%sp),%sp
-98:
-        move.l 0x43bdd4c8,%d0
-        jmp 0x400a4bbe
-
         .globl core_native_immediate
 core_native_immediate:
         tst.b core_native_interest+2
@@ -96,9 +73,15 @@ core_native_immediate:
 1:      jmp 0x4011a944
 
         .globl core_native_type,core_native_src_type
+| Core 2.12.2: the stock replay follows the first test, so the idle path
+| runs in two cache lines; every other path rejoins it with the same flags.
 core_native_type:
         tst.b core_native_interest+4
-        beq.s 7f
+        bne.s 6f
+7:
+        .byte 0x71,0x19,0xe1,0x88,0x31,0x40,0x00,0x3e
+        jmp 0x400a4c4e
+6:
         | Bytes 18/19: subscribed digital tracks / every cursor (modules.c).
         | d0 is free: both the stock replay and the active path overwrite it.
         tst.b core_native_interest+19
@@ -106,12 +89,9 @@ core_native_type:
         move.l %a1,%d0
         subi.l #0x80002f50,%d0
         cmpi.l #8,%d0
-        bcc.s 7f
+        bcc.s 7b
         btst %d0,core_native_interest+18
-        bne.s 8f
-7:
-        .byte 0x71,0x19,0xe1,0x88,0x31,0x40,0x00,0x3e
-        jmp 0x400a4c4e
+        beq.s 7b
 8:
         lea -16(%sp),%sp
         movem.l %d1/%a0-%a1,(%sp)
@@ -128,7 +108,11 @@ core_native_type:
         jmp 0x400a4c4e
 core_native_src_type:
         tst.b core_native_interest+4
-        beq.s 7f
+        bne.s 6f
+7:
+        .byte 0x71,0x2b,0x0d,0xa0,0x72,0x25,0xb2,0x80
+        jmp 0x400a4d16
+6:
         | Bytes 18/19: subscribed digital tracks / every cursor (modules.c).
         | d0 is free: both the stock replay and the active path overwrite it.
         tst.b core_native_interest+19
@@ -136,12 +120,9 @@ core_native_src_type:
         move.l %a3,%d0
         subi.l #0x80002f50-0xda0,%d0
         cmpi.l #8,%d0
-        bcc.s 7f
+        bcc.s 7b
         btst %d0,core_native_interest+18
-        bne.s 8f
-7:
-        .byte 0x71,0x2b,0x0d,0xa0,0x72,0x25,0xb2,0x80
-        jmp 0x400a4d16
+        beq.s 7b
 8:
         lea -16(%sp),%sp
         movem.l %d1/%a0-%a1,(%sp)

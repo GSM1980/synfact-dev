@@ -57,7 +57,7 @@ def verify(folder, emulate=False):
     from unicorn import m68k_const as reg
     u = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
     u.ctl_set_cpu_model(reg.UC_CPU_M68K_CFV4E)
-    for at, n in ((0x40000000, 0x6000000), (0x46000000, 0x10000),
+    for at, n in ((0x40000000, 0x6000000), (layout['ddr'][0], layout['ddr_size']),
                   (CAPTURE, 0x10000), (SP - 0x10000, 0x20000), (RET, 0x1000)):
         u.mem_map(at, n)
     u.mem_write(BASE, raw)

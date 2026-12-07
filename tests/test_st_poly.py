@@ -52,21 +52,24 @@ def verify(folder,synfact=None):
     def read(at,n):
         if layout['ddr'][0]<=at<layout['ddr'][1]:at=layout['run_load']+at-layout['ddr'][0]
         return main[at-0x40000400:at-0x40000400+n]
-    assert struct.unpack('>I',read(address('core_machine_ui_api'),4))[0]==9   # UI API 9 (core 2.8: wavetable_level)
+    assert struct.unpack('>I',read(address('core_machine_ui_api'),4))[0]==10  # UI API 10 (core 2.11: display marks)
     names=['core_hzfs_native_io','core_hzfs_open','core_hzfs_close','core_crc_update',
            'core_pool_read','core_pool_write','core_pool_ready','st_pool_live_sync',
            'st_pool_preview_stop','core_event_view','core_clock_snapshot','core_additem',
            'core_pool_busy','core_pool_query_owner','core_native_original','core_machine_telemetry',
            'core_native_profile','core_native_interest_set','core_native_page_view_set']
     names+=['core_parameter_provider_set','core_native','core_sample_pool_api']
-    assert read(address('core_machine_host_api'),92)==struct.pack('>23I',20,*[address(n) for n in names])
+    assert read(address('core_machine_host_api'),92)==struct.pack('>23I',25,*[address(n) for n in names])
+    assert read(address('core_machine_host_api')+108,24)==struct.pack('>6I',*[address(n) for n in (
+        'core_native_relation_scope','core_voice_groups','core_voice_groups_set','core_modulation_cache',
+        'core_clock_peak','core_pitch_api')])
     assert not any(n.startswith('system-info-st:') for n in symbols)
     for name in ['native.c','native.s','view-draw.s']:
         assert r['instructions'][name]['instructions']>0
     assert r['instructions']['machine-host.c']=={'bytes':0,'instructions':0} # read-only pointer table
     manifest=json.loads((ROOT/'mods/core-st/mod.json').read_text())
     native_sites=[s for s in manifest['sites'] if s.get('target','').startswith('core_native_')]
-    assert len(native_sites)==14 and len(manifest['sites'])==129 and len(manifest['collections'])==19
+    assert len(native_sites)==14 and len(manifest['sites'])==140 and len(manifest['collections'])==19
     cleanup=next(s for s in manifest['sites'] if s['addr']=='0x401010f0')
     assert cleanup['op']=='bytes' and read(0x401010f0,18)==bytes.fromhex('4200174000224a0367082f0b4ebafba4588f')
     assert any(s['addr']=='0x400a5046' and s['target']=='core_audio_idle_mix' for s in manifest['sites'])
@@ -135,6 +138,7 @@ def verify(folder,synfact=None):
         fragment=fragment.replace('cmpi.l #8,%d0','cmpi.l #12,%d0')
         fragment=fragment.replace(' lea poly_fast_owners,%a0\n moveq #0,%d1\n move.b (%a0,%d0.l),%d1\n cmp.l %d0,%d1\n bhs.s ',
                                   ' move.l poly_slave_mask,%d1\n btst %d0,%d1\n beq.s ')
+        fragment=fragment.replace(' lea 124(%a2),%a2\n',' lea 124(%a2),%a2\n lea 4(%a4),%a4\n')
         assert fragment in (mod/'imported/kernels.s').read_text(encoding='utf-8')
     print('PASS: POLY source provenance; 6 existing/new shared subscriptions; 12 core-owned native bridges; exact replay ABI; host API 2; telemetry moved to SMZ; imported native guards; compact publication; -O3')
 

@@ -58,12 +58,41 @@ class ModsCLI(unittest.TestCase):
                     self.assertEqual(client.read.call_args_list[1].args,('/mods-stage',))
                     transport.close.assert_called_once()
 
+    def erase_status(self,stored,features=1):
+        status=bytearray(128);struct.pack_into('>I',status,0,0x454c5331)
+        struct.pack_into('>2I',status,108,features,stored);return bytes(status)
+
+    def test_erase_sends_only_what_is_stored_and_checks_it_is_gone(self):
+        for args,stored,parts in ((['erase'],3,3),(['erase'],2,2),(['erase','--banks'],3,1),
+                                  (['erase','--samples'],1,0),(['erase'],0,0)):
+            transport=MagicMock();client=MagicMock();output=StringIO()
+            client.read.side_effect=[self.erase_status(stored),self.erase_status(stored&~parts)]
+            with patch.object(mods,'MidiTransport',return_value=transport),                  patch.object(mods,'DataClient',return_value=client),redirect_stdout(output):
+                self.assertEqual(mods.main([*args,'--yes-erase-device']),0)
+            if parts:
+                client.write.assert_called_once_with('/mods-stage',b'SYNFACT-ERASE-01'+struct.pack('>I',parts))
+                self.assertIn('official Elektron OS',output.getvalue())
+            else:
+                client.write.assert_not_called();self.assertIn('Nothing to erase',output.getvalue())
+            transport.close.assert_called_once()
+
+    def test_erase_refuses_old_cores_unreadable_storage_and_leftovers(self):
+        for first,second,message in ((self.erase_status(3,0),None,'core 2.10.0'),
+                                     (self.erase_status(0x80000000),None,'could not read'),
+                                     (self.erase_status(3),self.erase_status(2),'still reports')):
+            transport=MagicMock();client=MagicMock()
+            client.read.side_effect=[first,second]
+            with patch.object(mods,'MidiTransport',return_value=transport),                  patch.object(mods,'DataClient',return_value=client),redirect_stdout(StringIO()):
+                with self.assertRaisesRegex(RuntimeError,message):mods.main(['erase','--yes-erase-device'])
+            if second is None:client.write.assert_not_called()
+            transport.close.assert_called_once()
+
     def test_rejected_requests_never_open_port(self):
         with tempfile.TemporaryDirectory() as tmp:
             source=Path(tmp)/'bank.smz4';source.write_bytes(b'bank')
             with patch.object(mods,'MidiTransport') as opened,redirect_stderr(StringIO()):
                 for args in (['put',str(source)],['get','--out',str(source)],
-                             ['--block','1','put',str(source),'--yes-write-device']):
+                             ['--block','1','put',str(source),'--yes-write-device'],['erase']):
                     with self.assertRaises(SystemExit):mods.main(args)
                 with patch.object(mods,'SLOT_CAP',3):
                     with self.assertRaises(SystemExit):

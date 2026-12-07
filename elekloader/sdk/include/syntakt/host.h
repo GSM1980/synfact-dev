@@ -8,6 +8,7 @@
 #include "storage.h"
 #include "sample-pool.h"
 #include "persist.h"
+#include "pitch.h"
 #define ST_PARAMETER_UI_DEST_FLAGS 36u
 /* Init-only MAIN mixer replacement for a stopped-transport preview session.
  * ready() returns 0 or 1. mix has native OS 1.42 mixer C ABI (three words),
@@ -15,6 +16,13 @@
 struct st_audio_idle_owner {
     int (*ready)(void);
     void (*mix)(unsigned int,unsigned int,void *);
+};
+/* One optional cache for the native controller modulation pass. The group
+ * provider sets the slave exclusion mask and its exact native fallback under
+ * MAIN exclusion. The cache entry has the same C ABI as the native pass. */
+struct st_modulation_cache {
+    void (*scope)(unsigned int,void (*)(unsigned int));
+    void (*apply)(unsigned int);
 };
 struct st_machine_host_api {
     unsigned int version;
@@ -147,8 +155,6 @@ struct st_machine_host_api {
      * mix() replaces the native mixer call only while stopped and ready.
      * Both are bounded, no heap/IO; mix may use the native EMAC/output ABI. */
     const struct st_audio_idle_owner *volatile *audio_idle;
-    /* API 21 (prototype core 2.9.0-mt1): ST_NATIVE_PITCH (native.h), the 12
-     * tracks' final pitches in MAIN; no record change. */
     /* API 20: independent Kit mirrors and global preferences. */
     const struct st_persistence_api *persistence;
     /* Host API 16 adds no field: the shared Kit queries 32..35. API 15's
@@ -160,5 +166,28 @@ struct st_machine_host_api {
      * the PATTERN and RELOAD FROM PROJ menus' build events. */
     /* Core 2.8 adds no field either: ST_MACHINE_TEMPO_PARAMETER controls
      * receive the tempo on AUDIO (machines.h). */
+    /* API 21: an optional fast filter for the relation subscriber. The low
+     * 16 bits list physical destination tracks, the high 16 list sources
+     * that take their relation row from an owner. The second word packs the
+     * track-minus-owner offset in two bits per track. The core uses the filter
+     * while this is the only relation subscriber. Publish under exclusion. */
+    void (*native_relation_scope)(void (*)(void),unsigned int,unsigned int);
+    /* API 22. Group membership is independent of modulation ownership.
+     * The mask uses physical audio tracks 0..11, or ~0u with no publisher.
+     * A group allocator publishes under native exclusion. The core copies
+     * twelve signed Q16 semitone offsets. Null clears the pitch offsets. */
+    const volatile unsigned int *voice_groups;
+    void (*voice_groups_set)(unsigned int,const int *);
+    /* API 23: one retained cache descriptor, installed at bank init. A failed
+     * bank bind clears the slot. A null slot leaves group modulation native. */
+    const struct st_modulation_cache *volatile *modulation_cache;
+    /* API 24 (core 2.12): MAIN's worst audio interrupt. out[3] = {MAIN
+     * timer, MAIN audio interrupts counted, the longest since the previous
+     * call in timer ticks}; the longest starts over. Task-only, one reader
+     * (System info). The longest times the interrupts over the elapsed timer
+     * is that interrupt as a share of its period. */
+    void (*clock_peak)(unsigned int *);
+    /* API 25: explicit MAIN pitch subscribers, independent of ev_native. */
+    const struct st_pitch_api *pitch;
 };
 #endif

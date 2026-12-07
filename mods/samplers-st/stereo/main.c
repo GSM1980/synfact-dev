@@ -73,7 +73,7 @@ _Static_assert(sizeof(struct block)==560,"assembly block stride");
 extern void st_stereo_widen(const struct block *,s32 *);
 static void (*widen_kernel)(const struct block *,s32 *)=st_stereo_widen;
 static void widen(const struct block *b)
-{widen_kernel(b,wide);}
+{widen_kernel(b,&wide[0][0]);}
 #endif
 /* Counters for test pages: interrupts, blocks mixed with D, reads caught
  * mid-write, blocks with no matching D, a block left from before this boot

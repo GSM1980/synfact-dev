@@ -26,6 +26,11 @@
       "kind": "machine"
     },
     {
+      "id": "grain-st",
+      "path": "mods/grain-st",
+      "kind": "machine"
+    },
+    {
       "id": "state-st",
       "path": "mods/state-st",
       "kind": "module",
@@ -88,6 +93,11 @@
     {
       "id": "kitload-st",
       "path": "mods/kitload-st",
+      "kind": "module"
+    },
+    {
+      "id": "livemute-st",
+      "path": "mods/livemute-st",
       "kind": "module"
     },
     {

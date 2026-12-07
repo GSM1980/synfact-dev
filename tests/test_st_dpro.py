@@ -78,7 +78,7 @@ def build(cc, out, rate, k44, kernel=False):
                        'unsigned inc_offset(void){return offsetof(struct dm_dp_voice,inc);}\n')
     dll = out / f'dpro-os{rate}{"-44k" if k44 else ""}{"-kernel" if kernel else ""}.dll'
     subprocess.run([str(cc), '-O2', '-Wall', '-Werror', f'-DDM_DPRO_OS={rate}', *(['-DDM_DPRO_44K'] if k44 else []),
-                    *(['-DDM_DENS_KERNEL'] if kernel else []),
+                    *([] if kernel else ['-DDM_DENS_FIXED']),
                     '-I', 'mods/digimono-st',
                     '-shared', 'mods/digimono-st/dpro.c', str(wrapper), '-o', str(dll)], cwd=ROOT, check=True)
     lib = ctypes.CDLL(str(dll))
@@ -142,8 +142,8 @@ def main():
     p.add_argument('--out', type=Path, default=Path('out/dpro-tests'))
     p.add_argument('--os-rate', type=int, choices=(1, 2), default=1)
     p.add_argument('--blocks', type=int, default=24)
-    p.add_argument('--dens-kernel', action='store_true',
-                   help="DENS with the Monomachine's 5-tap interpolator (DM_DENS_KERNEL): compared at 60 dB too")
+    p.add_argument('--dens-fixed', dest='dens_kernel', action='store_false',
+                   help="DENS with 0.8's 256 fixed phases (DM_DENS_FIXED) instead of the kernel 0.9.0 uses")
     p.add_argument('--44k', dest='k44', action='store_true',
                    help="the Monomachine's 44.1 kHz blocks and the converter (DM_DPRO_44K)")
     a = p.parse_args()

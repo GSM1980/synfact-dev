@@ -7,6 +7,7 @@
 #include "md-types.h"
 #include "md-types.h"
 #include "mdkit_efm_cy.h"
+#include "../native/efm-knob.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_FM 1
@@ -265,18 +266,18 @@ static const double mdkit_cy_pitch[4] = { 11.500590089999303, 2.4796963378948127
 static void cy_build_controls(mdkit_efm_cy *s)
 {
     const float *k=s->clock.current;
-    const uint32_t base=mdkit_pitch_poly(mdkit_cy_pitch,3,(unsigned)k[MDKIT_EFM_CY_PTCH]);
+    const uint32_t base=mdkit_pitch_poly(mdkit_cy_pitch,3,md_efm_knob(k[MDKIT_EFM_CY_PTCH]));
     const uint32_t a=361u*base,b=461u*base,d=691u*base;
-    const uint32_t factor=mdkit_affine_offset((unsigned)k[MDKIT_EFM_CY_MFRQ],128,0x400);
+    const uint32_t factor=mdkit_affine_offset(md_efm_knob(k[MDKIT_EFM_CY_MFRQ]),128,0x400);
     s->fm_rate[0]=base>>4; s->fm_rate[1]=a>>12;
     s->fm_rate[2]=b>>12; s->fm_rate[3]=d>>12;
     s->scan_step[0]=(base*factor)>>15; s->scan_step[1]=((a>>8)*factor)>>15;
     s->scan_step[2]=((b>>8)*factor)>>15; s->scan_step[3]=((d>>8)*factor)>>15;
-    s->env_decay=mdkit_decay_rate((unsigned)k[MDKIT_EFM_CY_DEC],70u);
-    s->wave_amp=mdkit_affine_offset((unsigned)k[MDKIT_EFM_CY_MOD],384,0xc00);
-    s->wave_env_decay=mdkit_decay_index(350u+(((uint32_t)(unsigned)k[MDKIT_EFM_CY_MDEC]*128u*40u)>>12));
-    s->fm_fb=mdkit_affine_offset((unsigned)k[MDKIT_EFM_CY_FB],102,0);
-    s->hp_coef=mdkit_affine_offset((unsigned)k[MDKIT_EFM_CY_HPF],-23808,0x7dfffe);
+    s->env_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_CY_DEC]),70u);
+    s->wave_amp=mdkit_affine_offset(md_efm_knob(k[MDKIT_EFM_CY_MOD]),384,0xc00);
+    s->wave_env_decay=mdkit_decay_index(350u+(((uint32_t)md_efm_knob(k[MDKIT_EFM_CY_MDEC])*128u*40u)>>12));
+    s->fm_fb=mdkit_affine_offset(md_efm_knob(k[MDKIT_EFM_CY_FB]),102,0);
+    s->hp_coef=mdkit_affine_offset(md_efm_knob(k[MDKIT_EFM_CY_HPF]),-23808,0x7dfffe);
     s->fb_env_decay=0x400000u;
 }
 

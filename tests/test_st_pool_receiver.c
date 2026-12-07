@@ -60,7 +60,15 @@ int main(void)
     audio_pool_cursor(15,LO+512,64,10,1);audio_pool_cursor(16,1,2,3,4);
     request(46,6,0,0,0,0);
     assert(win[68]==LO+512 && win[69]==64 && win[70]==10 && win[71]==1 && win[8]==LO);
-    {u32 i,sum=46;for(i=0;i<64;i++)sum+=win[8+i];assert(sum==win[7]);}
+    {u32 i,sum=46;for(i=0;i<144;i++)sum+=win[8+i];assert(sum==win[7]);}
+    /* Core 2.11: display marks, tracks 0..7, after the 64 cursor words. */
+    {u16 m[16];u32 i,sum=47;for(i=0;i<16;i++)m[i]=(u16)(0x8000u+i);
+     audio_pool_marks(3,LO,100,m);audio_pool_marks(8,1,2,m);    /* track 8 has none */
+     audio_pool_marks(7,LO+4,50,m);audio_pool_marks(7,LO+4,50,0); /* null clears */
+     request(47,6,0,0,0,0);
+     assert(win[72+30]==LO && win[72+31]==100 && win[72+32]==0x80008001u && win[72+39]==0x800e800fu);
+     assert(win[72+70]==LO+4 && win[72+71]==50 && !win[72+72] && !win[72+79] && !win[72]);
+     for(i=0;i<144;i++)sum+=win[8+i];assert(sum==win[7]);}
     /* Core 1.8, stereo: bit 8 of the slot. 4 frame pairs span 16 bytes. */
     {u32 st=LO+0x1000,data[4]={1,2,3,4};
      request(23,1,st,16,0,0);request(24,2,st,16,data,4);
@@ -87,5 +95,5 @@ int main(void)
      request(44,4,13,0,0,0);assert(!table[26] && chans[13]==1);
      request(45,1,wt,16,0,0);assert((win[6]&65535)==1);}        /* retired: free again */
     assert(bell);assert(VirtualFree(ram,0,MEM_RELEASE));
-    puts("PASS: core AUDIO pool staged publication, duplicate ACK, retirement, overlap, boundaries, checksums, stereo and wavetable slots, 16 cursor records");return 0;
+    puts("PASS: core AUDIO pool staged publication, duplicate ACK, retirement, overlap, boundaries, checksums, stereo and wavetable slots, 16 cursor records, 8 tracks of display marks");return 0;
 }

@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/cy by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_cy.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -446,13 +449,36 @@ static inline void trx_cy_metal_source(uint32_t *w,unsigned start,uint32_t curso
  }
 }
 #endif
-static inline void trx_cy_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
+static __attribute__((noinline)) void trx_cy_metal_coeff_calculate(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
 {
  uint32_t pole=trx_cy_metal_filter(0x1900+index+trx_cy_md_s24(trx_cy_metal_offsets(128+resonance)));
  uint64_t product=trx_cy_md_mpy(pole,trx_cy_metal_norm(0x900+index+trx_cy_md_s24(trx_cy_metal_offsets(resonance))));
  *square=trx_cy_md_acc_to_word(trx_cy_md_sub(0,trx_cy_md_mpy(pole,pole)));
  *feedback=trx_cy_md_acc_to_word(trx_cy_md_asl(product,1));
  *feed=trx_cy_md_acc_to_word(trx_cy_md_sub(trx_cy_md_from24(0x400000),trx_cy_md_add(trx_cy_md_asl(product,1),trx_cy_md_from24(*square))));
+}
+static inline void trx_cy_metal_coeff(unsigned index,unsigned resonance,uint32_t *feedback,uint32_t *square,uint32_t *feed)
+{
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    static struct {
+        uint32_t first, second;
+        uint32_t feedback;
+        uint32_t square;
+        uint32_t feed;
+    } saved[16];
+    const uint32_t key = index ^ 0x80000000u;
+    const unsigned slot = (index ^ (index >> 4) ^ (3u * resonance)) & 15u;
+    if (saved[slot].first != key || saved[slot].second != resonance) {
+        trx_cy_metal_coeff_calculate(index, resonance, &saved[slot].feedback, &saved[slot].square, &saved[slot].feed);
+        saved[slot].first = key;
+        saved[slot].second = resonance;
+    }
+    *feedback = saved[slot].feedback;
+    *square = saved[slot].square;
+    *feed = saved[slot].feed;
+#else
+    trx_cy_metal_coeff_calculate(index, resonance, feedback, square, feed);
+#endif
 }
 
 #ifndef MD_ST_NO_NATIVE
@@ -542,7 +568,18 @@ static void trx_cy_clear_state(void *memory,unsigned bytes)
  while(bytes--)*cursor++=0;
 }
 static void trx_cy_cy_controls(mdkit_trx_cy*s)
-{uint32_t raw[8],p[64];for(unsigned i=0;i<8;++i)raw[i]=MD_CLK(s->clock.current)[i];trx_cy_cy_convert(raw,p);s->decay=p[0];for(unsigned i=0;i<6;++i)s->metal_gains[i]=p[1+i];s->top_index=p[7];s->size_index[0]=p[8];s->size_index[1]=p[9];s->top_gain=p[10];s->peak=p[11];s->body_decay=p[12];}
+{uint32_t raw[8],p[64];for(unsigned i=0;i<8;++i)raw[i]=MD_CLK(s->clock.current)[i];trx_cy_cy_convert(raw,p);s->decay=p[0];for(unsigned i=0;i<6;++i)s->metal_gains[i]=p[1+i];s->top_index=p[7];s->size_index[0]=p[8];s->size_index[1]=p[9];s->top_gain=p[10];s->peak=p[11];s->body_decay=p[12];
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE) && !defined(MD_ST_EXACT)
+ s->metal_low = 0;
+ for (unsigned i = 0; i < 6; ++i) {
+     const uint32_t gain = s->metal_gains[i];
+     const int32_t low = MD_T(md_acc_mpy_x(0x800347u, gain));
+     const int32_t high = MD_T(md_acc_mpy_x(8387769u, gain));
+     s->metal_low += low;
+     s->metal_rise[i] = high - low;
+ }
+#endif
+}
 
 static void trx_cy_cy_init(void*state)
 {mdkit_trx_cy*s=state;trx_cy_clear_state(s,sizeof*s);trx_cy_md_trx_events_init(&s->clock,&s->events);trx_cy_cy_controls(s);}
@@ -550,24 +587,119 @@ static void trx_cy_cy_set(void*state,unsigned i,unsigned value){trx_cy_md_trx_ev
 static void trx_cy_cy_trigger(void*state){((mdkit_trx_cy*)state)->events.trigger=1;}
 static void trx_cy_cy_boundary(mdkit_trx_cy*s)
 {unsigned flags=trx_cy_md_trx_events_boundary(&s->clock,&s->events,0);if(flags&trx_cy_MD_TRX_PUBLISH)trx_cy_cy_controls(s);if(flags&trx_cy_MD_TRX_FIRST){trx_cy_clear_state(s->cursors,sizeof s->cursors);trx_cy_clear_state(s->difference_history,sizeof s->difference_history);trx_cy_clear_state(s->resonant_history,sizeof s->resonant_history);}if(flags&trx_cy_MD_TRX_TRIGGER){s->latched_peak=s->peak;}if(flags&trx_cy_MD_TRX_TRIGGER)for(unsigned i=0;i<2;++i)s->amplitude[i]=trx_cy_md_acc_to_word(trx_cy_md_add(trx_cy_md_from24(0x50c335),trx_cy_md_from24(s->amplitude[i])));}
+#if defined(MD_EMAC) && defined(MD_AP_ACC)
+/* Pole pairs are squared for 22.05 kHz. The new DC denominator is
+ * the old one times (1 + a - b). Adjust the LP gain by that ratio
+ * and the HP's second difference by one quarter of it. Only the
+ * body branch is reduced; TOP still runs at the full voice rate. */
+struct trx_cy_pair { int32_t a, b, gain; };
+static inline struct trx_cy_pair trx_cy_pair_coeff(unsigned index, unsigned peak, int highpass)
+{
+    uint32_t feedback, square, feed;
+    trx_cy_metal_coeff(index, peak, &feedback, &square, &feed);
+    const int32_t a = md_s(feedback), b = md_s(square);
+    const int32_t ratio = 0x400000 + a - b;
+    const int32_t gain = highpass ? ratio >> 2 : md_mul_shift_exact(md_s(feed),ratio,22);
+    const struct trx_cy_pair result = {
+        MD_EY(md_mul_shift_exact(a,a,22) + 2*b),
+        MD_EY(-md_mul_shift_exact(b,b,22)),
+        highpass ? MD_EX(gain) : MD_EY(gain),
+    };
+    return result;
+}
+static void trx_cy_body(mdkit_trx_cy *s, uint32_t *w)
+{
+    const struct trx_cy_pair hp = trx_cy_pair_coeff(s->size_index[0],s->latched_peak,1);
+    const struct trx_cy_pair lp = trx_cy_pair_coeff(s->size_index[1],s->latched_peak,0);
+    uint32_t *h = s->difference_history[1], *l = s->resonant_history[1];
+    int32_t older=md_s(h[0]), prior=md_s(h[1]);
+    int32_t first0=md_s(h[2]), first1=md_s(h[3]);
+    int32_t second0=MD_EX(h[4]), second1=MD_EX(h[5]);
+    int32_t lp0=MD_EX(l[0]), lp1=MD_EX(l[1]);
+    int32_t out0=MD_EX(l[2]), out1=MD_EX(l[3]);
+    int32_t previous=out1>>8;
+    for (unsigned i=0; i<32; i+=2) {
+        const int32_t input=(md_s(w[96+i])+md_s(w[97+i]))>>1;
+        const int32_t first=md_trx_sat(md_ar3s(hp.b,MD_EX(first0),hp.a,MD_EX(first1),hp.gain,MD_EY(input-2*prior+older)) >> 5);
+        older=prior; prior=input;
+        const int32_t filtered=md_trx_sat(md_ar3s(hp.b,second0,hp.a,second1,hp.gain,MD_EY(first-2*first1+first0)) >> 5);
+        first0=first1; first1=first; second0=second1; second1=MD_EX(filtered);
+        const int32_t low=md_trx_sat(md_ar3s(lp.b,lp0,lp.a,lp1,lp.gain,second1) >> 5);
+        lp0=lp1; lp1=MD_EX(low);
+        const int32_t next=md_trx_sat(md_ar3s(lp.b,out0,lp.a,out1,lp.gain,lp1) >> 5);
+        out0=out1; out1=MD_EX(next);
+        w[38+i]=md_w24((previous+next)>>1); w[39+i]=md_w24(next);
+        previous=next;
+    }
+    h[0]=md_w24(older); h[1]=md_w24(prior);
+    h[2]=md_w24(first0); h[3]=md_w24(first1);
+    h[4]=(uint32_t)second0>>8; h[5]=(uint32_t)second1>>8;
+    l[0]=(uint32_t)lp0>>8; l[1]=(uint32_t)lp1>>8;
+    l[2]=(uint32_t)out0>>8; l[3]=(uint32_t)out1>>8;
+}
+#endif
+#include "../native/trx-workspace.h"
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE) && !defined(MD_ST_EXACT)
+/* The sum of the six absolute maxima is below 0x300000 across all
+ * RICH settings, so none of the original intermediate adds saturate. */
+static void trx_cy_metal_events(mdkit_trx_cy *s, uint32_t *out)
+{
+    struct md_trx_edges edges;
+    md_trx_metal_prepare(&edges, s->cursors, s->metal_low, s->metal_rise);
+    uint32_t mask = edges.mask;
+    int32_t value = edges.value;
+    unsigned i = 0;
+    while (mask) {
+        const unsigned next = __builtin_clz(mask);
+        const uint32_t word = md_w24(value);
+        for (; i < next; ++i) out[i] = word;
+        value += edges.changes[next];
+        mask ^= 0x80000000u >> next;
+    }
+    const uint32_t word = md_w24(value);
+    for (; i < 32u; ++i) out[i] = word;
+}
+#endif
 static void trx_cy_cy_block(mdkit_trx_cy*s)
 {
- uint32_t*w=s->workspace;trx_cy_metal_source(w,96,s->cursors,s->metal_gains,0);
+ uint32_t *w = MD_TRX_WORK(s);
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE) && !defined(MD_ST_EXACT)
+ trx_cy_metal_events(s, w + 96);
+#else
+ trx_cy_metal_source(w,96,s->cursors,s->metal_gains,0);
+#endif
  trx_cy_metal_difference_cascade(w,96,4,0,s->difference_history[0],0x680,s->peak);
  trx_cy_metal_resonant_lowpass(w,4,4,s->resonant_history[0],s->top_index,s->latched_peak);
+#if defined(MD_EMAC) && defined(MD_AP_ACC)
+ trx_cy_body(s,w);
+#else
  trx_cy_metal_difference_cascade(w,96,38,0,s->difference_history[1],s->size_index[0],s->latched_peak);
  trx_cy_metal_resonant_lowpass(w,38,38,s->resonant_history[1],s->size_index[1],s->latched_peak);
+#endif
+#if defined(MD_EMAC) && defined(MD_AP_ACC)
+ const int32_t top_amp = MD_EY(s->amplitude[0]), body_amp = MD_EY(s->amplitude[1]);
+ const int32_t top_gain = MD_EY(s->top_gain), half = MD_EY(0x400000);
+ for (unsigned i = 0; i < 32; ++i) {
+     const int32_t top = md_trx_sat(md_ar1s(MD_EX(w[4+i]),top_amp) >> 6);
+     const int32_t body = md_trx_sat(md_ar1s(MD_EX(w[38+i]),body_amp) >> 6);
+     s->block[i] = md_w24(md_trx_sat(md_ar2s(MD_EX(top),top_gain,MD_EX(body),half) >> 7));
+ }
+ s->amplitude[0]=md_w24(md_word_mpy_exact(md_s(s->amplitude[0]),md_s(s->body_decay)));
+ s->amplitude[1]=md_w24(md_word_mpy_exact(md_s(s->amplitude[1]),md_s(s->decay)));
+#else
  for(unsigned i=0;i<32;++i){w[4+i]=trx_cy_md_acc_to_word(trx_cy_md_mpy(w[4+i],s->amplitude[0]));w[38+i]=trx_cy_md_acc_to_word(trx_cy_md_mpy(w[38+i],s->amplitude[1]));}
  s->amplitude[0]=trx_cy_md_acc_to_word(trx_cy_md_mpy(s->body_decay,s->amplitude[0]));s->amplitude[1]=trx_cy_md_acc_to_word(trx_cy_md_mpy(s->decay,s->amplitude[1]));
  for(unsigned i=0;i<32;++i)s->block[i]=trx_cy_md_acc_to_word(trx_cy_md_asr(trx_cy_md_mac(trx_cy_md_mpy(w[4+i],s->top_gain),w[38+i],0x400000),1));
+#endif
 }
 #ifndef MD_ST_TARGET
 static void trx_cy_cy_render(void*state,float*out,unsigned frames)
 {mdkit_trx_cy*s=state;while(frames){if(!s->pos){trx_cy_cy_boundary(s);trx_cy_cy_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=(float)trx_cy_md_s24(s->block[s->pos+i])/8388608;frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_trx_cy_render_words(void*state,int32_t *out,unsigned frames)
-{mdkit_trx_cy*s=state;while(frames){if(!s->pos){trx_cy_cy_boundary(s);trx_cy_cy_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;for(unsigned i=0;i<n;++i)out[i]=(int32_t)trx_cy_md_s24(s->block[s->pos+i]);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
+{mdkit_trx_cy*s=state;while(frames){if(!s->pos){trx_cy_cy_boundary(s);trx_cy_cy_block(s);}unsigned n=32-s->pos;if(n>frames)n=frames;md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, n, 1);frames-=n;out+=n;s->pos=(s->pos+n)&31;}}
 static const char*const trx_cy_names[]={"RICH","DEC","TOP","TTUN","SIZE","PEAK"};
 const mdkit_voice mdkit_voice_trx_cy={"TRX-CY",24,6,trx_cy_names,sizeof(mdkit_trx_cy),trx_cy_cy_init,trx_cy_cy_set,trx_cy_cy_trigger,MD_ST_RENDER(trx_cy_cy_render), mdkit_trx_cy_defaults
 };

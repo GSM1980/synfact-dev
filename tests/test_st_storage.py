@@ -223,6 +223,21 @@ class Storage(unittest.TestCase):
         a=H.Index(seq=2,windows=0xe90,next_id=2,entries=[entry(0x602)])
         b=H.Index(seq=3,windows=0xe90,next_id=2)
         self.assertEqual(H.allocate(2,[a,b],0xe90),0x605)
+        # Both generations reserve their extents, including partially
+        # overlapping ones. Only the last of these six windows is free.
+        b.entries.append(entry(0x604))
+        with self.assertRaisesRegex(ValueError, r'free total 0\.5 MiB'):
+            H.allocate(2,[a,b],0x608)
+        # Catalogue B alone is sufficient to mount the library.
+        with self.assertRaisesRegex(ValueError, r'free total 1\.5 MiB'):
+            H.allocate(4,[None,b],0x608)
+        self.assertEqual(H.allocate(2,[None,b],0x608),0x602)
+    def test_extent_above_window_does_not_inflate_free_space(self):
+        windows=H.DATA_FIRST_K+2
+        current=H.Index(windows=windows)
+        older=H.Index(windows=windows+6,entries=[dict(first=windows+5,blocks=1)])
+        with self.assertRaisesRegex(ValueError,r'no 3 contiguous free blocks .*free total 1\.0 MiB'):
+            H.allocate(3,[current,older],windows)
     def test_codec(self):
         raw=bytes(range(256))+b'abcdefg'
         self.assertEqual(R.decode87(R.encode87(raw)),raw)

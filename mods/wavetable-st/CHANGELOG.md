@@ -4,8 +4,17 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.1.0.
 
 ## 0.1.0 (2026-11-25)
 
+- Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
+- Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
+- Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
+- Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
+- Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
+- Changelogs: core 2.10.0 (`86d99b6`, 2026-11-30)
 - SY WAVETABLE 0.1.0 and core 2.8.0: wavetables, tempo, displays (`9692d6f`, 2026-11-25)
 - SY WAVETABLE: unit-test fixes (dials, ANIM default, names, FUNC stick, page cost) (`8a039bb`, 2026-11-25)
 - SP WAVETBL: the machine's name and menu place (`dda3415`, 2026-11-25)
 - SP WAVETBL: SLOT out of page randomize and reload (`fe7ebb9`, 2026-11-25)
 - SP WAVETBL: SYN+NO sets the page's defaults, SLOT kept (`dc51254`, 2026-11-25)
+- Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1 (`782b676`, 2026-11-25)

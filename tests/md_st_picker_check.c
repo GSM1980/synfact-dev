@@ -6,8 +6,7 @@
  *   0..MD_VOICES-1; the module needs host API 17.
  * - The list over the selector: YES on MD opens it, encoders and UP/DOWN move it, NO goes
  *   back to the machine list, YES loads; the next MD page sets the voice.
- * - The budget: with other MD tracks' voices, a voice past MD_BUDGET is dimmed, the cursor
- *   passes it, YES takes nothing; the list opens on the nearest voice that fits.
+ * - Every subtype can be selected and its own knobs are loaded.
  * - The knobs past a voice's last control take no turn; labels follow the voice.
  * - MD KIT 0.3: a chosen voice loads its own knobs (md-load.h), once, and again after late
  *   native defaults.
@@ -19,8 +18,6 @@
 #include <string.h>
 static unsigned values[12], knobs[12][8], machine = 70, track = 3, selecting, trigs, recording, edits, knob_edits;
 static unsigned lists, rectangles, dimmed;
-static unsigned char track_type[12];
-static unsigned short track_voice[12];
 static unsigned get(void *view, unsigned id, unsigned char *locked)
 {
     const unsigned engine = 0x1f9u + 6 * 32;
@@ -38,8 +35,6 @@ static void fill(void *ctx, int x1, int y1, int x2, int y2, unsigned color)
 #define MD_GET get
 #define MD_VIEW_TYPE(v) ((void)(v), machine)
 #define MD_FILL fill
-#define MD_TRACK_TYPE(t) track_type[t]
-#define MD_TRACK_VOICE(t) (track_voice[t] >> 8)
 #define STP_VIEW_TRACK(v) ((void)(v), track)
 #define STP_TRIG(v) ((void)(v), trigs)
 #define STP_RECORD(v) ((void)(v), recording)
@@ -87,7 +82,7 @@ int main(void)
 {
     unsigned char view[0x110] = {0}; static unsigned pages[] = {6};
     unsigned model, v, i;
-    const unsigned rc = voice_of("PI-RC"), sd = voice_of("PI-SD"), xc = voice_of("TRX-XC"), bd = voice_of("TRX-BD");
+    const unsigned rc = voice_of("PI-RC"), sd = voice_of("PI-SD"), bd = voice_of("TRX-BD");
     *(unsigned *)(view + 0x88) = 0x14; *(unsigned **)(view + 0x7c) = pages; *(void **)(view + 0x6c) = &model;
     struct st_machine_host_api host = {0}; struct st_machine_ui_api ui = {0}; struct st_smz_api api = {2, &ui};
     host.version = 17; ui.version = 7; ui.host = &host; ui.edit = edit;
@@ -99,10 +94,9 @@ int main(void)
     assert(md_controls[8].alias == ST_MACHINE_CONFIG_PARAMETER);
     for (i = 0; i < 8; ++i) assert(md_layout[i] != 8);
     for (v = 0; v < MD_VOICES; ++v) {
-        assert(md_voice_weight[v] <= MD_BUDGET);              /* every voice fits alone */
         for (const char *s = md_voice_names[v]; *s; s++) assert(stp_glyph(*s));
     }
-    /* the list: no other MD track, every voice fits */
+    /* the list opens on the Sound's subtype */
     values[3] = 4 << 8;
     selecting = 1; seen(view); machine = 66;
     assert(!key(STP_KEY_YES, 1) && !turn(1) && !stp_sel.active); machine = 70;
@@ -120,21 +114,12 @@ int main(void)
     values[3] = 0; idle(view); assert(values[3] == sd << 8 && edits == 2 && loaded(sd));
     /* a track with a voice opens the list on it, and loads another (TRX-BD: its own knobs too) */
     open(view); assert(stp_sel.cursor == sd); choose(bd); idle(view); assert(values[3] == bd << 8 && edits == 3 && loaded(bd));
-    /* the budget: PI-RC on track 0 takes it whole; on track 3 only TRX-XC (weight 0) fits */
-    track_type[0] = MD_TYPE; track_voice[0] = (unsigned short)(rc << 8);
-    assert(!md_fits(3, bd) && md_fits(3, xc) && md_fits(0, rc));
-    open(view); assert(stp_sel.cursor == xc);                 /* the nearest that fits */
-    assert(!turn(1) || stp_sel.cursor == xc); assert(!turn(-1) || stp_sel.cursor == xc);
-    assert(key(STP_KEY_DOWN, 1) && stp_sel.cursor == xc && key(STP_KEY_UP, 3) && stp_sel.cursor == xc);
-    { unsigned count = lists; dimmed = 0; stp_frame_draw(0, 0); assert(lists == count + 1 && dimmed > 0); }
-    stp_sel.cursor = bd; assert(key(STP_KEY_YES, 1) == 1 && stp_sel.active);   /* a dimmed voice: nothing */
-    stp_sel.cursor = xc; choose(xc); idle(view); assert(values[3] == xc << 8 && edits == 4 && loaded(xc));
-    /* another machine on track 0 frees the budget; a stock track counts nothing */
-    track_type[0] = 66; assert(md_fits(3, rc));
-    track_type[0] = MD_TYPE; track_voice[0] = (unsigned short)(sd << 8);
-    assert(md_fits(3, xc) && md_fits(3, voice_of("PI-MA")) && !md_fits(3, bd));
-    track_voice[0] = (unsigned short)(200 << 8); assert(md_fits(3, sd) == (md_voice_weight[0] + md_voice_weight[sd] <= MD_BUDGET));
-    track_type[0] = 0;
+    /* A heavy subtype remains selectable on two digital tracks. */
+    track = 0; open(view); choose(rc); idle(view);
+    assert(values[0] == rc << 8 && loaded(rc));
+    track = 3; open(view); assert(stp_sel.cursor == bd);
+    { unsigned count = lists; dimmed = 0; stp_frame_draw(0, 0); assert(lists == count + 1 && !dimmed); }
+    choose(rc); idle(view); assert(values[3] == rc << 8 && edits == 5 && loaded(rc));
     /* the knobs past the voice's last control take no turn; labels follow the voice */
     values[3] = voice_of("TRX-RS") << 8; selecting = 0; idle(view);
     assert(md_voice_controls[voice_of("TRX-RS")] == 3 && !strcmp(md_label[0], "PTCH") && !md_label[3][0]);
@@ -156,6 +141,6 @@ int main(void)
     assert(!strcmp(md_format(0, &md_machinedrum, 0, (unsigned)md_voice_load[voice_of("PI-MT")][0] << 8), "-42"));
     assert(!strcmp(md_format(0, &md_machinedrum, 0, 0), "-64") && !strcmp(md_format(0, &md_machinedrum, 0, 64u << 8), "0"));
     assert(!strcmp(md_format(0, &md_machinedrum, 0, 127u << 8), "63") && !strcmp(md_format(0, &md_machinedrum, 0, 80u << 8), "16"));
-    puts("PASS main.c: TYPE as configuration, the list over the selector (YES/NO/encoders, a voice loaded or not), the budget (dimmed, passed, refused), spare knobs, labels, format, PI PTCH centred");
+    puts("PASS main.c: TYPE as configuration, the list over the selector (YES/NO/encoders, a voice loaded or not), selection on two tracks, spare knobs, labels, format, PI PTCH centred");
     return 0;
 }

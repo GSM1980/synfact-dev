@@ -8,7 +8,14 @@
  * Synfact: generated from mdkit/src/pi/hh by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+/* Keep the PI hot code small when each track uses a different voice. */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
+#endif
 #include "mdkit_pi_hh.h"
+#define MD_PI_METAL_DIRECT_FILTER 1
+#define MD_PI_METAL_SHORT_DELAY 1
+#define MD_PI_METAL_FREE_PULSE 1
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_SINE 1
@@ -29,6 +36,7 @@
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
 #include "md-acc.h"
+#include "../native/pi_boot.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
 #endif
@@ -243,6 +251,9 @@ static inline void mdkit_events_init(mdkit_control_clock *c, mdkit_pi_hh_events 
     e->queued[i] = mdkit_pi_hh_defaults[i];
     e->last_raw[i] = (unsigned)mdkit_pi_hh_defaults[i] * 128u;
   }
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+  e->last_raw[0] = 1;
+#endif
 }
 static inline void mdkit_events_target(mdkit_pi_hh_events *e, unsigned count,
                                        unsigned i, unsigned value) {
@@ -491,10 +502,8 @@ static __attribute__((noinline)) void metal_write(mdkit_pi_hh*s,unsigned fractio
 static inline void metal_reset(mdkit_pi_hh*s)
 {
  mdkit_events_init(&s->clock,&s->events);s->pos=32;s->machine=0;
- for(unsigned i=0;i<64;++i)s->storage.state_words[i]=0;
- for(unsigned i=0;i<1024;++i){s->work[i]=i<512u?hh_boot_x(i):0u;s->fraction[i]=i<512u?hh_boot_y(i):0u;}
- for(unsigned i=0;i<1024u;++i)s->delay[i]=0;
- for(unsigned i=0;i<32;++i)s->block[i]=0;
+ /* The caller has already zeroed the state. Apply only the boot image. */
+ md_pi_load_boot(s->work, s->fraction, hh_boot_pts);
 }
 
 static __attribute__((noinline)) uint32_t metal_product(uint32_t a,uint32_t b){return mdkit_acc_to_word(mdkit_mpy(a,b));}
@@ -509,6 +518,12 @@ static inline void metal_activate(mdkit_pi_hh*s)
  if(s->machine==72){s->storage.voice.close_memory=0;s->storage.voice.attack_step=0xccccd;}
  if(s->machine==71)s->storage.voice.close_memory=s->storage.voice.amplitude=0;
 }
+#ifndef MD_ST_NO_NATIVE
+/* Synfact: metal_noise in plain 32-bit integers, the same words */
+#define MD_PM_PART 6
+#define MD_PM_T mdkit_pi_hh
+#include "../native/pi_metal.c"
+#else
 static inline void metal_noise(mdkit_pi_hh*s,unsigned pairs)
 {
  uint64_t first=0,second=mdkit_from24(s->storage.voice.noise_a);uint32_t word=s->storage.voice.noise_b;
@@ -516,6 +531,7 @@ static inline void metal_noise(mdkit_pi_hh*s,unsigned pairs)
   s->fraction[2*i]=word;word=mdkit_mid(second);first=mdkit_add(first,mdkit_from24(word));s->fraction[2*i+1]=word;word=mdkit_mid(first);}
  s->storage.voice.noise_a=word;s->storage.voice.noise_b=mdkit_mid(second);
 }
+#endif
 /* Shared finite excitation window. RC adds X sine into fractional workspace32;
  * CC/HH add Y sine into modal workspace0. The last look-ahead is not stored. */
 static inline void metal_window(mdkit_pi_hh*s,uint32_t step,uint32_t gain,int ride)
@@ -715,7 +731,7 @@ static inline void metal_coefficients(mdkit_pi_hh*s)
  uint32_t lookup=s->storage.voice.ring,scale=500;
  if(s->machine==70){lookup=mdkit_acc_to_word(mdkit_add(mdkit_mpy(s->storage.voice.hardness,0x7fdf3b),mdkit_from24(lookup)));scale=511;}
  if(s->machine!=72&&mdkit_s24(s->storage.voice.ring_amplitude)<84)lookup=0xccccd;
- unsigned index=mdkit_acc_to_word(mdkit_mpy(scale,lookup));s->fraction[0]=metal_product(metal_read(s,0,0x142b49+index),0x5a827a);
+ unsigned index=mdkit_acc_to_word(mdkit_mpy(scale,lookup));s->fraction[0]=metal_product(index<512u ? hh_env(index) : metal_read(s,0,0x142b49+index),0x5a827a);
  s->fraction[7]=mdkit_acc_to_word(mdkit_mac(mdkit_from24(0x733333),0xccccd,s->storage.voice.coupling_gain));
  static const uint32_t ride_steps[4]={0xffff83,0xffff95,0xffffa9,0xffffbf};
  static const uint32_t cymbal_steps[4]={0xffff07,0xffff7b,0xffff8b,0xffffb7};
@@ -809,9 +825,9 @@ static const uint32_t mdkit_pi_hh_word0_delta[256]={
 };
 #endif
 static uint32_t mdkit_pi_hh_word0(unsigned raw){
- unsigned low=0,high=256;
- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word0_start[mid]<=raw)low=mid;else high=mid;}
- return (mdkit_pi_hh_word0_value[low]+mdkit_pi_hh_word0_delta[low]*(raw-mdkit_pi_hh_word0_start[low]))&0xffffff;
+ unsigned i=raw>>6;
+ if(i>=256u)i=255u;
+ return (mdkit_pi_hh_word0_value[i]+mdkit_pi_hh_word0_delta[i]*(raw-mdkit_pi_hh_word0_start[i]))&0xffffffu;
 }
 #ifdef MD_ST_TABLES
 #define mdkit_pi_hh_word4_start md_shared_pi_bd_word0_start  /* Synfact: kept once (md-tables.c) */
@@ -898,9 +914,9 @@ static const uint32_t mdkit_pi_hh_word4_delta[256]={
 };
 #endif
 static uint32_t mdkit_pi_hh_word4(unsigned raw){
- unsigned low=0,high=256;
- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word4_start[mid]<=raw)low=mid;else high=mid;}
- return (mdkit_pi_hh_word4_value[low]+mdkit_pi_hh_word4_delta[low]*(raw-mdkit_pi_hh_word4_start[low]))&0xffffff;
+ unsigned i=raw>>6;
+ if(i>=256u)i=255u;
+ return (mdkit_pi_hh_word4_value[i]+mdkit_pi_hh_word4_delta[i]*(raw-mdkit_pi_hh_word4_start[i]))&0xffffffu;
 }
 static const uint16_t mdkit_pi_hh_word1_start[231]={
 0,72,143,214,285,356,427,498,569,640,712,783,
@@ -976,10 +992,24 @@ static const uint32_t mdkit_pi_hh_word1_delta[231]={
 0,0,0,
 };
 #endif
+static const uint8_t mdkit_pi_hh_word1_bucket[129]={
+    0,1,3,5,7,9,10,12,14,16,18,19,21,23,25,27,
+    28,30,32,34,36,37,39,41,43,45,46,48,50,52,54,55,
+    57,59,61,63,64,66,68,70,72,73,75,77,79,81,82,84,
+    86,88,90,91,93,95,97,99,100,102,104,106,108,109,111,113,
+    115,117,118,120,122,124,126,127,129,131,133,135,136,138,140,142,
+    144,145,147,149,151,153,154,156,158,160,162,163,165,167,169,171,
+    172,174,176,178,180,181,183,185,187,189,190,192,194,196,198,199,
+    201,203,205,207,208,210,212,214,216,217,219,221,223,225,226,228,
+    230,
+};
 static uint32_t mdkit_pi_hh_word1(unsigned raw){
- unsigned low=0,high=231;
- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word1_start[mid]<=raw)low=mid;else high=mid;}
- return (mdkit_pi_hh_word1_value[low]+mdkit_pi_hh_word1_delta[low]*(raw-mdkit_pi_hh_word1_start[low]))&0xffffff;
+ unsigned bucket=raw>>7;
+ if(bucket>127u)bucket=127u;
+ unsigned i=mdkit_pi_hh_word1_bucket[bucket];
+ const unsigned end=mdkit_pi_hh_word1_bucket[bucket+1];
+ while(i<end&&mdkit_pi_hh_word1_start[i+1]<=raw)++i;
+ return (mdkit_pi_hh_word1_value[i]+mdkit_pi_hh_word1_delta[i]*(raw-mdkit_pi_hh_word1_start[i]))&0xffffffu;
 }
 static const uint16_t mdkit_pi_hh_word2_start[1]={
 0,
@@ -991,9 +1021,9 @@ static const uint32_t mdkit_pi_hh_word2_delta[1]={
 512,
 };
 static uint32_t mdkit_pi_hh_word2(unsigned raw){
- unsigned low=0,high=1;
- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word2_start[mid]<=raw)low=mid;else high=mid;}
- return (mdkit_pi_hh_word2_value[low]+mdkit_pi_hh_word2_delta[low]*(raw-mdkit_pi_hh_word2_start[low]))&0xffffff;
+ unsigned i=raw>>6;
+ if(i>=1u)i=0u;
+ return (mdkit_pi_hh_word2_value[i]+mdkit_pi_hh_word2_delta[i]*(raw-mdkit_pi_hh_word2_start[i]))&0xffffffu;
 }
 static const uint16_t mdkit_pi_hh_word3_start[1]={
 0,
@@ -1005,9 +1035,9 @@ static const uint32_t mdkit_pi_hh_word3_delta[1]={
 16,
 };
 static uint32_t mdkit_pi_hh_word3(unsigned raw){
- unsigned low=0,high=1;
- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word3_start[mid]<=raw)low=mid;else high=mid;}
- return (mdkit_pi_hh_word3_value[low]+mdkit_pi_hh_word3_delta[low]*(raw-mdkit_pi_hh_word3_start[low]))&0xffffff;
+ unsigned i=raw>>6;
+ if(i>=1u)i=0u;
+ return (mdkit_pi_hh_word3_value[i]+mdkit_pi_hh_word3_delta[i]*(raw-mdkit_pi_hh_word3_start[i]))&0xffffffu;
 }
 static const uint16_t mdkit_pi_hh_word5_start[1]={
 0,
@@ -1019,9 +1049,9 @@ static const uint32_t mdkit_pi_hh_word5_delta[1]={
 512,
 };
 static uint32_t mdkit_pi_hh_word5(unsigned raw){
- unsigned low=0,high=1;
- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word5_start[mid]<=raw)low=mid;else high=mid;}
- return (mdkit_pi_hh_word5_value[low]+mdkit_pi_hh_word5_delta[low]*(raw-mdkit_pi_hh_word5_start[low]))&0xffffff;
+ unsigned i=raw>>6;
+ if(i>=1u)i=0u;
+ return (mdkit_pi_hh_word5_value[i]+mdkit_pi_hh_word5_delta[i]*(raw-mdkit_pi_hh_word5_start[i]))&0xffffffu;
 }
 static const uint16_t mdkit_pi_hh_word6_start[128]={
 0,128,256,384,512,640,768,896,1024,1152,1280,1408,
@@ -1070,10 +1100,24 @@ static const uint32_t mdkit_pi_hh_word6_delta[128]={
 0,0,0,0,0,0,0,0,
 };
 #endif
+static const uint8_t mdkit_pi_hh_word6_bucket[129]={
+    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
+    16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,
+    32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,
+    48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,
+    64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,
+    80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,
+    96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,
+    112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,
+    127,
+};
 static uint32_t mdkit_pi_hh_word6(unsigned raw){
- unsigned low=0,high=128;
- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word6_start[mid]<=raw)low=mid;else high=mid;}
- return (mdkit_pi_hh_word6_value[low]+mdkit_pi_hh_word6_delta[low]*(raw-mdkit_pi_hh_word6_start[low]))&0xffffff;
+ unsigned bucket=raw>>7;
+ if(bucket>127u)bucket=127u;
+ unsigned i=mdkit_pi_hh_word6_bucket[bucket];
+ const unsigned end=mdkit_pi_hh_word6_bucket[bucket+1];
+ while(i<end&&mdkit_pi_hh_word6_start[i+1]<=raw)++i;
+ return (mdkit_pi_hh_word6_value[i]+mdkit_pi_hh_word6_delta[i]*(raw-mdkit_pi_hh_word6_start[i]))&0xffffffu;
 }
 static const uint16_t mdkit_pi_hh_word7_start[128]={
 0,128,256,384,512,640,768,896,1024,1152,1280,1408,
@@ -1122,10 +1166,24 @@ static const uint32_t mdkit_pi_hh_word7_delta[128]={
 0,0,0,0,0,0,0,0,
 };
 #endif
+static const uint8_t mdkit_pi_hh_word7_bucket[129]={
+    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
+    16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,
+    32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,
+    48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,
+    64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,
+    80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,
+    96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,
+    112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,
+    127,
+};
 static uint32_t mdkit_pi_hh_word7(unsigned raw){
- unsigned low=0,high=128;
- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word7_start[mid]<=raw)low=mid;else high=mid;}
- return (mdkit_pi_hh_word7_value[low]+mdkit_pi_hh_word7_delta[low]*(raw-mdkit_pi_hh_word7_start[low]))&0xffffff;
+ unsigned bucket=raw>>7;
+ if(bucket>127u)bucket=127u;
+ unsigned i=mdkit_pi_hh_word7_bucket[bucket];
+ const unsigned end=mdkit_pi_hh_word7_bucket[bucket+1];
+ while(i<end&&mdkit_pi_hh_word7_start[i+1]<=raw)++i;
+ return (mdkit_pi_hh_word7_value[i]+mdkit_pi_hh_word7_delta[i]*(raw-mdkit_pi_hh_word7_start[i]))&0xffffffu;
 }
 static const uint16_t mdkit_pi_hh_word8_start[229]={
 0,72,143,214,285,356,427,498,569,640,712,783,
@@ -1201,12 +1259,45 @@ static const uint32_t mdkit_pi_hh_word8_delta[229]={
 0,
 };
 #endif
+static const uint8_t mdkit_pi_hh_word8_bucket[129]={
+    0,1,3,5,7,9,10,12,14,16,18,19,21,23,25,27,
+    28,30,32,34,36,37,39,41,43,45,46,48,50,52,54,55,
+    57,59,61,63,64,66,68,70,72,73,75,77,79,81,82,84,
+    86,88,90,91,93,95,97,99,100,102,104,106,108,109,111,113,
+    115,117,118,120,122,124,126,127,129,131,133,135,136,138,140,142,
+    144,145,147,149,151,153,154,156,158,160,162,163,165,167,169,171,
+    172,174,176,178,180,181,183,185,187,189,190,192,194,196,198,199,
+    201,203,205,207,208,210,212,214,216,217,219,221,223,225,226,228,
+    228,
+};
 static uint32_t mdkit_pi_hh_word8(unsigned raw){
- unsigned low=0,high=229;
- while(low+1<high){unsigned mid=(low+high)/2;if(mdkit_pi_hh_word8_start[mid]<=raw)low=mid;else high=mid;}
- return (mdkit_pi_hh_word8_value[low]+mdkit_pi_hh_word8_delta[low]*(raw-mdkit_pi_hh_word8_start[low]))&0xffffff;
+ unsigned bucket=raw>>7;
+ if(bucket>127u)bucket=127u;
+ unsigned i=mdkit_pi_hh_word8_bucket[bucket];
+ const unsigned end=mdkit_pi_hh_word8_bucket[bucket+1];
+ while(i<end&&mdkit_pi_hh_word8_start[i+1]<=raw)++i;
+ return (mdkit_pi_hh_word8_value[i]+mdkit_pi_hh_word8_delta[i]*(raw-mdkit_pi_hh_word8_start[i]))&0xffffffu;
 }
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+#include "../native/pi_hh_knobs.h"
+#endif
 static void mdkit_pi_hh_packet(const float k[8],uint32_t out[9]){
+
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[3] | MD_CLK(k)[4] | MD_CLK(k)[5] | MD_CLK(k)[6] | MD_CLK(k)[7]) & 127u)) {
+        out[0]=mdkit_pi_hh_word0_knob[MD_CLK(k)[0] >> 7];
+        out[1]=mdkit_pi_hh_word1_knob[MD_CLK(k)[1] >> 7];
+        out[2]=mdkit_pi_hh_word2_knob[MD_CLK(k)[2] >> 7];
+        out[3]=mdkit_pi_hh_word3_knob[MD_CLK(k)[3] >> 7];
+        out[4]=mdkit_pi_hh_word4_knob[MD_CLK(k)[0] >> 7];
+        out[5]=mdkit_pi_hh_word5_knob[MD_CLK(k)[4] >> 7];
+        out[6]=mdkit_pi_hh_word6_knob[MD_CLK(k)[5] >> 7];
+        out[7]=mdkit_pi_hh_word7_knob[MD_CLK(k)[6] >> 7];
+        out[8]=mdkit_pi_hh_word8_knob[MD_CLK(k)[7] >> 7];
+        return;
+    }
+#endif
+
  out[0]=mdkit_pi_hh_word0(MD_CLK(k)[0]);
  out[1]=mdkit_pi_hh_word1(MD_CLK(k)[1]);
  out[2]=mdkit_pi_hh_word2(MD_CLK(k)[2]);
@@ -1222,7 +1313,7 @@ static void mdkit_pi_hh_packet(const float k[8],uint32_t out[9]){
 static void controls(mdkit_pi_hh*s){uint32_t packet[9];mdkit_pi_hh_packet(s->clock.current,packet);for(unsigned i=0;i<9;++i)s->storage.state_words[i+1]=packet[i];}
 static void init(void*state){mdkit_pi_hh*s=state;
   /* Reset caller-owned storage, including clock and filter history. */
-  for (unsigned i = 0; i < sizeof *s; ++i) ((unsigned char *)s)[i] = 0;
+  md_pi_clear(s, sizeof *s);
 metal_reset(s);s->machine=72;controls(s);metal_activate(s);}
 static void target(void*state,unsigned i,unsigned value){mdkit_events_target(&((mdkit_pi_hh*)state)->events,8,i,value);}
 static void trigger(void*state){((mdkit_pi_hh*)state)->events.trigger=1;}
@@ -1251,26 +1342,63 @@ static void block(mdkit_pi_hh*s){
  metal_output(s,0x666666);
 }
 #endif
+#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
+#define MD_PI_PCM(word) ((int32_t)(word))
+#else
+#define MD_PI_PCM(word) md_s(word)
+#endif
 #ifndef MD_ST_TARGET
 static void render(void*state,float*out,unsigned frames){mdkit_pi_hh*s=state;
  while(frames){if(s->pos==32){unsigned event=mdkit_events_boundary(&s->clock,&s->events,0);
   if(event&MDKIT_PI_PUBLISH)controls(s);if(event&MDKIT_PI_FIRST)metal_activate(s);if(event&MDKIT_PI_TRIGGER)activate_note(s);
-  block(s);for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];s->pos=0;}
+  block(s);
+#if !defined(MD_PI_HALF) || !defined(MD_AP_STRUCT) || defined(MD_ST_NO_NATIVE)
+  for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];
+#endif
+  s->pos=0;}
   unsigned n=32-s->pos;if(n>frames)n=frames;
-  for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)mdkit_s24(s->block[s->pos + i]) / 8388608.0f : 0.0f;
+  for(unsigned i=0;i<n;++i)out[i] = s->events.triggered ? (float)MD_PI_PCM(s->block[s->pos + i]) / 8388608.0f : 0.0f;
   s->pos+=n;frames-=n;out+=n;}
 }
 #endif
 /* Synfact: the same render, the words themselves */
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
+#else
+#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
+#endif
 void md_st_pi_hh_render_words(void*state,int32_t *out,unsigned frames){mdkit_pi_hh*s=state;
- while(frames){if(s->pos==32){unsigned event=mdkit_events_boundary(&s->clock,&s->events,0);
+ while(frames){if(s->pos==32){unsigned event=MD_PI_RENDER_BOUNDARY(s);
   if(event&MDKIT_PI_PUBLISH)controls(s);if(event&MDKIT_PI_FIRST)metal_activate(s);if(event&MDKIT_PI_TRIGGER)activate_note(s);
-  block(s);for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];s->pos=0;}
+#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
+  /* The first trigger seeds the noise and resets the zero delay network. */
+  if (s->events.triggered) block(s);
+#else
+  block(s);
+#endif
+#if !defined(MD_PI_HALF) || !defined(MD_AP_STRUCT) || defined(MD_ST_NO_NATIVE)
+  for(unsigned i=0;i<32;++i)s->block[i]=s->fraction[0x100+i];
+#endif
+  s->pos=0;}
   unsigned n=32-s->pos;if(n>frames)n=frames;
-  if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
-    else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */
+
+#if defined(MD_PI_HALF) && defined(MD_AP_STRUCT) && !defined(MD_ST_NO_NATIVE)
+    if (!s->events.triggered) {
+        for (unsigned i = 0; i < n; ++i) out[i] = 0;
+    } else if (s->pos || out != (int32_t *)(void *)s->block) {
+        for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
+    }
+#else
+  if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = MD_PI_PCM(s->block[s->pos + i]);
+    else for (unsigned i = 0; i < n; ++i) out[i] = 0;
+#endif
+
   s->pos+=n;frames-=n;out+=n;}
 }
 static const char*const names[]={"PTCH","DEC","CLSN","RING","AG","AU","BR","CLOS"};
 const mdkit_voice mdkit_voice_pi_hh={"PI-HH",72,8,names,sizeof(mdkit_pi_hh),init,target,trigger,MD_ST_RENDER(render), mdkit_pi_hh_defaults
 };
+
+#undef MD_PI_PCM
+
+#undef MD_PI_RENDER_BOUNDARY

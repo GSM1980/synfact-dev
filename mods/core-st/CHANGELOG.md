@@ -1,11 +1,74 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.8.0.
+Generated from git history by `tools/changelog.py`. Latest version: 2.13.0.
+
+## 2.13.0 (2026-12-03)
+
+- Document the core 2.13.0 and Microtune 0.4.1 upgrade (`7e793de`, 2026-12-03)
+- Regenerate core and Microtune changelogs (`1b499d3`, 2026-12-03)
+
+## 2.12.3 (2026-12-06)
+
+- Core 2.12.3: unlink the idle native bridges (`bfeea9f`, 2026-12-06)
+- Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)
+
+## 2.12.2 (2026-12-06)
+
+- Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block (`4b2869e`, 2026-12-06)
+- Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
+
+## 2.12.1 (2026-12-05)
+
+- Core 2.12.1: prepare sample waveforms during AUDIO loads (`44b9120`, 2026-12-05)
+- Changelogs: core 2.12.1 sample waveform cache (`fab2ff4`, 2026-12-05)
+
+## 2.12.0 (2026-12-03)
+
+- Core 2.12.0 and System info 1.3.0: one line with MAIN and AUDIO peaks (`1ee1a92`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
+- Add isolated MAIN pitch service and POLY-aware Microtune (`8c9a17d`, 2026-12-03)
+- Record Microtune 0.4.0 and core 2.12.0 changelogs (`406250c`, 2026-12-03)
+
+## 2.11.1 (2026-12-03)
+
+- Initialize Chorus after other bank modules accept (`3d6c0ac`, 2026-12-03)
+
+## 2.11.0 (2026-12-03)
+
+- SP GRAIN 0.1.0, core 2.11.0 display marks, System info 1.2.0 (`2926bea`, 2026-12-03)
+- Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
+
+## 2.10.1 (2026-12-01)
+
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
+- Core 2.10.1: a missing library sample no longer blocks the pool (`727f607`, 2026-12-01)
+- Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
+
+## 2.10.0 (2026-11-30)
+
+- Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
+- Core 2.10.0: factory erase of the banks and the sample library (`ffaa122`, 2026-11-30)
+- Changelogs: core 2.10.0 (`86d99b6`, 2026-11-30)
+
+## 2.9.3 (2026-11-28)
+
+- Recorder 1.4.3: take in fixed high RAM, FX TRK source, slower knobs (`f72a95c`, 2026-11-30)
+- Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
+- Keep Modulation Skip active in POLY M.MOD (`68bac0d`, 2026-11-28)
+
+## 2.9.2 (2026-11-28)
+
+- Fix Syntakt POLY voice routing and add unison (`75d6b9f`, 2026-11-28)
+
+## 2.9.0 (2026-11-25)
+
+- Make Syntakt module settings persist independently (`9abee6e`, 2026-11-25)
 
 ## 2.8.0 (2026-11-25)
 
 - SY WAVETABLE 0.1.0 and core 2.8.0: wavetables, tempo, displays (`9692d6f`, 2026-11-25)
 - SP WAVETBL: the machine's name and menu place (`dda3415`, 2026-11-25)
+- Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1 (`782b676`, 2026-11-25)
 
 ## 2.7.0 (2026-11-23)
 

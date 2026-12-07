@@ -4,6 +4,15 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.1.
 
 ## 0.1 (2026-11-19)
 
+- Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
+- Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0 (`cddaf24`, 2026-12-03)
+- Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
+- Changelogs: SY MnM 0.9.0 (`3865c4b`, 2026-12-02)
+- Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
+- Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
+- Changelogs: Recorder 1.4.3, and the pending entries for core 2.9.x, ARP 1.11, kitload 0.3.1, POLY and state-st (`0ff0c6e`, 2026-11-30)
+- Changelogs: core 2.10.0 (`86d99b6`, 2026-11-30)
+- Changelogs: core 2.8.0, SP WAVETBL 0.1.0, Sample Manager 1.3.1 (`782b676`, 2026-11-25)
 - Changelogs: SP 1.6.2, Playhead 1.3.0, MD KIT 0.3, SY MnM 0.8.2, COMP 1.1.0 (`debf769`, 2026-11-24)
 - Changelogs: core 2.6.1, ARP 1.10.8, LFO3 1.3.4, SP 1.6.1, MD KIT 0.2, SY MnM 0.8.1, System info 1.1.3 (`ebab6b4`, 2026-11-23)
 - Changelogs: core 2.5.0 and samplers 1.6.0 (`2eed3fc`, 2026-11-22)

@@ -36,7 +36,7 @@ class Activity(Patchers):
         self.total=0;self.hits=Counter();self.sr=0x2700;self.break_updates=break_updates
         super().__init__(core,bank)
         for name,init,_ in self.modules:
-            if name in ('ARP EXPERIMENT','POLY') or (full_catalog and name=='PLAYHEAD'):self.real[init]=name
+            if name in ('ARP EXPERIMENT','POLY','LIVE MUTE') or (full_catalog and name=='PLAYHEAD'):self.real[init]=name
         self.dynamic='lfo3_output_rows' in self.bs
         self.tracked={self.sym['core:core_native']:'dispatch',
                       self.sym['core:core_native_interest_set']:'interest_sets',

@@ -20,4 +20,20 @@ static inline uint32_t md_fm_from48(md_acc a) {return ((uint32_t)MD_T(a) << 17) 
 static inline md_acc md_fm_to48(uint32_t p) {return md_acc_make((int32_t)(p >> 17), (p & 0x1ffffu) << 7);}
 /* floor(x y / 2^k) in 48-bit units, as a 32-bit phase quantity (k = 4 or 7) */
 static inline uint32_t md_fm_step(int32_t x, int32_t y, unsigned k) {return (uint32_t)md_ar1(x, y) << (10 - k);}
+#if defined(MD_EMAC) && defined(MD_AP_MID)
+static inline uint32_t md_fm_step_scaled(int32_t sample, int32_t coefficient, unsigned k)
+{
+    return (uint32_t)md_ar1s(sample, coefficient) << (10 - k);
+}
+
+static inline int32_t md_fm_decay(int32_t value, int32_t coefficient)
+{
+    return MD_EX(md_ar1s(value, coefficient) >> 6);
+}
+
+static inline int32_t md_fm_round(int32_t value, int32_t coefficient)
+{
+    return (md_ar1s(value, coefficient) + 32) >> 6;
+}
+#endif
 #endif

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Read-only stock-code gate for the two audited modules with direct hooks.
+ * Read-only bank gate for direct-hook preimages and known ABI mismatches.
  * Keep this before ANY bank initializer. The table is generated from their
  * own preimage declarations, and is checked for drift by the regressions.
  */
@@ -37,8 +37,12 @@ int core_boot_preimages_ok(const u8 *info)
     /* Every folder of the directory (core 2.6.1: up to 48): LFO3 or MSKIP
      * listed late must not skip its preimage check. */
     for(i=0;i<CORE_SMZ_MOD_INFO_MAX && info[40*i];i++){
-        if(name_is(info+40*i,"lfo3-st") || name_is(info+40*i,"state-st"))lfo3=1;
-        if(name_is(info+40*i,"modulation-skip-st"))skip=1;
+        const u8 *row=info+40*i,*version=row+24;
+        if(name_is(row,"lfo3-st") || name_is(row,"state-st"))lfo3=1;
+        if(name_is(row,"modulation-skip-st"))skip=1;
+        /* Drafts used the POLY op or cast API 24's clock_peak to a pitch API. */
+        if(name_is(row,"microtune-st") && version[0]=='0' && version[1]=='.' && version[3]=='.' &&
+           ((u32)(version[2]-'0')<4u || (version[2]=='4' && version[4]=='0' && !version[5])))return 0;
     }
     return (!lfo3 || check(lfo3_preimages,LFO3_PREIMAGES,LFO3_PREIMAGE_CRC)) &&
            (!skip || check(modulation_skip_preimages,MODULATION_SKIP_PREIMAGES,MODULATION_SKIP_PREIMAGE_CRC));

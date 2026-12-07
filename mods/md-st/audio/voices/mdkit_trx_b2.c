@@ -4,6 +4,9 @@
  * Synfact: generated from mdkit/src/trx/b2 by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-tree-loop-distribute-patterns", "no-unroll-loops", "no-peel-loops")
+#endif
 #include "mdkit_trx_b2.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -120,7 +123,11 @@ static double b2_local_exp2(double x)
 /* Synfact: computed on the host by this same code (md-tables.c) */
 static uint32_t b2_local_sine(uint16_t index)
 {
+#if defined(MD_ST_TARGET) && !defined(MD_ST_EXACT)
+    return md_trx_sine_word(index);
+#else
     return md_sine_word(&md_trx_b2_sine, index);
+#endif
 }
 #else
 static uint32_t b2_local_sine(uint16_t index){double y=8388608.0*b2_local_sin(6.283185307179586476925286766559*(double)(index&32767u)/32768.0);int64_t v=(int64_t)(y+(y<0?-0.5:0.5));if(v>8388607)v=8388607;if(v< -8388608)v=-8388608;return (uint32_t)v&MD_MASK24;}
@@ -529,6 +536,59 @@ static void b2_boundary(mdkit_trx_b2 *s)
 
 static void b2_block(mdkit_trx_b2 *s)
 {
+#ifdef MD_EMAC
+    const int32_t ramp_decay = MD_EY(0x7fef9e), tick_decay = MD_EY(0x733333);
+    uint32_t phase = s->phase, first = s->noise_a, second = s->noise_b;
+    int32_t ramp = md_s(s->ramp), amplitude = md_s(s->amplitude), tick = md_s(s->tick);
+    int32_t attack = md_s(s->attack_step);
+    const uint32_t pitch = s->pitch;
+    const int32_t bias = md_s(s->dirt_bias);
+    const uint32_t dirt_mask = ~((1u << (s->dirt_shift & 31u)) - 1u);
+    const int32_t noise_gain = md_word_mpy_exact(md_s(s->noise_amplitude),0x75c28f);
+    const int32_t noise_operand = noise_gain * 8;
+    const int32_t hold = md_word_mpy_exact(md_s(s->hold_decay),md_s(s->hold));
+    const int32_t envelope_decay = MD_EY(hold >= 0x147ae ? 0x7ffff8u : s->decay);
+    const int32_t warp[4] = { -md_s(s->warp[0]), md_s(s->warp[1]), -md_s(s->warp[2]), md_s(s->warp[3]) };
+    static const int32_t index_base[4] = {0,0x4000,0x4000,0x8000};
+    for (unsigned i=0; i<32; ++i) {
+        ramp = md_ar1s(MD_EX(ramp),ramp_decay) >> 6;
+        phase = (phase + pitch + (uint32_t)ramp) & 0x7fffffu;
+        const unsigned quadrant = phase >> 21;
+        const int32_t offset = (int32_t)phase - (quadrant ? 0x400000 : 0) - (quadrant == 3 ? 0x400000 : 0);
+        int32_t position = md_mul_shift_exact(offset,warp[quadrant],23);
+        if (quadrant & 1u) { if (position < -8191) position = -8191; }
+        else if (position > 8191) position = 8191;
+        const uint32_t index = (uint32_t)(position + index_base[quadrant]) & 0x7fffu;
+        const int32_t raw = md_s(b2_local_sine((uint16_t)index));
+        const int32_t tone = md_trx_sat((int32_t)((uint32_t)(raw + bias) & dirt_mask));
+        const int32_t next = (md_ar1s(MD_EX(amplitude),envelope_decay) >> 6) + attack;
+        if (next >= 0x400000) attack = 0;
+        amplitude = md_trx_sat(next);
+        const int32_t sample = md_trx_sat(md_ar1s(MD_EX(tone),MD_EY(amplitude)) >> 6);
+        int32_t tick_read, mixed;
+        if (!(i & 3u)) {
+            const uint32_t sum = md_w24(first+second);
+            first = second; second = sum;
+            const int32_t noise = md_s(sum);
+            __asm__ volatile ("mac.l %2,%3,%%acc0\n\tmove.l %%acc0,%0\n\t"
+                              "mac.l %4,%5,%%acc0\n\tmovclr.l %%acc0,%1"
+                              : "=&d" (tick_read), "=&d" (mixed)
+                              : "r" (MD_EX(tick)), "r" (tick_decay), "r" (MD_EX(noise)), "r" (noise_operand));
+            if ((mixed & 7) == 7) {
+                const uint32_t low = 8u*md_low32(tick,0x733333) + md_low32(noise,noise_gain);
+                mixed += (int32_t)((low - ((uint32_t)mixed << 20)) >> 20);
+            }
+        } else {
+            tick_read = md_ar1s(MD_EX(tick),tick_decay);
+            mixed = tick_read;
+        }
+        tick = tick_read >> 6;
+        s->block[i] = md_w24(md_trx_sat(sample + (mixed >> 3)));
+    }
+    s->ramp=md_w24(ramp); s->phase=phase; s->hold=md_w24(hold);
+    s->noise_a=first; s->noise_b=second; s->noise_amplitude=md_w24(noise_gain);
+    s->tick=md_w24(tick); s->attack_step=md_w24(attack); s->amplitude=md_w24(amplitude);
+#else
     uint32_t phase[32], tone[32], noise[32];
 
 
@@ -598,6 +658,7 @@ static void b2_block(mdkit_trx_b2 *s)
         mixed = b2_mac(mixed, noise[i], s->noise_amplitude);
         s->block[i] = b2_acc_to_word(mixed);
     }
+#endif
 }
 
 #ifndef MD_ST_TARGET
@@ -620,6 +681,7 @@ static void b2_render(void *state, float *out, unsigned frames)
 }
 #endif
 /* Synfact: the same render, the words themselves */
+#include "../native/trx_output.h"
 void md_st_trx_b2_render_words(void *state, int32_t *out, unsigned frames)
 {
     mdkit_trx_b2 *s = state;
@@ -630,8 +692,7 @@ void md_st_trx_b2_render_words(void *state, int32_t *out, unsigned frames)
         }
         unsigned count = 32 - s->pos;
         if (count > frames) count = frames;
-        for (unsigned i = 0; i < count; ++i)
-            out[i] = (int32_t)b2_s24(s->block[s->pos+i]);
+        md_trx_output(out, (const uint32_t *)(const void *)s->block, s->pos, count, 1);
         out += count;
         frames -= count;
         s->pos = (s->pos + count) & 31;

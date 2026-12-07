@@ -18,6 +18,44 @@ until the first new bank is staged; that first candidate goes to slot 1 so
 the legacy bytes remain intact. A core downgrade must be treated separately:
 an older core does not understand the new slot metadata.
 
+## Factory erase (core 2.10.0)
+
+Before the official Elektron OS goes back on, Synfact's own areas are blanked
+here: the stock OS never reads them and so leaves them as they are, and a later
+Synfact install would load the old bank and library again.
+
+`/mod-status` word 27 bit 0 says the core accepts the request; word 28 says
+what is stored now, read live from the card:
+
+| Word 28 bit | Set when |
+|---|---|
+| 0, banks | either slot record or the legacy `/mods` record is valid, or a preference sector holds its `SYPR` magic |
+| 1, samples | either HZFS catalogue window starts with `HZFS` |
+| 31 | a read failed; the other bits mean nothing |
+
+The request is a `/mods-stage` object of exactly 20 bytes: the ASCII magic
+`SYNFACT-ERASE-01` and a big-endian part mask (1 banks, 2 samples, 3 both).
+It goes through the normal stage write, so the inactive slot is invalidated
+first as for any bank. The completion recognizes it before bank validation
+(`factory-erase.c`) and blanks:
+
+- banks: the metadata of both slots, the legacy record, then both preference
+  sectors, each written as zeros and read back;
+- samples: both entire catalogue windows (`30000000..30100000`), in 4 KiB
+  chunks, each read back. A wholly blank pair is what a core initializes as
+  an empty library; a partly cleared one it would refuse to format.
+
+DataWriteClose succeeds only when every requested part reads blank. Payload
+bytes (bank bodies, sample extents) stay where they are, unreachable. Any
+other 20-byte object is an ordinary, rejected bank. An older core (word 27
+zero) treats the request as a bank and rejects it, after invalidating only
+its inactive slot, which is why clients check word 27 first. Stock sample
+slots, projects, sounds and the core itself are not touched: installing the
+official OS replaces the firmware.
+
+`tests/test_core_st_factory_erase.c` runs the route, completion and storage
+on a host with a sparse card double.
+
 ## Legacy layout and transport details
 
 OS 1.41 only. Extends native Data RPC with the exact object path `/mods`.

@@ -1,19 +1,23 @@
 # How to adapt your mod to the Syntakt
 
-## Syntakt core 2.9.0-mt1 (prototype): per-track pitch (host API 21)
+## Syntakt core 2.13: MAIN pitch
 
-Native operation 22, `ST_NATIVE_PITCH`, lets a module retune the twelve audio
-tracks. MAIN's IRQ pass writes each track's Q16 pitch (semitones << 16) to
-`80004688 + 4*track`; the core replaces the stock load at `400a4bb8`
-(`move.l 43bdd4c8,d0`) with a jump to `core_native_pitch`, which calls the bus
-with args `{pitches, 12}` only when a subscriber declared interest, then replays
-the load and resumes at `400a4bbe` with the stock flags. Subscribers edit the
-twelve words in place and return 0; consuming is not used. The call is in
-MAIN's IRQ: no allocation, no UI, no persistence, a fixed small cost per
-track. Check `host->version >= 21` before declaring interest. The operation
-limit becomes 23 and the interest bytes sit 92 bytes after the routes; the
-SMZ layout does not change. `tests/test_st_native_pitch_emu.py` checks the
-site, both paths and the register/flag replay on a built core.
+Host API 25 appends `host->pitch` at offset 128 (`syntakt/pitch.h`). A bank module
+registers a callback during init and enables its token from the task that owns
+its settings. Registration publishes only after the bank is accepted.
+Callbacks run in registration order once per 32-frame MAIN audio block.
+The core intercepts `400a4bb8`, after MAIN writes twelve Q16 pitches at
+`80004688`. It replays the displaced load and resumes at `400a4bbe`.
+
+The callback can edit the twelve physical-track pitches in place. The owner
+array maps each voice to the group's master, or to itself for a standalone
+track. The optional detune array lets transforms preserve native UNISON
+spacing by applying their map before restoring the voice's detune. The
+arrays are borrowed for the callback. Use bounded IRQ work and preserve
+the signed Q16 pitch representation, including modulation excursions.
+
+Microtune uses this service for per-track scale and A4 settings. The
+preferences in keys 4 and 5 retain the prototype's record layouts.
 
 ## Syntakt core 2.9: autonomous parameter storage
 
@@ -34,7 +38,8 @@ same boot preimage checks, all before executable hooks are changed.
 
 Global preferences accept keys 1..8 and up to eight words per key, task
 context only. Reads return 1 found, 0 absent, -1 IO; writes commit and verify
-a redundant CRC/sequence record. Keys 1/2 belong to Recorder/KIT BANK.
+a redundant CRC/sequence record. Keys 1/2/3 belong to Recorder/KIT BANK/
+LIVE MUTE (`ST_PREF_*` in `syntakt/persist.h`).
 No project save is required. The two bank-slot spare sectors are outside
 payload capacity and bank metadata. A committed legacy file overlapping
 them disables preferences without modifying that file. See FORMAT.md.
@@ -178,7 +183,7 @@ event (lower first; the shipped mods use 10-90).
 | `ev_draw` | after each frame is drawn | `void f(void *bmp, void *ctrl)` | draw over the frame; y = 0 is the bottom row |
 | `ev_key` | each key event | `int f(void *brain, void *ev)` | return nonzero to take it: nothing later sees it. `ev+12` key id, `ev+16` flags (1 pressed, 8 repeat, 2 FUNC held) |
 | `ev_enc` | each encoder turn | `int f(void *brain, void *ev)` | `ev+12` encoder 1-8 (A-H), `ev+16` delta |
-| `ev_settings` | the SETTINGS menu is built | `void f(void *menu)` | add a row with `core_additem(menu, row)`; `row` is four callbacks (label, select, draw, change) in the firmware's MenuItem conventions. The OS calls them through std::function invokers: `select(storage, item)` and `change(storage, item, amount)`, where `storage[0]` is the menu and `amount` is -1 for LEFT and +1 for RIGHT (the encoder passes its accelerated step, signed). The amount is the **third** argument: reading the second as the amount reads the item's address. The rest of the conventions (label, draw) are not documented here yet. |
+| `ev_settings` | the SETTINGS menu is built | `void f(void *menu)` | add a row with `core_additem(menu, row)`; `row` is four callbacks (label, select, draw, change) in the firmware's MenuItem conventions, which this guide does not document yet. |
 | `ev_render_in` | audio render entry, 1500 times a second | `void f(void)` | interrupt level: keep it short |
 | `ev_render_out` | audio render exit | `void f(void)` | the same |
 
@@ -458,8 +463,9 @@ one: Sounds saved with the old machine would open as the new one.
 | 70 | MD KIT | `mods/md-st` |
 | 71 | SY MnM | `mods/digimono-st` |
 | 72 | SP WAVETBL | `mods/wavetable-st` |
+| 73 | SP GRAIN | `mods/grain-st` |
 
-**Free: 73 to 79.** Take the lowest free type, add your machine to this
+**Free: 74 to 79.** Take the lowest free type, add your machine to this
 table in the same change, and keep it if the machine is ever renamed.
 `tests/test_units.py` checks that this table names every type the mods
 and examples use.
@@ -537,6 +543,12 @@ for a ranked digital topology with analog voices, as [FORMAT](FORMAT.md)
 specifies. Analog masters keep their native shared modulation and saved Sounds.
 Only analog slaves enter the copied native kernels' skip bitmap. Digital
 independent groups must keep advancing when analog groups coexist.
+
+POLY 1.9 adds analog MOD via the PT pattern tag. Build the skip bitmap and
+late publication map together during the IRQ-excluded configuration commit.
+The native guarded kernels skip only M.MOD voices that take their parameters
+from the master. P.MOD voices and independent tracks keep their native
+modulation. Use the stock kernels when the shared bitmap is empty.
 
 
 Host API 11 appends `const struct st_sample_pool_api *pool` at byte 88,
@@ -664,6 +676,18 @@ MAIN SRAM never misses in cache, which an audio-IRQ module pays for in DDR.
 `<syntakt/sram.h>` names the stock-zero windows and their owners (LFO3's
 kernel and bank, the chorus's state, per-block C code and kernels); each owner checks only its
 own window at init and falls back to DDR, so bank order does not matter.
+
+A large buffer does not come from the native heap. `host->storage->alloc` is
+the stock buddy allocator: 16 MiB, each request rounded up to an aligned power
+of two. A request over 4 MiB needs a whole free 8 MiB half, which a full bank
+leaves fragmented: the Recorder's 5.76 MB take failed with NO MEMORY until
+1.4.3. Keep heap requests to 1 MiB or less. For more,
+`<syntakt/high-ram.h>` lists fixed windows of MAIN DDR in the sample blob
+the core no longer builds (`4584f2c0..4784f2c0`, without the resident core),
+and their owners. Take unowned space, add your window to the header, and keep
+`tests/test_units.py` (`test_high_ram_windows_stay_in_the_retired_blob`)
+passing. The evidence is static (`tools/study_st_main_high_ram.py`); the DDR
+is not cleared at boot.
 
 Zeros in the stock image are not free memory by themselves: a table can end
 in zeros that the stock code reads. The AUDIO companion's window was the zero
@@ -869,3 +893,30 @@ parser's bound and the host API; with an assembler it runs both adapters in
 Unicorn (0, 1 and 3 handlers) and with `--stock` checks the stock bytes. The
 key IDs these menus' users need (SONG MODE, SETTINGS, FX) and the long-press
 flag are in [MACHINE-REFERENCE.md](MACHINE-REFERENCE.md).
+
+## Syntakt core 2.9.2 voice groups and note pitch
+
+Host API 22 appends `voice_groups` and `voice_groups_set` at offsets 112 and
+116. The group provider publishes the effective physical-track mask while
+holding the native note-queue exclusion. Readers can test the master or any
+slave with one bit. `~0u` means no mask has been published and lets older
+owner-map providers continue to serve eligibility queries.
+
+The optional pitch array contains 12 signed Q16 offsets in semitones. The
+host copies it during configuration and adds the offset to the native Q16
+pitch only when accepting a note. Passing `NULL` disables the offsets. The
+original event pitch and the native release-index pitch retain their integer
+values. Both native pitch write paths use the service.
+
+Host API 23 appends `modulation_cache` at offset 120. A bank initializer can
+publish a retained `st_modulation_cache` after installing its native stock
+entry. POLY calls `scope` under MAIN exclusion with its shared slave mask and
+the native guarded fallback. Only shared controller modulation uses `apply`.
+The stock path remains the entry for independent tracks and banks without a
+shared group. The core clears the cache slot if binding the bank fails.
+
+Host API 24 (core 2.12) appends `clock_peak` at offset 124. It writes three
+words: the MAIN timer, the MAIN audio interrupts counted so far and the
+longest since the previous call, in timer ticks, then starts the longest
+over. It is task-only and has one reader, System info; a module that calls
+it too takes part of System info's MPK window.

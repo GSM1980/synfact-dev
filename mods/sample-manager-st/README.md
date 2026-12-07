@@ -1,6 +1,6 @@
 # Sample Manager (Syntakt)
 
-Desktop OS 1.42 version: **1.3.2**.
+Desktop OS 1.42 version: **1.3.3**. The waveform icon sits one pixel lower in its menu row.
 Requires core 2.3 or later (sample-pool API 2) and a matching bank
 (SMZ4 contract `0x53594606`).
 

@@ -14,7 +14,8 @@ struct md_efm_bd_coeff { int32_t ptch, dec, rdec, mdec, ramp, mod, mfb, mfrq; };
 typedef struct md_efm_bd {
     mdkit_control_clock clock;    /* mdkit's control clock, in float32 as mdkit keeps it */
     unsigned pos;
-    uint32_t ph1, ph2, mod;       /* phases and the modulation, 32768 to a cycle, Q15.17 */
+    uint32_t ph1, ph2, mod;            /* phases and modulation in Q15.17 */
+    int32_t held;                     /* endpoint reused for the second output word */
     /* the envelopes op1, op2 (Q31) and fb (Q27: a retrigger adds to it): each is its base
      * times its decay's k-th power, k the samples since the block began or the note */
     int32_t base1, base2, basef;

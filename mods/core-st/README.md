@@ -1,10 +1,139 @@
-# Syntakt core 2.9.0
+# Syntakt core 2.13.0
 
-**Prototype 2.9.0-mt1: per-track pitch.** Host API 21 adds native
-operation 22, `ST_NATIVE_PITCH`: a module can edit the twelve Q16 track
-pitches MAIN writes at `80004688` before the audio frame reads them (site
-`400a4bb8`, resuming at `400a4bbe`). Without a subscriber, the adapter costs
-one byte test and replays stock. See docs/ADAPTING.md.
+Host API 25 adds [MAIN pitch callbacks](../../docs/ADAPTING.md#syntakt-core-213-main-pitch)
+after the stock pitch loop and before digital and analog voice processing.
+The core runs the enabled callbacks in registration order. A block with no
+enabled callbacks takes the assembly fast path.
+
+The MAIN peak meter retains its API 24 field. Boot preflight requires
+Microtune 0.4.1 or later when that module is present in the bank.
+
+The linker reserves 128 KiB of MAIN DDR, from `46000000` up to `46020000`.
+The additional 64 KiB comes from the retired [native sample
+buffer](../../docs/STOCK-SAMPLE-CORE-OVERLAP.md#reusing-the-retired-blob).
+Earlier cores retain their 64 KiB window.
+
+## Core 2.12.3
+
+**Idle native bridges unlinked.** The bridges of PUBLISH (0x400a4b56) and of
+both TYPE cursors (0x400a4c46, 0x400a4d0e) only replay their stock bytes,
+once per audio block, while their operation byte of `core_native_interest` is
+0. The core now writes the stock bytes back at those three sites while the
+byte is 0, and links the bridge again (jmp, nop) as soon as a subscriber wants
+the operation: at startup (`core_native_initialize`), on host API 5
+(`core_native_interest_set`) and in bind, in the same `core_event_publish` as
+the bytes (IRQs masked, D-cache pushed, I-cache invalidated), and only when a
+site changes. The same instructions run either way. The file still holds the
+linked bridges. `modules.c` is now compiled for size (`cold.h`); only
+`core_event_view` stays `-O3`, which leaves 612 bytes of the resident reserve
+free. The emulator model puts the saving at about 380 cycles per block in the
+default project. See `tests/test_st_native_hooks_emu.py`.
+
+## Core 2.12.2
+
+**Less MAIN work per audio block, same output.** The parameter sender's first
+rejection (no extended machine, sender inactive, gate 43bdd824 closed, no
+digital type with bit 6 set) is now made in `core_machine_frame_tail`'s
+assembly, before the call into C, with the sender's state in one record
+(`core_machine_sender`). `core_machine_raw` and `core_machine_length` skip
+`core_machine_present` when the type byte has bit 6 clear (0..63 or
+-128..-65 is never a present machine). The per-block paths of those two,
+`core_native_type`/`_src_type` and `core_audio_idle_begin` fall through, with
+their cold code after them. Every path leaves what it left before; the one
+observable difference is telemetry: a rejected block no longer adds sender
+time to `machine_telemetry[1]` (the block counter `[0]` is unchanged). The
+emulator model puts the saving at about 1,400 cycles per block in the default
+project, 0.8 points of MAIN; the device A/B is the measure. See
+[docs/MAIN-CPU-OPPORTUNITIES.md](../../docs/MAIN-CPU-OPPORTUNITIES.md) and
+`tests/test_st_machine_frame_tail_emu.py`.
+
+## Core 2.12.1
+
+**Waveforms during sample loading.** MAIN fills the 96-bin waveform cache from
+the PCM it already sends to AUDIO. HZFS can reuse peaks from a checksummed
+record in the file extent's spare sectors. A cache miss or a failed record
+write leaves playback independent of the cache. See [SAMPLE-POOL.md](SAMPLE-POOL.md).
+
+## Core 2.12.0
+
+**The worst MAIN audio interrupt in System info.** The core now times every
+MAIN audio interrupt (`accounting.s`: from `core_render_in` to the end of
+`core_render_out`) and keeps the count and the longest. Host API 24 appends
+`clock_peak` at offset 124: `{MAIN timer, interrupts, longest since the
+previous call}`, after which the longest starts over. System info 1.3.0 shows
+it as MPK, the longest over one interrupt period (above 100 MAIN was late for
+a block), beside AUDIO's APK, on one line `M% MPK% / A% APK%`. The cost is a
+counter, a compare and the timer read the idle accounting already did, inside
+each MAIN audio interrupt.
+
+## Core 2.11.1
+
+Chorus initializes after the other bank modules. If a module rejects the bank,
+the native LFO destinations stay intact.
+
+## Core 2.11.0
+
+**Display marks: a machine shows what its voice does.** Each digital track
+can publish, from AUDIO, 16 marks of 16 bits for its machine's display
+(`st_machine_marks_publish`, machines.h), with the PCM they belong to. The
+pool service's header carries their record `{454c4d01, fn}` at +48, found
+through the ABI directory as the cursor record is. Query 6, the one MAIN's
+display already sends for the cursor records, answers the 80 words of marks
+after the 64 cursor words (one checksum over both); MAIN keeps them with the
+cursors, and UI API 10 lends them (`api->marks(track, slot)`) while they
+belong to the slot's PCM. Nothing travels per block: AUDIO copies the marks
+when MAIN asks. The meaning of the marks is the machine's: SP GRAIN
+(`mods/grain-st`) sends one per sounding grain, where it reads and its
+balance. A bank built for 2.11 on an older core gets no marks (the record is
+missing) and keeps working. See [SAMPLE-POOL.md](SAMPLE-POOL.md).
+
+**The worst AUDIO block in System info.** CPU A is the time inside AUDIO's
+block interrupt over the elapsed time: a mean over hundreds of blocks, in
+which one late block (heard as a break) hardly shows. The AUDIO meter
+(`audio-meter.s`) now also keeps the longest block since the last reply and
+sends it in word 47 of the reply; System info 1.2.0 shows it as PK, a share
+of one block period: above 100 a block was late.
+
+## Core 2.10.1
+
+**A missing library sample no longer blocks the pool.** A project slot that
+names a library sample the library no longer holds (for example after a
+factory erase of the library and new uploads) stays empty during a runtime
+load, as it already did at boot, instead of failing every Sample Manager
+load with `AUDIO ERROR`. See [SAMPLE-POOL.md](SAMPLE-POOL.md).
+
+## Core 2.10.0
+
+**Factory erase.** The official Elektron OS never reads the eMMC areas
+Synfact owns, so installing it leaves the banks, module settings and sample
+library in place for a later Synfact install to find. `/mod-status` now
+reports what is stored (word 28: bit 0 banks or their settings, bit 1 an
+HZFS library) and that the core accepts the erase (word 27, bit 0). A
+20-byte `/mods-stage` request blanks the requested parts and reads them back
+before its close succeeds: the slot metadata, preference sectors and legacy
+record, and both entire HZFS catalogue windows. Stock slots, projects and
+sounds are untouched. See [STORAGE.md](STORAGE.md), "Factory erase";
+`python -m elekloader.sdk.syntakt.mods erase --yes-erase-device` sends it.
+No firmware site, hook or saved format changes.
+
+## Core 2.9.3
+
+Host API 23 lets MSKIP offer its controller modulation cache to POLY. POLY
+publishes the shared slave mask when the pattern or group changes. The native
+modulation and LFO adapters keep their existing firmware sites.
+
+Host API 22 publishes physical voice-group membership separately from the
+modulation routing tables. The provider can also publish signed Q16 semitone
+offsets for the native note pitch writes. Group membership serves ARP's
+eligibility checks, and pitch offsets apply at note acceptance for UNISON.
+The native event retains the integer note used by gate and release matching.
+
+Host API 21 exposes native Track Relation destination selection and clone
+preparation on note events. The track-option provider also shares Sound Setup
+and completed Sound loads, and supplies the effective track used by the FX
+routing display and controls. A sole relation subscriber may publish a track
+filter so ordinary notes bypass its callback. These hooks run at the existing
+note and UI boundaries.
 
 **Independent parameter storage.** Host API 20 appends the persistence
 service (`syntakt/persist.h`): encoded Kit capacity/context, the real
@@ -209,6 +338,17 @@ The native receiver writes each MAIN page at `4004f750 + index * 2048` with a
 `4404f980` (`tools/study_st_audio_memory.py`). That the high zone stays free on
 the unit, and how deep the AUDIO stack goes, is checked by
 `tools/probes/high-memory-probe-st`.
+
+MAIN has free DDR of its own: the stock sample blob that core 2.0.1 stopped
+building (`4584f2c0..4784f2c0`, around the resident core at `46000000`). No
+stock MAIN code writes it while the core replaces the builder's call
+(`4008287a`) and the sender's blob reads (`40082fb6`, `40082fce`): keep those
+three sites. `<syntakt/high-ram.h>` gives the area out in fixed windows, one
+owner each, with no allocator and no core code. The Recorder's take (1.4.3)
+is the first. The native heap cannot serve such buffers: it is a 16 MiB buddy
+allocator, and anything over 4 MiB needs a whole free 8 MiB half.
+Evidence and limits: [MACHINE-REFERENCE.md](../../docs/MACHINE-REFERENCE.md),
+"MAIN DDR: the native heap and the retired sample blob".
 
 Core **2.1.2** initializes the shared parameter registry for banks containing
 only modules, with zero machines. LFO3 alone or with ARP receives its labels,

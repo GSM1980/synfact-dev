@@ -1,0 +1,210 @@
+--- a/src/bus.rs
++++ b/src/bus.rs
+@@ -53,7 +53,33 @@
+     0x4010_5D2E, 0x4010_B07A, 0x4010_CCBC, 0x4012_19D8, 0x4013_B882, 0x4015_4322, 0x4015_43A8,
+ ];
+
++// Exact demand-access trace for AUDIO. The four-byte tags and block boundaries
++// are read by Synfact's audio_cache_replay.py. The host saves only full blocks.
++pub struct AudioCacheTrace {
++    file: std::path::PathBuf,
++    entry: u32,
++    after: u64,
++    blocks: u32,
++    started: u32,
++    trace: Vec<u8>,
++}
++
++impl AudioCacheTrace {
++    pub fn from_env() -> Option<Self> {
++        Some(Self {
++            file: std::env::var_os("AUDIO_TRACE_OUT")?.into(),
++            entry: u32::from_str_radix(&std::env::var("AUDIO_TRACE_ENTRY")
++                .unwrap_or_else(|_| "40000934".into()), 16).expect("AUDIO_TRACE_ENTRY"),
++            after: std::env::var("AUDIO_TRACE_AFTER").map_or(0, |s| s.parse().expect("AUDIO_TRACE_AFTER")),
++            blocks: std::env::var("AUDIO_TRACE_BLOCKS").map_or(32, |s| s.parse().expect("AUDIO_TRACE_BLOCKS")),
++            started: 0,
++            trace: Vec::new(),
++        })
++    }
++}
++
+ pub struct Bus {
++    pub audio_trace: Option<AudioCacheTrace>,
+     pub ddr: Vec<u8>,
+     ddr_mask: u32,
+     pub sram: Vec<u8>,
+@@ -146,6 +172,7 @@
+         assert!(size.is_power_of_two());
+         Bus {
+             ddr: vec![0; size],
++            audio_trace: None,
+             ddr_mask: (size - 1) as u32,
+             sram: vec![0; SRAM_SIZE],
+             sparse: HashMap::new(),
+@@ -486,8 +513,38 @@
+
+     // -- CPU accesses --------------------------------------------------------
+
++    pub fn audio_trace_step(&mut self, pc: u32, now: u64) -> bool {
++        let Some(t) = self.audio_trace.as_mut() else { return false };
++        if now < t.after { return false; }
++        if pc == t.entry {
++            if t.started == t.blocks {
++                std::fs::write(&t.file, &t.trace).expect("write AUDIO_TRACE_OUT");
++                self.audio_trace = None;
++                return false;
++            }
++            t.trace.extend_from_slice(&0u32.to_le_bytes());
++            t.started += 1;
++        }
++        t.started != 0
++    }
++
++    #[inline(always)]
++    pub fn audio_trace_access(&mut self, address: u32, size: u32, tag: u32) {
++        if let Some(t) = &mut self.audio_trace {
++            if t.started != 0 && (0x4000_0000..0x4800_0000).contains(&address) {
++                let first = address & 0x07ff_fff0;
++                let last = (address + size - 1) & 0x07ff_fff0;
++                t.trace.extend_from_slice(&(tag | first).to_le_bytes());
++                if last != first {
++                    t.trace.extend_from_slice(&(tag | last).to_le_bytes());
++                }
++            }
++        }
++    }
++
+     #[inline(always)]
+     pub fn read8(&mut self, a: u32) -> u8 {
++        self.audio_trace_access(a, 1, 0x5000_0000);
+         if let Some(o) = self.ddr_off(a) {
+             if self.watch_reads {
+                 self.check_watch(a, 1, self.ddr[o] as u32);
+@@ -502,6 +559,7 @@
+
+     #[inline(always)]
+     pub fn read16(&mut self, a: u32) -> u16 {
++        self.audio_trace_access(a, 2, 0x5000_0000);
+         if let Some(o) = self.ddr_off(a) {
+             if o + 2 <= self.ddr.len() {
+                 let v = u16::from_be_bytes([self.ddr[o], self.ddr[o + 1]]);
+@@ -521,6 +579,7 @@
+
+     #[inline(always)]
+     pub fn read32(&mut self, a: u32) -> u32 {
++        self.audio_trace_access(a, 4, 0x5000_0000);
+         if let Some(o) = self.ddr_off(a) {
+             if o + 4 <= self.ddr.len() {
+                 let v = u32::from_be_bytes(self.ddr[o..o + 4].try_into().unwrap());
+@@ -540,6 +599,7 @@
+
+     #[inline(always)]
+     pub fn write8(&mut self, a: u32, v: u8) {
++        self.audio_trace_access(a, 1, 0x6000_0000);
+         if let Some(o) = self.ddr_off(a) {
+             self.check_watch(a, 1, v as u32);
+             self.check_code(o as u32, 1);
+@@ -556,6 +616,7 @@
+
+     #[inline(always)]
+     pub fn write16(&mut self, a: u32, v: u16) {
++        self.audio_trace_access(a, 2, 0x6000_0000);
+         if let Some(o) = self.ddr_off(a) {
+             if o + 2 <= self.ddr.len() {
+                 self.check_watch(a, 2, v as u32);
+@@ -576,6 +637,7 @@
+
+     #[inline(always)]
+     pub fn write32(&mut self, a: u32, v: u32) {
++        self.audio_trace_access(a, 4, 0x6000_0000);
+         if let Some(o) = self.ddr_off(a) {
+             if o + 4 <= self.ddr.len() {
+                 self.check_watch(a, 4, v);
+--- a/src/cpu.rs
++++ b/src/cpu.rs
+@@ -317,14 +317,20 @@
+
+     #[inline(always)]
+     pub(crate) fn fetch16(&mut self) -> u16 {
+-        let v = self.bus.read16(self.pc);
++        let v = if self.bus.audio_trace.is_some() && (0x4000_0000..0x4800_0000).contains(&self.pc) {
++            self.bus.audio_trace_access(self.pc, 2, 0x4000_0000);
++            self.bus.peek16(self.pc)
++        } else { self.bus.read16(self.pc) };
+         self.pc = self.pc.wrapping_add(2);
+         v
+     }
+
+     #[inline(always)]
+     pub(crate) fn fetch32(&mut self) -> u32 {
+-        let v = self.bus.read32(self.pc);
++        let v = if self.bus.audio_trace.is_some() && (0x4000_0000..0x4800_0000).contains(&self.pc) {
++            self.bus.audio_trace_access(self.pc, 4, 0x4000_0000);
++            self.bus.peek32(self.pc)
++        } else { self.bus.read32(self.pc) };
+         self.pc = self.pc.wrapping_add(4);
+         v
+     }
+@@ -549,10 +555,11 @@
+                 return Stop::Stopped;
+             }
+             let pc = self.pc;
++            let audio_trace = self.bus.audio_trace_step(pc, now);
+             // Fast path: a built block. None starts at a hooked PC (hooks
+             // flush the cache, and the slow path below never stores one),
+             // so a hit needs no hook check.
+-            if self.history.is_none() {
++            if !audio_trace && self.history.is_none() {
+                 self.bus.icache_settle();
+                 if let Some(i) = self.bus.block_at(pc) {
+                     self.run_block(pc, i);
+@@ -575,7 +582,7 @@
+                 }
+                 self.skip_hook = None;
+             }
+-            if !hooked && self.history.is_none() && self.bus.in_code_window(pc) {
++            if !audio_trace && !hooked && self.history.is_none() && self.bus.in_code_window(pc) {
+                 let i = crate::fast::build_block(self, pc);
+                 self.run_block(pc, i);
+             } else {
+--- a/src/machine.rs
++++ b/src/machine.rs
+@@ -1105,6 +1105,7 @@
+         let p = self.dsp_prof.as_ref().expect("DSP profile");
+         let mut bus = Bus::new(crate::syntakt::DSP_DDR_MB);
+         bus.poke_bytes(crate::syntakt::DSP_LOAD, &self.dsp_image);
++        bus.audio_trace = crate::bus::AudioCacheTrace::from_env();
+         if std::env::var_os("DTEMU_NO_ICACHE").is_none() {
+             bus.icache_enable(self.dsp_image.len() as u32);
+         }
+--- a/src/bin/cfbench.rs
++++ b/src/bin/cfbench.rs
+@@ -30,6 +30,7 @@
+     let load = hex(&a[1]);
+     let mut cpu = Cpu::new(Bus::new(128));
+     cpu.bus.poke_bytes(load, &image);
++    cpu.bus.audio_trace = dtemu::bus::AudioCacheTrace::from_env();
+     cpu.vbr = 0x4000_0000;
+     cpu.sr = 0x2700;
+     cpu.set_hook(RET, true);
+--- a/src/symbols.rs
++++ b/src/symbols.rs
+@@ -188,6 +188,7 @@
+             A4_156_SHA256 => Ok(Self::a4_156(h, idle_spins)),
+             A4MK1_156_SHA256 => Ok(Self::a4mk1_156(h, idle_spins)),
+             ARMK1_174_SHA256 => Ok(Self::rytm_mk1_174(h, idle_spins)),
++            _ if std::env::var_os("DTEMU_ST142_MODIFIED").is_some() => Ok(Self::syntakt_142(h, idle_spins)),
+             ST_142_SHA256 => Ok(Self::syntakt_142(h, idle_spins)),
+             _ => {
+                 // A modified image (rytm-mods build): stock code at every
+--- a/src/syntakt.rs
++++ b/src/syntakt.rs
+@@ -92,6 +92,7 @@
+         use sha2::{Digest, Sha256};
+         let h: String = Sha256::digest(img).iter().map(|b| format!("{b:02x}")).collect();
+         match h.as_str() {
++            _ if std::env::var_os("DTEMU_ST142_MODIFIED").is_some() => Ok(DspProfile { sha256: h, entry: 0x4000_1070, idle_spins: vec![0x4000_106E, 0x4000_0B34] }),
+             DSP_142_SHA256 => Ok(DspProfile { sha256: h, entry: 0x4000_1070, idle_spins: vec![0x4000_106E, 0x4000_0B34] }),
+             _ => Err(format!("DSP program (section 7) sha256 {h} has no profile here; known: Syntakt OS 1.42")),
+         }

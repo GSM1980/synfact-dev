@@ -8,6 +8,10 @@
  * Synfact: generated from mdkit/src/pi/ma by tools/md_port.py; do not edit.
  * The changes are listed there, and marked "Synfact" here.
  */
+/* Keep the PI hot code small when each track uses a different voice. */
+#if defined(__GNUC__) && (defined(__mcoldfire__) || defined(__mcfv4__))
+#pragma GCC optimize ("O2", "no-peel-loops", "no-unroll-loops", "no-tree-loop-distribute-patterns")
+#endif
 #include "mdkit_pi_ma.h"
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
@@ -189,6 +193,9 @@ static inline void mdkit_events_init(mdkit_control_clock *c, mdkit_pi_ma_events 
     e->queued[i] = mdkit_pi_ma_defaults[i];
     e->last_raw[i] = (unsigned)mdkit_pi_ma_defaults[i] * 128u;
   }
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+  e->last_raw[0] = 1;
+#endif
 }
 static inline void mdkit_events_target(mdkit_pi_ma_events *e, unsigned count,
                                        unsigned i, unsigned value) {
@@ -2646,7 +2653,28 @@ static const uint32_t mdkit_pi_ma_gain[16384]={
 233337,231600,229863,228126,226389,224652,222915,221757,
 220020,218283,216546,215388,213651,212493,210756,209598,
 };
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+#include "../native/pi_ma_knobs.h"
+#endif
 static void mdkit_pi_ma_packet(const float k[8],uint32_t out[6]){
+
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+    if (!((MD_CLK(k)[0] | MD_CLK(k)[1] | MD_CLK(k)[2] | MD_CLK(k)[4]) & 127u)) {
+        out[0]=mdkit_pi_ma_word0_knob[MD_CLK(k)[0] >> 7];
+#ifdef MD_ST_TABLES
+        /* Synfact: computed on the host by this same code (md-tables.c) */
+        { unsigned k_ = (unsigned)(0); MD_ST_DOMAIN(k_ < 1u, "pi_ma_gain", k_); out[1]=(uint32_t)md_mul_shift_exact((int32_t)md_pi_ma_gain_row[MD_CLK(k)[0]>>7], (int32_t)md_pi_ma_gain_col[MD_CLK(k)[2]>>7], 23); }
+#else
+        out[1]=mdkit_pi_ma_gain[((MD_CLK(k)[0]>>7))*128+(MD_CLK(k)[2]>>7)];
+#endif
+        out[2]=mdkit_pi_ma_word2_knob[MD_CLK(k)[1] >> 7];
+        out[3]=mdkit_pi_ma_word3_knob[MD_CLK(k)[2] >> 7];
+        out[4]=mdkit_pi_ma_word4_knob[MD_CLK(k)[4] >> 7];
+        out[5]=6342141;
+        return;
+    }
+#endif
+
 out[0]=mdkit_pi_ma_word0(MD_CLK(k)[0]);
 
 #ifdef MD_ST_TABLES
@@ -2663,7 +2691,7 @@ out[5]=6342141;
 }
 
 
-static uint64_t ma_sub_round(uint64_t a, uint32_t x, uint32_t y) {
+static __attribute__((unused)) uint64_t ma_sub_round(uint64_t a, uint32_t x, uint32_t y) {
   a = mdkit_sub(a, mdkit_mpy(x, y));
   a = mdkit_add(a, UINT64_C(1) << 23);
   if (!(a & MD_MASK24))
@@ -2688,7 +2716,7 @@ static void ma_activate(mdkit_pi_ma *s) {
 static void ma_init(void *state) {
   mdkit_pi_ma *s = state;
   /* Reset caller-owned storage, including clock and filter history. */
-  for (unsigned i = 0; i < sizeof *s; ++i) ((unsigned char *)s)[i] = 0;
+  md_pi_clear(s, sizeof *s);
 
   mdkit_events_init(&s->clock, &s->events);
   s->pos = 32;
@@ -2701,6 +2729,72 @@ static void ma_target(void *state, unsigned i, unsigned v) {
   mdkit_events_target(&((mdkit_pi_ma *)state)->events, 5, i, v);
 }
 static void ma_trigger(void *state) { ((mdkit_pi_ma *)state)->events.trigger = 1; }
+#if defined(MD_EMAC) && !defined(MD_ST_NO_NATIVE)
+/* Keep the MAC in fractional rounding mode throughout the hot loop.
+ * The grain and envelope products read six extra bits before truncating.
+ * A positive decay must lose at least one unit to reach exact zero. */
+static inline int32_t ma_mpy_round(int32_t x, int32_t y)
+{
+    int32_t result;
+    __asm__ volatile ("mac.l %1,%2,%%acc0\n\tmovclr.l %%acc0,%0"
+                      : "=d" (result) : "r" (x), "r" (y));
+    return result;
+}
+
+static inline int32_t ma_sub_round_word(int32_t a, int32_t x, int32_t y)
+{
+    int32_t result;
+    __asm__ volatile ("move.l %1,%%acc0\n\tmsac.l %2,%3,%%acc0\n\tmovclr.l %%acc0,%0"
+                      : "=d" (result) : "r" (a), "r" (MD_EX(x)), "r" (y));
+    return result;
+}
+
+static void ma_block(mdkit_pi_ma *s)
+{
+    int32_t grain = md_s(s->grain_level), envelope = md_s(s->envelope);
+    int32_t first = md_s(s->filter_a), second = md_s(s->filter_b);
+    if (!(grain | envelope | first | second)) {
+        /* All five signal words are zero. Advance the 24-bit Fibonacci
+         * noise generator by 32 samples and leave the signal path at zero. */
+        const uint32_t a = s->noise_a, b = s->noise_b;
+        s->noise_a = md_w24(1346269u * a + 2178309u * b);
+        s->noise_b = md_w24(2178309u * a + 3524578u * b);
+        md_pi_clear(s->block, sizeof s->block);
+        return;
+    }
+    uint32_t noise_a = s->noise_a << 8, noise_b = s->noise_b << 8;
+    const uint32_t noise_limit = s->grain_threshold << 8;
+    const int32_t memory = MD_EY(s->grain_memory), gain = md_s(s->output_gain);
+    const int32_t decay = MD_EY(s->decay);
+    const int32_t feedback_a = md_s(s->feedback_a), feedback_b = md_s(s->feedback_b);
+    __asm__ volatile ("move.l %0,%%macsr" :: "d" (0x30u));
+    for (unsigned i = 0; i < 32; ++i) {
+        const uint32_t next_noise = noise_a + noise_b;
+        noise_a = noise_b;
+        noise_b = next_noise;
+        const uint32_t magnitude = (int32_t)next_noise < 0 ? 0u - next_noise : next_noise;
+        grain = ma_mpy_round(MD_EX(grain), memory) >> 6;
+        if (magnitude <= noise_limit) grain += envelope;
+        if (grain > 0x7fffff) grain = 0x7fffff;
+        const int32_t sample = ma_mpy_round((int32_t)next_noise, grain);
+        const int32_t level = ma_mpy_round(MD_EX(sample), gain);
+        const int32_t stage = ma_sub_round_word(4 * level, first, feedback_a);
+        const int32_t filtered = md_sat(ma_sub_round_word(2 * stage, second, feedback_b));
+        s->block[i] = (uint32_t)md_sat(first - second);
+        second = first;
+        first = filtered;
+        const int32_t next = ma_mpy_round(MD_EX(envelope), decay) >> 6;
+        envelope = next == envelope && next ? next - 1 : next;
+    }
+    __asm__ volatile ("move.l %0,%%macsr" :: "d" (0x20u));
+    s->noise_a = noise_a >> 8;
+    s->noise_b = noise_b >> 8;
+    s->grain_level = md_w24(grain);
+    s->envelope = md_w24(envelope);
+    s->filter_a = md_w24(first);
+    s->filter_b = s->previous = md_w24(second);
+}
+#else
 static void ma_block(mdkit_pi_ma *s) {
   uint32_t noise[32];
   uint64_t b = mdkit_from24(s->noise_a);
@@ -2741,6 +2835,7 @@ static void ma_block(mdkit_pi_ma *s) {
     s->envelope = mdkit_acc_to_word(b);
   }
 }
+#endif
 #ifndef MD_ST_TARGET
 static void ma_render(void *state, float *out, unsigned frames) {
   mdkit_pi_ma *s = state;
@@ -2768,11 +2863,16 @@ static void ma_render(void *state, float *out, unsigned frames) {
 }
 #endif
 /* Synfact: the same render, the words themselves */
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+#define MD_PI_RENDER_BOUNDARY(s) md_pi_play_boundary(&(s)->clock, &(s)->events)
+#else
+#define MD_PI_RENDER_BOUNDARY(s) mdkit_events_boundary(&(s)->clock, &(s)->events, 0)
+#endif
 void md_st_pi_ma_render_words(void *state, int32_t *out, unsigned frames) {
   mdkit_pi_ma *s = state;
   while (frames) {
     if (s->pos == 32) {
-      unsigned e = mdkit_events_boundary(&s->clock, &s->events, 0);
+      unsigned e = MD_PI_RENDER_BOUNDARY(s);
       if (e & MDKIT_PI_PUBLISH)
         ma_packet(s);
       if (e & MDKIT_PI_FIRST)
@@ -2785,8 +2885,16 @@ void md_st_pi_ma_render_words(void *state, int32_t *out, unsigned frames) {
     unsigned n = 32 - s->pos;
     if (n > frames)
       n = frames;
+#if defined(MD_EMAC) && !defined(MD_ST_NO_NATIVE)
+    if (!s->events.triggered) {
+      for (unsigned i = 0; i < n; ++i) out[i] = 0;
+    } else if (s->pos || out != (int32_t *)(void *)s->block) {
+      for (unsigned i = 0; i < n; ++i) out[i] = (int32_t)s->block[s->pos + i];
+    }
+#else
     if (s->events.triggered) for (unsigned i = 0; i < n; ++i) out[i] = md_s(s->block[s->pos + i]);
     else for (unsigned i = 0; i < n; ++i) out[i] = 0;  /* Synfact: the trigger tested once */
+#endif
     s->pos += n;
     out += n;
     frames -= n;
@@ -2797,3 +2905,5 @@ const mdkit_voice mdkit_voice_pi_ma = {
     "PI-MA", 68,        5,          names,    sizeof(mdkit_pi_ma),
     ma_init, ma_target, ma_trigger, MD_ST_RENDER(ma_render), mdkit_pi_ma_defaults
 };
+
+#undef MD_PI_RENDER_BOUNDARY

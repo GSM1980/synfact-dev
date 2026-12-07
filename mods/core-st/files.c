@@ -4,6 +4,7 @@
  */
 #include "file-info.h"
 #include "smz.h"
+#include "factory-erase.h"
 #include "cold.h"
 extern u32 fw_mmc_ready[],fw_mmc_sectors[],fw_empty_string[];
 extern int fw_mmc_read(u32,u32,void *),fw_mmc_write(u32,u32,const void *);
@@ -79,6 +80,17 @@ static void core_mods_stage_written(const struct fn *fn,const u8 *header)
        get32(header+25)!=staged.slot.bytes)return;
     staged.pending=0;
     disk.base=staged.slot.base;disk.valid=0;
+    /* A factory-erase request (factory-erase.c) is never a bank: it is answered
+     * here, and the close succeeds only when every requested part reads blank. */
+    if(staged.slot.bytes==CORE_FACTORY_ERASE_BYTES){
+        u8 request[CORE_FACTORY_ERASE_BYTES];u32 parts;
+        if(stage_read(&disk,0,request,sizeof(request)))return;
+        if(core_factory_erase_request(request,sizeof(request),&parts)){
+            staged.commit_ok=core_factory_erase(&io,&core_hzfs_native_io,parts);
+            if(staged.commit_ok && (parts&CORE_FACTORY_BANKS))core_machine_trial=0;
+            return;
+        }
+    }
     reader.context=&disk;reader.read=stage_read;reader.bytes=staged.slot.bytes;
     if(!core_smz_validate(&reader,&view) || view.contract!=CORE_SMZ_CONTRACT ||
        (view.nmods && view.info==CORE_SMZ_NONE) ||
@@ -140,6 +152,8 @@ int core_mods_route(void *router,const char *const *path,void *out)
             loader_status[24]=core_machine_trial_slot;
             loader_status[25]=core_machine_trial_sequence;
             loader_status[26]=core_machine_rollback;
+            loader_status[27]=CORE_FACTORY_FEATURES;
+            loader_status[28]=core_factory_stored(&io,&core_hzfs_native_io);
             zero(&info,sizeof(info));info.type=8;info.kind=1;info.permissions=2;
             info.address=(u32)loader_status;info.bytes=sizeof(loader_status);info.id=1;info.tag=0xffffffffu;
             zero(out,8);r[0]=1;*(void **)(r+4)=fw_empty_string;fw_info_copy(r+8,&info);return 1;

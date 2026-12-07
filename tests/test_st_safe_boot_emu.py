@@ -25,7 +25,7 @@ class Core:
         folder=Path(folder);r=json.loads((folder/'verification.json').read_text())
         self.sym=r['symbols'];layout=r['link']
         u=self.u=Uc(UC_ARCH_M68K,UC_MODE_BIG_ENDIAN);u.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)
-        for a,n in [(0x40000000,0x6000000),(0x46000000,0x10000),(SP-0x10000,0x20000),(RET,0x1000)]:u.mem_map(a,n)
+        for a,n in [(0x40000000,0x6000000),(layout['ddr'][0],layout['ddr_size']),(SP-0x10000,0x20000),(RET,0x1000)]:u.mem_map(a,n)
         raw=(folder/'main.bin').read_bytes();u.mem_write(BASE,raw)
         lo,hi=layout['ddr'];at=layout['run_load']-BASE;u.mem_write(lo,raw[at:at+hi-lo])
         u.mem_write(RET,b'\x4e\x71')

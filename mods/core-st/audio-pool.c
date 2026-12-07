@@ -38,6 +38,17 @@ void audio_pool_cursor(u32 track,u32 pointer,u32 frames,u32 position,u32 active)
     u32 *r;if(track>=16)return;r=cursors+4*track;
     r[0]=pointer;r[1]=frames;r[2]=position<frames?position:frames;r[3]=active!=0;
 }
+/* Core 2.11: each digital track's display marks, {pointer, frames, 16 marks
+ * of 16 bits, two a word, the first high}; their meaning is the machine's
+ * (SP GRAIN: its grains). Null marks clear them. Query 6 answers the 80
+ * words after the 64 cursor words. */
+static u32 marks[80];
+void audio_pool_marks(u32 track,u32 pointer,u32 frames,const u16 *m)
+{
+    u32 *r,i;if(track>=8)return;r=marks+10*track;
+    r[0]=pointer;r[1]=frames;
+    for(i=0;i<8;i++)r[2+i]=m?(u32)m[2*i]<<16|m[2*i+1]:0;
+}
 static int pcm_span(u32 p,u32 n){return p>=LO && p<HI && n && !(p&3) && n<=HI-p;}
 static int stock(u32 p,u32 frames)
 {
@@ -96,7 +107,8 @@ void audio_pool_receive(void)
         TABLE[2*dst]=0;CHANNELS[dst]=(unsigned char)k;TABLE[2*dst+1]=p;TABLE[2*dst]=frames;
     }else if(cmd==6){
         if(dst || len)goto reject;sum=seq;
-        for(i=0;i<64;i++){WIN[8+i]=cursors[i];sum+=cursors[i];}WIN[7]=sum;
+        for(i=0;i<64;i++){WIN[8+i]=cursors[i];sum+=cursors[i];}
+        for(i=0;i<80;i++){WIN[72+i]=marks[i];sum+=marks[i];}WIN[7]=sum;
     }else goto reject;
     last=seq;answer=1;ack(seq,1);return;
 reject:last=seq;answer=2;ack(seq,2);

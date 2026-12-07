@@ -6,7 +6,7 @@
 #include <string.h>
 #define CORE_ST_NATIVE_TEST
 #include "../mods/core-st/files.c"
-static u8 mock_sector[3][512],payload[4096];
+static u8 mock_sector[5][512],payload[4096];
 static u32 reads,writes,read_fail,write_fail;
 static int audio_ready,pool_ready,pool_available=1;
 static const char *last_error;
@@ -32,6 +32,8 @@ static int sector_index(u32 lba)
     if(lba==CORE_MODS_SLOT_META(0)>>9)return 0;
     if(lba==CORE_MODS_SLOT_META(1)>>9)return 1;
     if(lba==CORE_MODS_LBA)return 2;
+    if(lba==(CORE_MODS_SLOT_META(0)-512u)>>9)return 3; /* preference sectors: read by /mod-status */
+    if(lba==(CORE_MODS_SLOT_META(1)-512u)>>9)return 4;
     assert(0);return -1;
 }
 int fw_mmc_read(u32 lba,u32 n,void *out)
@@ -45,6 +47,8 @@ int fw_mmc_write(u32 lba,u32 n,const void *in)
     writes++;if(write_fail)return -1;
     assert(n==512);memcpy(mock_sector[sector_index(lba)],in,n);return 0;
 }
+static u32 card_sectors(void){return fw_mmc_ready[0]?fw_mmc_sectors[0]:0;}
+const struct st_storage_io core_hzfs_native_io={fw_mmc_read,fw_mmc_write,card_sectors,0,0};
 void fw_info_copy(void *out,const void *in){memcpy(out,in,sizeof(struct info));}
 void fw_string_ctor(void *out,const char *s,void *allocator)
 {(void)allocator;*(void **)out=fw_empty_string;last_error=s;}
@@ -71,6 +75,7 @@ int main(void)
     path="/mod-status";info=route(path);
     assert(info.kind==1 && info.permissions==2 && info.bytes==128);
     assert(((u32 *)info.address)[22]==CORE_SMZ_CONTRACT && !writes);
+    assert(((u32 *)info.address)[27]==CORE_FACTORY_FEATURES && ((u32 *)info.address)[28]==0);
     for(i=0;i<sizeof(others)/sizeof(*others);i++){
         path=others[i];before=reads;memset(out,0xa5,sizeof(out));
         assert(core_mods_route(0,&path,out)==0 && reads==before);

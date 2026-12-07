@@ -31,6 +31,9 @@ static inline void mdkit_events_init(mdkit_control_clock *c, MD_PI_EVENTS *e)
         e->queued[i] = MD_PI_DEFAULTS[i];
         e->last_raw[i] = (unsigned)MD_PI_DEFAULTS[i] * 128u;
     }
+#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
+    e->last_raw[0] = 1;
+#endif
 }
 #elif MD_CLOCK_PART == 1
 static inline unsigned mdkit_events_boundary(mdkit_control_clock *c, MD_PI_EVENTS *e, int trigger_only)

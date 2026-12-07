@@ -21,6 +21,9 @@ typedef struct {
  uint32_t workspace[128],block[32];
 } mdkit_trx_ch;
 
+#ifdef MD_ST_TARGET
+void md_st_trx_hat_block(mdkit_trx_ch *state);
+#endif
 extern const mdkit_voice mdkit_voice_trx_ch;
 /* Synfact: the 24-bit words, sign-extended, at 44.1 kHz */
 void md_st_trx_ch_render_words(void *state, int32_t *out, unsigned frames);

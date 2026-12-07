@@ -27,7 +27,7 @@ static const char *const dm_labels[DM_TYPES][8] = {
     {"TUNE", "ST", "RED", "STON", "", "", "", ""},
     {"TUNE", "UNIL", "UNIW", "UNIX", "", "SUBX", "SUB1", "SUB2"},
     {"TUNE", "UNIL", "UNIW", "SUB1", "SUB2", "PW", "PWAD", "PWRS"},
-    {"TUNE", "PCH2", "PCH3", "PCH4", "WAVE", "PW", "CHRL", "CHRW"},
+    {"TUNE", "PCH2", "PCH3", "PCH4", "WAVE", "PW", "", ""},   /* CHRL/CHRW hidden: the bank's Chorus FX */
     {"TUNE", "VOC1", "VOC2", "V-SW", "VOIC", "CONS", "CLEN", "CVOL"},
     {"TUNE", "NOT1", "NOT2", "NOT3", "EDEP", "ESPD", "", ""},
     {"TUNE", "CHRD", "INV", "SPRD", "WAVE", "PW", "CHRL", "CHRW"},
@@ -51,11 +51,6 @@ static const char *const dm_labels[DM_TYPES][8] = {
     {64,0,0,127,0,0,0,64}, {64,61,64,80,32,82,64,64}, \
     {64,61,64,82,64,104,80,64}, {64,64,64,64,0,74,80,32}, \
     {64,0,0,0,96,0,0,0}, {64,0,64,0,0,0,0,0}, {64,63,63,63,0,0,0,0} }
-/* The heavy TYPEs: ENS (its stereo chorus), FM+STAT/PAR/DYN and the three
- * DigiPRO. One track at a time plays any of them (audio.c, picker.c): a
- * second track with a heavy TYPE is silent and unrendered until it is the
- * only one; the list strikes them through. */
-#define DM_ONE_TRACK(type) ((type)==DM_ENS || ((type)>=DM_FMSTAT && (type)<=DM_DPDENS))
 static inline unsigned dm_clamp_type(unsigned raw)
 { unsigned t = raw >> 8; return t < DM_TYPES ? t : DM_TYPES - 1u; }
 #endif

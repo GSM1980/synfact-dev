@@ -47,6 +47,11 @@ def main():
         obj = (a.out / (name + '.o')).resolve()
         run([a.sgdk_bin / 'gcc.exe', *flags, *extra, '-c', src, '-o', obj])
         objects.append(obj)
+    # 0.9.0: the decimator's EMAC code (dpro/decimate.s) beside the target build
+    for name in ('decimate', 'interp'):
+        obj = (a.out / (name + '.o')).resolve()
+        run([a.sgdk_bin / 'as.exe', '-mcpu=54415', f'mods/digimono-st/dpro/{name}.s', '-o', obj])
+        objects.append(obj)
     script = a.out / 'image.ld'
     script.write_text('SECTIONS { .image 0x40001000 : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                       '*(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')

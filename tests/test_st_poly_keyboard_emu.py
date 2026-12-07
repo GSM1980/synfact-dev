@@ -16,7 +16,7 @@ def scenario(bank,native,master,voices,origin,layout=None):
     r=Runtime(bank,native);r.topology([(master,voices)])
     if layout:
         lo,hi=layout['ddr'];at=layout['run_load']-0x40000400
-        r.u.mem_map(lo,0x10000);r.u.mem_write(lo,native[at:at+hi-lo])
+        r.u.mem_map(lo,layout['ddr_size']);r.u.mem_write(lo,native[at:at+hi-lo])
     r.sym.update(live_create=0x40119684,live_created=0x40119728,
                  event_sound=0x400a45ca,published=0x400976b4,same_sound=0x400a466c)
     for t in range(8,11):

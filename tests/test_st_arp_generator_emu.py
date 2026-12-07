@@ -20,10 +20,11 @@ REGS=[UC_M68K_REG_D2,UC_M68K_REG_D3,UC_M68K_REG_D4,UC_M68K_REG_D5,UC_M68K_REG_D6
 class Machine:
     def __init__(self,core,bank):
         self.r=json.loads((core.parent/'verification.json').read_text());self.cs=self.r['symbols']
+        layout=self.r['link'];lo,hi=layout['ddr'];at=layout['run_load']-BASE
         u=self.u=Uc(UC_ARCH_M68K,UC_MODE_BIG_ENDIAN);u.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)
-        for a,n in [(0x40000000,0x6000000),(0x46000000,0x10000),(BANK,0x200000),
+        for a,n in [(0x40000000,0x6000000),(lo,layout['ddr_size']),(BANK,0x200000),
                     (SP-0x10000,0x20000),(0x49000000,0x20000),(RET,0x10000),(0x80000000,0x10000)]:u.mem_map(a,n)
-        raw=core.read_bytes();u.mem_write(BASE,raw);layout=self.r['link'];lo,hi=layout['ddr'];at=layout['run_load']-BASE
+        raw=core.read_bytes();u.mem_write(BASE,raw)
         u.mem_write(lo,raw[at:at+hi-lo]);e=elf.Elf.load(bank.parent/(bank.stem+'.work')/'main.elf')
         self.sym={s.name:BANK+s.value for s in e.symbols if s.name and s.shndx==e.section('.image').idx}
         self.symbol_sizes={s.name:s.size for s in e.symbols if s.name and s.shndx==e.section('.image').idx}
@@ -95,6 +96,9 @@ class Machine:
         values[10]=KIT+0x2a+track*0x123;values[11]=KIT+0x150 if pooled else 0;values[12]=length;values[17]=lock
         self.u.mem_write(e,struct.pack('>20I',*values));self.call(0x4011a80c,e,when)
         return e,lock
+    def expected_pitch(self,track,pitch,transpose):
+        return max(0,min(127,pitch+transpose))<<16
+
     def drain(self,begin,end):
         u=self.u;rounds=0
         while self.word(0x444df434):
@@ -120,7 +124,10 @@ class Machine:
                     transpose=int.from_bytes(self.read(sound+0xa8,1),'big',signed=True)
                     self.phase='effects';u.emu_start(pc,0,count=100000)
                     assert u.reg_read(UC_M68K_REG_PC)==0x400a3bee
-                    if flags&0x10000:assert self.word(0x800046b8+4*track)==max(0,min(127,pitch+transpose))<<16,'native pitch path diverged'
+                    if flags&0x10000:
+                        actual=self.word(0x800046b8+4*track)
+                        expected=self.expected_pitch(track,pitch,transpose)
+                        assert actual==expected,('native pitch path diverged',track,actual,expected)
                     if flags&0x200:assert self.word(0x80003084+4*track)==gate,'native gate path diverged'
                     self.log.append(dict(time=begin if self.word(b) else self.word(b+4),track=track,pitch=pitch,gate=gate,lock=lock,kind=kind))
                 assert u.reg_read(UC_M68K_REG_A7)==SP

@@ -164,6 +164,27 @@ failures reproduce on the unmodified remote-main build; these two suites are
 not counted as passes. The focused ARP/mute/reentrant, Chorus UI, safe-boot,
 native ABI/mixer and full-catalog cases run separately.
 
+Core 2.12.2: `test_st_machine_frame_tail_emu.py <core build>` executes the
+linked `core_machine_frame_tail`, which now makes the parameter sender's first
+rejection (no extended machine, inactive sender, closed gate 43bdd824, no
+digital type with bit 6 set) before calling C. Each rejection must restart the
+sender record and count the block; an accepted block calls the snapshot with
+D3; A0 is the displaced native pointer and nothing else changes. The host
+`test_st_parameters.c` runs its closed-gate blocks through the same contract;
+a rejected block no longer adds sender time to telemetry[1].
+`test_st_fast_paths.py` follows 2.12.2's layout of `core_native_type` and
+`_src_type`: the native replay falls through the first interest test, and the
+track checks after it branch back to it; the same bytes and branches are
+pinned.
+
+Core 2.12.3: `test_st_native_hooks_emu.py <core build>` runs the linked
+core's startup, host API 5 and bind with a native list of its own and checks
+the three observe-only bridge sites (PUBLISH 0x400a4b56, TYPE 0x400a4c46 and
+0x400a4d0e): the file holds the linked bridges; after each call a site holds
+the bridge exactly while its operation byte is nonzero and mod.json's stock
+bytes otherwise; no other byte around them changes; and `core_event_publish`
+runs only when a site changes. It fails on 2.12.2, which never unlinks.
+
 Each suite takes its input files from environment variables or arguments. A
 test whose input files are not given is skipped, not passed: say which ran.
 Firmware files never go in this repository.
@@ -175,20 +196,42 @@ The stock-stream test itself uses ordinary integer instructions.
 
 ## Syntakt
 
+`test_st_pitch_emu.py --core BUILD --bank BANK --out REPORT` runs the
+linked pitch site, the real Microtune and POLY initializers, and the real
+core route and owner publication. It checks pitch edits, native register and
+branch replay, callback gating, independence from native interests, and
+detune across grouped voices. The owner map models a POLY group commit and
+the fixture supplies preference records. It reports executed instructions
+per block and during IRQ exclusion. Physical CPU percentage requires
+measurement on the instrument.
+
+`test_st_microtune.py` compares the factory tables and interpolation against
+an independent reference. `test_st_microtune_module.py` checks SETTINGS,
+preference records, whole-group selection, signed pitch excursions and the
+A4 anchor with the compiled ColdFire module.
+
 `tests/test_st_stock_stream_emu.py --core BUILD --out BUILD/stock-stream.json`
 executes the actual boot replacement, native sender loop, target page/wave
 code, task release hook and native CPU2 descriptor parser. It compares all
 64 five-second samples byte-for-byte, split-page cases, an optional machine
 batch and a disabled pool-service image. It verifies code preservation, exact
 CPU2 pointer agreement and scratch release, with poisoned freed memory.
-Core 2.0.1 also requires zero boot calls to the waveform builder and no cache
-allocation during transfer, then executes lazy disk reads and cache reuse.
+It also checks that a successful stock transfer leaves exact peaks in RAM for
+the first display, with zero further disk reads and no cache when the pool
+service is absent.
 Core 2.1.1 also requires the bank file holding the machine batch's AUDIO section
 to be freed exactly once, by the same hook, after its pages reached the
 receiver. `tests/test_core_st_trial_boot.c` (the regressions' `trial-boot`)
 checks the loader's side: MAIN's part in a block of its own, the AUDIO section
 intact in the file until the release, and the whole file kept when that block
 cannot be allocated.
+Core 2.10.0: `tests/test_core_st_factory_erase.c` (the regressions'
+`factory-erase`) runs the `/mods` route, the stage completion and the slot
+storage on a sparse card: `/mod-status` words 27/28, malformed requests that
+erase nothing, banks only, samples only, both, a failed write or readback that
+fails the close, and a card without the HZFS windows. `mods-route` runs
+`tests/test_core_st_files.c`, the route and staging test, with them.
+`tests/test_st_mods_cli.py` covers the `erase` command.
 Core 2.2: `tests/test_st_pool_service.c` (the regressions' `pool-service`) maps the
 pool's new addresses and checks that the AUDIO companion installs the service at
 `4404ff50`, publishes its descriptors and writes the channel table into the ABI
@@ -198,6 +241,15 @@ Samplers 1.6.2: `tests/test_st_cursor_publish.c` (the regressions'
 record through that directory at both service places (`4404ff50`, and
 `42100750` before core 2.2), ignores a record left at the old fixed address,
 and publishes nothing without the directory, the record or a matching table.
+High RAM (Recorder 1.4.3): `tests/test_units.py`
+(`test_high_ram_windows_stay_in_the_retired_blob`, no firmware) checks that
+`<syntakt/high-ram.h>`'s windows stay in the retired blob and clear of the
+resident core. It also checks that the core still replaces the builder's call and the
+sender's blob reads, and that the Recorder takes its window rather than the heap.
+`tools/study_st_main_high_ram.py --stock "$SYNTAKT_STOCK"` walks the stock
+MAIN code and fails on any value in the area it cannot explain (static only).
+The recorder host tests (`recorder`, `recorder-post-take`) map that window at
+its own address.
 MD KIT 0.3 / SY MnM 0.8.2: `tests/test_st_kit_sound.c` (the regressions'
 `kit-sound`) maps the playing-Kit pointer and the 128 live Kits and checks
 `<syntakt/kit.h>`: a track's machine at `+a2` and values at `+14 + 2 * slot`,
@@ -243,11 +295,56 @@ and clearing a new lock, FUNC + a knob's stops, and SYN + NO (each control
 of either page but SLOT edited to its default, the reload message shown
 again; nothing on a repeat, a release, NO alone, a trig held or a page
 already at its defaults).
+SP GRAIN (`mods/grain-st`): `tests/test_grain_st.py --cc <clang> --out
+<folder>` (the regressions' `SP GRAIN engine`) builds `engine.c` for the host
+with `tests/grain_st_host.c`: no read outside the sample (400 random
+scenarios of 300 blocks between full-scale guards, mono and stereo samples,
+every mode, pitch, direction, spread, pan and size), headroom with seven
+full-scale grains in phase, AMNT 1..7 in every mode and at most 4 with PAN, the
+5 ms fade of the grains past 4 when PAN goes up (no gain step), OSC 127
+frame-exact with no gap
+or overlap, SYNC 1/16 at 120 BPM every 6000 frames, RAND DENS 0 silent, PAN 0
+mono (R equal to L), PAN and DIR spread, SCAN's rate and wrap, pitch and the
+triangle window, the display marks and the playhead; the descriptor; and `tests/grain_st_input_host.c`, the
+input module's init with the service version `core_modules_bind` grants its
+subscriptions (2: view events, no PRE), and refused with 1 or UI API 6; FUNC
++ a knob's stops (TUNE octaves, SIZE's round durations, SCAN, FADE down to 1,
+DIR, POS, DENS by quarters and by SYNC division), AMNT and MODE by choice
+with 16 raw steps a detent, SAMP left native; and `tests/grain_st_audio_host.c`,
+the AUDIO glue (audio.c) with only its firmware boundaries substituted: a
+trig leaves the output ramp full and AENR (row word `0x41`) as it comes, and
+PAN going up with seven grains keeps the track mono until no more
+than four sound.
+`tests/test_grain_st_cfbench.py --cfbench <cfbench>` first runs grains.s
+against engine.c's C runs on analog-emu's ColdFire (2,000 random runs of
+the eight kinds, interpolating and whole-step, every accumulator word and
+the cursor equal), then counts one track's block of grains by scenario,
+AMNT, mono and PAN, mean and worst block (instructions only); it also runs
+grains.s's job lists against `grain_jobs_c` (1,000 random lists).
+`tests/test_grain_st_natives_emu.py --core <core build folder> --cfbench
+<cfbench>` runs SP GRAIN's tail (`tail.c`) against `grain_output` and the
+native ramps 400045a0 / 400049f4 of that core's AUDIO image in analog-emu,
+word for word (2,000 cases, mono and stereo, four MACSR modes, ACC0 set or
+clear), and counts both. Like the stereo natives check it is not part of the
+common regressions: run it with a core build and cfbench. `test_units.py`'s
+`test_grain_added_to_a_bank_changes_nothing_else` covers the regressions'
+`--grain-added`. SP GRAIN's SYN pages: `tests/test_grain_st_page_emu.py
+--stock <OS 1.42> --bank <bank> [--out <folder>]` (the regressions' `SP GRAIN
+SYN pages (Unicorn)`) runs the bank's `grain_draw`/`grain_idle` on the stock
+fill routine with a waveform cache entry, a cursor record and display marks
+as fixtures; text is a boundary (recorded; drawn by the test in the PNGs).
+SAMP's list and the knobs are not covered by an emulator test.
+Core 2.11's display marks: `test_st_pool_receiver.c` (tracks 0..7, a null
+publish clears, query 6 answering 144 words under one checksum) and
+`test_st_cursor_publish.c` (the record `{454c4d01, fn}` found through the
+directory, nothing on an older core); UI API 10's `marks` in
+`test_st_machine_input.c`.
 Disk, heap, semaphore, notification and mailbox delivery are boundaries, not a full
 RTOS boot or hardware validation. The host project-pool fixture additionally
 covers empty/oversized headers, missing disk, read/allocation failures, exact
 stock peaks after release, lazy HZFS CRC refusal/retry, source changes during
-partial scans, and HZFS mono/stereo boot/runtime behavior.
+partial scans, HZFS mono/stereo boot/runtime behavior, and HZFS waveform-record
+reuse, corrupt records, write failure, occupied padding and extent bounds.
 
 `tests/test_st_stock_blob_emu.py --stock OS1.41.syx --stock OS1.42.syx
 --out out/sample-memory/reproduction.json` reproduces native sample writes
@@ -408,6 +505,10 @@ Recorder 1.4 adds 108 early manual STOP cases across all nine lengths,
 mono/stereo, transport states and STOP/FUNC+STOP. They check reduced-mode
 eligibility before the next UI tick, unchanged PCM/length, one native STOP
 only, repeat/release handling and normalization/PLAY gating.
+Recorder 1.4.3's host test also checks FX TRK (mono (L+R)/2 and stereo L/R
+of the FX ADC pair, no monitor, after TRK12, in the capture differentials)
+and the knobs' travel: 16 raw steps per choice, 4 per THR unit or trim pixel,
+partial travel dropped on reversal, another knob or a key, batches capped.
 See [RECORDER-CAPTURE-CPU.md](RECORDER-CAPTURE-CPU.md).
 
 ## Digi Mono
@@ -432,6 +533,19 @@ EMAC build with the split integer build on analog-emu (PCM, voice state, EMAC
 registers) and records render instruction counts, not CPU percentages. The
 common suite's `test_st_digimono.py` runs the three types through the adapter.
 See [the DigiPRO port](../mods/digimono-st/dpro/README.md).
+
+SY MnM 0.9.0 (eight tracks of any TYPE) adds ColdFire assembly to the
+interpolator and WAVE's decimator (`dpro/interp.s`, `dpro/decimate.s`), which
+`test_st_dpro_cfbench.py` assembles beside the target build; DENS uses the
+kernel by default (`--dens-fixed` checks 0.8's 256 fixed phases). FM+'s
+operators (`fmplus/ramped.s`, `carrier.s`, `feedback.s`) are checked by
+`test_st_fmplus_cfbench.py` at 48 kHz. ENS's voice loop (`mono2k/ens-voice.s`)
+has its own check: `tests/test_st_ens_cfbench.py --cfbench CFBENCH --sgdk-bin
+SGDK --out OUTPUT` runs it against the C loop it replaces (`DM_ENS_C`), 1,200
+blocks of four voices with random controls, OFF voices and retriggers, PCM and
+phases. The full-firmware AUDIO measurements and their harness are in
+[SY MnM's work log](../mods/digimono-st/WORK-0.9.md) and
+[tools/mnm-profile](../tools/mnm-profile/README.md).
 
 The ColdFire decoder checks EXTB.L D0..D7 before LEA's overlapping mask in
 both Python and TypeScript. Positive tests cover all eight registers; the
@@ -732,6 +846,44 @@ Its shared-lock probe asserts the pinned
 LFO3 backend's exported context size and uses its 36-byte event rows, retaining
 all exact native/sparse lock values and ownership assertions.
 
+`tests/test_st_poly_voice_emu.py --core CORE/main.bin --bank BANK.smz4`
+uses an OS 1.42 core and a linked bank with ARP and POLY. It executes the
+native CC64 dispatcher, deferred releases, same-pitch retrigger and sequencer
+gate expiry. The test enumerates all 24 release orders for four notes on two
+voices, and checks that finite gates can be reused while an infinite first
+  step continues. It also checks native Track Relation routing
+  and release, separate P.MOD Sound Locks, Sound Browser and Velocity to Vol
+  publication, the FX screen/LED getter and edits to legacy relations.
+  The UNISON fixture checks 2/3/4-voice analog and digital stacks, exact
+  Q16 pitch offsets, note release and native pattern encoding/decoding.
+  `test_st_arp_view_emu.py` with the same bank verifies that stale ARP pages
+  disappear on digital and analog POLY masters and slaves in both modes,
+  and that independent tracks keep them. It also sends native encoder events
+  through all 26 UNISON values (OFF and 2-cent steps, POLY 1.11) in both
+  directions on digital and analog tracks, and through the seven SPREAD values
+  on knob F, which return after UNISON goes OFF and on again.
+  Model notifications and synthesis are fixture boundaries.
+
+`tests/test_st_poly_spread_emu.py --bank BANK.smz4` (POLY 1.11, plain
+Unicorn, no EMAC; run by the common regressions with `--unicorn-python`)
+runs the bank's own `poly_native` publication on a big-endian working block
+for P.MOD, M.MOD, 2/3/4-voice, analog and five-group layouts: each voice's PAN
+word (row word `2Fh`) gets its SPREAD offset, clamped to `100h..7F00h`, after
+the M.MOD copy of the master's row, and nothing else in the block changes.
+`tests/test_st_poly.c` covers the offsets' arithmetic, the subscription, the
+UI (SPREAD on F, no keyboard while UNISON is on) and the `Bh` record: every
+digital topology with each analog shape, the rank's ends, random ranks, `Ah`
+records loading as 2-cent steps, and every single-bit corruption.
+  Add `--modulation` with the EMAC-capable Unicorn to compare M.MOD and
+  P.MOD on digital, analog and mixed groups against the full native
+  modulation path, including deterministic LFO and controller output.
+
+`tests/test_st_poly_modulation_cache_emu.py --build BUILD --previous OLD`
+runs the installed Modulation Skip entry on linked banks and checks the full
+working rows against native controller, LFO and publication output over
+mixed modes, group changes and dense fallback. `--previous` also compares
+steady modulation, LFO and publication instruction counts by voice count.
+
 ### Unused-module MAIN work
 
 `tools/bench_st_idle_main.py` compares complete integer idle callbacks, native
@@ -764,13 +916,6 @@ lists. `bench_st_core_poly_events.py` compares full states/pools across cores,
 reports one-time configuration work separately and requires non-increasing
 counts for subsequent keys/sequence events. `bench_st_arp_accept.py` accepts
 an optional `--before-core` for its unchanged acceptance/count assertions.
-
-`test_st_native_pitch_emu.py --core <core-folder>` (core 2.9.0-mt1) runs MAIN
-from the PITCH site `400a4bb8` through the resident dispatcher to `400a4bbe`
-with a stand-in subscriber. It checks op 22 with args `{80004688, 12}`, that
-in-place edits are what MAIN reads, that nothing is called without interest,
-the `d0`/Z replay for a zero and a nonzero status word (by running MAIN's own
-`beq.s`), the saved registers and a balanced stack.
 
 Core 1.8.1.3 adds `test_st_native_service_emu.py --before <core-folder> --after
 <core-folder> --out <json>`: 2,880 independent linked service cases per core,
@@ -949,20 +1094,14 @@ SDK units cover service dependency order, deduplication, invalid service IDs,
 foreign modules and cycles. SMZ parser checks still apply to every bank,
 including the optional LFO3 module's init-only descriptor.
 
-microtune-st (prototype, needs core 2.9.0-mt1): `tests/test_st_microtune.py [--cc cc]
-[--cross m68k-elf-gcc]` checks that `mods/microtune-st/tunings.h` matches
-`tools/microtune.py`, that POOLE ROD12 equals its .scl and bad scales are
-refused, and compares `tune.h`'s `mt_map` with an exact reference for every
-factory tuning and root (semitones exact, 12-TET the identity, pitch rising,
-offsets clamped). With a cross compiler it also builds the headers for
-ColdFire; without one that part is skipped.
-`tests/test_st_microtune_module.py [--cc m68k-elf-gcc]` builds the module and
-runs it in Unicorn: it refuses host API < 21 and subscribes to PITCH only,
-adds the TUNING, TUNE ROOT, TUNE TRACKS and A4 rows, declares PITCH interest only while a
-non-flat tuning is on for at least one track (OFF, 12-TET and no track clear it), leaves pitches alone while OFF, moves
-them exactly as `mt_map` for every tuning and root (in place, never
-consuming, `count` respected), steps and wraps both rows, applies the track mask, checks the A4 reference (400..480 Hz in Q16
-against `12*log2(Hz/440)`, with TUNING OFF and on top of a tuning, in its own
-record, key 5), and reads/writes
-preferences key 4 (tuning, root, mask; a 2-word record reads as absent) with out-of-range values ignored. Without a ColdFire
-compiler it prints SKIP.
+livemute-st: `tests/test_st_livemute.py [--cc m68k-elf-gcc]` compiles the
+module with the device's flags and runs its NOTE_ACCEPT handler in Unicorn
+against the OS's mute words (80003048, 8000304c, 43bdd828): a live note-on on
+a muted track is consumed; unmuted tracks, sequencer trigs, releases, the FX
+track and other operations pass; solo and the pattern/song mute count; init
+refuses host API < 10 and registers NOTE_ACCEPT only; SETTINGS > LIVE MUTE
+starts OFF, YES toggles, LEFT/RIGHT set it, each redraws, and OFF passes every
+note. With host API 20 or later, the setting is read from the core preferences
+(key 3) at startup and written on each change. An absent or invalid preference
+leaves LIVE MUTE OFF, and a saved ON or OFF is restored. Older hosts leave the
+preferences alone. Without a ColdFire compiler it is skipped.
