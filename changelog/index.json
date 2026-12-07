@@ -103,7 +103,7 @@
       "slug": "mix-fast-st",
       "id": "mix-fast-st",
       "title": "Mix fast: skip zero gain ramps in the stock mix kernels",
-      "latest": "0.1",
+      "latest": "0.2",
       "path": "mods/mix-fast-st"
     },
     {

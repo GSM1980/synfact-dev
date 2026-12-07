@@ -11,6 +11,11 @@
           "sha": "728235a",
           "date": "2026-12-07",
           "subject": "Group Micro Tune settings and align menu icons"
+        },
+        {
+          "sha": "3ca5acd",
+          "date": "2026-12-07",
+          "subject": "Update changelogs for the SETTINGS menu changes"
         }
       ]
     },

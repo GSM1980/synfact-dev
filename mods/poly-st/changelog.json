@@ -13,6 +13,11 @@
           "subject": "Changelogs: core 2.12.2, modulation-skip 1.2.7"
         },
         {
+          "sha": "37f969e",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.3"
+        },
+        {
           "sha": "cddaf24",
           "date": "2026-12-03",
           "subject": "Changelogs: SP GRAIN 0.1.0, core 2.11.0, System info 1.2.0"
