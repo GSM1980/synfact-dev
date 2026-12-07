@@ -83,6 +83,7 @@ core_render_in:
         move.l %d0,core_clock+12
         move.l core_clock+8,%d0
         move.l %d0,core_clock+20
+        clr.l core_main_output_replacing
         jsr core_audio_idle_begin
         bne.s 4f
         move.l %a2,-(%sp)

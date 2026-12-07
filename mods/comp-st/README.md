@@ -1,4 +1,12 @@
-# COMP (comp-st 1.1.2)
+# COMP (comp-st 1.1.3)
+
+When the native IRQ sets INT TO MAIN to OFF, the FX control frame clears
+both VCA words before publishing them. COMP keeps its detector, SCF,
+gain-reduction envelope and meter running, and skips the final gain
+conversion, MIX and VCA scaling. Beat Repeat uses the same gate while it
+publishes its loop. The first live block uses the current envelope.
+
+## 1.1.2
 
 Core 2.9 / host API 20 supplies the application-owned KitActive notifier;
 1.1.2 uses it instead of a fixed address in raw pattern memory. Its native

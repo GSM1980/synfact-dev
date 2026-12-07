@@ -1,4 +1,16 @@
-# Syntakt core 2.13.0
+# Syntakt core 2.14.0
+
+Host API 26 adds [MAIN output replacement](../../docs/ADAPTING.md#syntakt-core-214-main-output-replacement).
+[Beat Repeat](../beat-repeat-st/) captures the native USB MAIN PCM and can
+replace a complete USB and codec MAIN block while native gains, sequencing,
+FX and the other output channels advance. Recorder preview and reduced
+project audio bypass the output events. The optional cached claim lets a
+subscriber provide scratch storage for settled ranges of the native smoother.
+
+Holding TRK skips the MainScreen timer's periodic redraw at `4003170a`.
+Input, view transitions, LEDs and other redraw paths continue to run.
+
+## Core 2.13.0
 
 Host API 25 adds [MAIN pitch callbacks](../../docs/ADAPTING.md#syntakt-core-213-main-pitch)
 after the stock pitch loop and before digital and analog voice processing.

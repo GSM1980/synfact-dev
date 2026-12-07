@@ -509,7 +509,7 @@ def test_span(bank):
     print('D: %s, all inside; both fit their SRAM windows%s: PASS' % ('; '.join(report), lfo3))
 
 
-def test_reference(bank, reference, rnd, blocks):
+def test_reference(bank, reference, rnd, blocks, repeat=False):
     """The same arithmetic as a reference bank's chorus: bit-identical buses."""
     image, port = load_bank(bank)
     rimage, ref = load_bank(reference)
@@ -518,6 +518,13 @@ def test_reference(bank, reference, rnd, blocks):
     a.uc.mem_write(port['chorus_sync'], b'\x4e\x75'); b.uc.mem_write(ref['chorus_sync'], b'\x4e\x75')
     assert a.call(port['chorus_place']) == 7 and b.call(ref['chorus_place']) in (3, 7)   # test d: code in DDR; test e: in SRAM
     a.call(port['chorus_dsp_reset']); b.call(ref['chorus_dsp_reset'])
+    if repeat:
+        host, api, replacing = DATA + 0x3000, DATA + 0x3100, DATA + 0x3200
+        a.write(host, [26], 'I')
+        a.write(host + 132, [api], 'I')
+        a.write(api, [0, replacing, 0], 'I')
+        a.call(port['chorus_bind_main_output'], host)
+    held_savings = []
     sends, gains, record, silent = [0] * 12, [0] * 12, None, 0
     for block in range(blocks):
         if block % 23 == 0:                                 # settings move: returns ramp
@@ -528,7 +535,15 @@ def test_reference(bank, reference, rnd, blocks):
                 gains[k] = rnd.randrange(-2**31, 0)
         if block % 97 == 0:
             silent = rnd.randrange(0, 90)                   # long silences put the chorus to sleep
-        outputs, muted = [], rnd.getrandbits(12) if block % 41 == 0 else 0   # one draw for both banks
+        outputs, costs = [], []
+        held = repeat and 16 <= block % 160 < 120
+        if repeat:
+            a.write(replacing, [int(held)], 'I')
+            if block < 80:
+                # VOL is initially the only return, including a moving gain.
+                record = settings_record([0x7f00,0x2000,0,0x7000,0,0,0x6400 if block<40 else 0x3f00])
+                sends[0], gains[0], silent = 0x7f00, -0x70000000, 0
+        muted = rnd.getrandbits(12) if block % 41 == 0 else 0
         for c, s in ((a, port), (b, ref)):
             c.write(FX_RECORD, record, 'H'); c.write(FX_POINTER, [FX_RECORD], 'I'); c.write(KIT_POINTER, [0], 'I')
             pcm = random.Random(block)
@@ -545,8 +560,22 @@ def test_reference(bank, reference, rnd, blocks):
             c.write(TRACK_BUS, [bus.randrange(-2**30, 2**30) for _ in range(64)])
             c.call(s['chorus_sends'], TABLE); c.call(s['chorus_before_delay'])
             d = c.read(SEND_BUS, 64); c.write(SEND_BUS, [bus.randrange(-2**30, 2**30) for _ in range(64)])
-            c.call(s['chorus_before_reverb']); r = c.read(SEND_BUS, 64); c.call(s['chorus_master_return'])
-            outputs.append((d, r, c.read(TRACK_BUS, 64)))
+            c.call(s['chorus_before_reverb']); r = c.read(SEND_BUS, 64)
+            previous = c.read(TRACK_BUS, 64)
+            start = c.count
+            c.call(s['chorus_master_return'])
+            costs.append(c.count-start)
+            vol = c.read(TRACK_BUS, 64)
+            if held and c is a:
+                assert vol==previous, ('VOL while replacing',block)
+            outputs.append((d, r, vol))
+        if held:
+            assert outputs[0][:2]==outputs[1][:2], ('DEL/REV while replacing',block)
+            assert a.read(port['chorus_up'],16)==b.read(ref['chorus_up'],16), ('history',block)
+            assert a.read(port['chorus_ring'],304)==b.read(ref['chorus_ring'],304), ('ring',block)
+            held_savings.append(costs[1]-costs[0])
+            silent = max(0, silent - 1)
+            continue
         if outputs[0] != outputs[1]:
             for k, name in enumerate(('delay bus', 'reverb bus', 'FX-track bus')):
                 diff = [(i, x, y) for i, (x, y) in enumerate(zip(outputs[0][k], outputs[1][k])) if x != y]
@@ -555,7 +584,12 @@ def test_reference(bank, reference, rnd, blocks):
                           max(abs(x - y) for i, x, y in diff)))
         assert outputs[0] == outputs[1], 'block %d differs from the reference' % block
         silent = max(0, silent - 1)
-    print('E: per-block code in SRAM = reference bank, bit for bit, over %d blocks: PASS' % blocks)
+    if repeat:
+        assert max(held_savings)>300,held_savings
+        print('F: Chorus VOL gate, %d held and %d live blocks. DEL, REV, ring, history and live VOL exact. '
+              'Max VOL saving: %d instructions: PASS' % (len(held_savings),blocks-len(held_savings),max(held_savings)))
+    else:
+        print('E: per-block code in SRAM = reference bank, bit for bit, over %d blocks: PASS' % blocks)
 
 
 def main():
@@ -575,6 +609,8 @@ def main():
         test_span(a.bank)
         if a.reference:
             test_reference(a.bank, a.reference, rnd, 4 * a.blocks)
+            if 'chorus_bind_main_output' in load_bank(a.bank)[1]:
+                test_reference(a.bank, a.reference, rnd, 4 * a.blocks, repeat=True)
     if chain_ran:
         print('ALL PASS; no device access')
     else:

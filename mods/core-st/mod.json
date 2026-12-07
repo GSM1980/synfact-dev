@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "2.13.0",
+  "version": "2.14.0",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -65,7 +65,10 @@
     "menu-events.s",
     "preferences.c",
     "pitch.c",
-    "pitch-hook.s"
+    "pitch-hook.s",
+    "usb-main.s",
+    "main-out.s",
+    "output-replace.s"
   ],
   "defsym": {
     "DRAWALL": "0x40100992",
@@ -93,6 +96,17 @@
     {"addr":"0x400a290c","stock":"40c046fc2700","op":"jmp","target":"core_relation_event"},
     {"addr":"0x40010122","stock":"71f01a00222f0014","op":"jmp","target":"core_relation_ui_mask"},
     {"addr":"0x400f24d0","stock":"4eb940010056","op":"jsr","target":"core_relation_ui_set"},
+    {"addr":"0x4008fb20","stock":"48798000dfd0","op":"jmp","target":"core_output_direct_l"},
+    {"addr":"0x4008fb70","stock":"48798000dfd4","op":"jmp","target":"core_output_direct_r"},
+    {"addr":"0x4008fb8c","stock":"48798000ded0","op":"jmp","target":"core_output_adc_l"},
+    {"addr":"0x4008fba4","stock":"48798000ded4","op":"jmp","target":"core_output_adc_r"},
+    {"addr":"0x4008fbb0","stock":"486efe10486efe08","op":"jmp","target":"core_output_combine"},
+    {"addr":"0x4008fc60","stock":"48798000dfd0","op":"jmp","target":"core_output_scale_direct"},
+    {"addr":"0x4008fd38","stock":"4eb9400955f8","op":"jsr","target":"core_output_dac_main"},
+    {"addr":"0x4008fe08","stock":"283c4008ff34","op":"jmp","target":"core_output_stems"},
+    {"addr":"0x400a4a7e","stock":"4eb9400979ca","op":"jsr","target":"core_output_smooth"},
+    {"addr":"0x4008fbec","stock":"49f980004760","op":"jsr","target":"core_usb_main"},
+    {"addr":"0x400a504c","stock":"4eb940006f36","op":"jsr","target":"core_main_out"},
     {"addr":"0x4000d870","stock":"2f02747c222f0008","op":"jmp","target":"core_global_has"},
     {"addr":"0x4000d94a","stock":"2f02222f0008202f000c","op":"jmp","target":"core_global_get"},
     {"addr":"0x4000da32","stock":"2f032f02222f000c","op":"jmp","target":"core_global_set"},
@@ -120,6 +134,12 @@
       "stock": "4a0367082f0b4ebafbaa588f420017400022",
       "op": "bytes",
       "new": "4200174000224a0367082f0b4ebafba4588f"
+    },
+    {
+      "addr": "0x4003170a",
+      "stock": "48780002",
+      "op": "bytes",
+      "new": "60184e71"
     },
     {
       "addr": "0x400a5046",
@@ -842,6 +862,8 @@
     "ev_delay_in": 4,
     "ev_reverb_in": 4,
     "ev_fx_cv": 4,
+    "ev_usb_main": 4,
+    "ev_main_out": 4,
     "ev_pattern_menu": 4,
     "ev_reload_menu": 4
   },

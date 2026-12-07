@@ -2,6 +2,7 @@
 #include "smz.h"
 #include "cold.h"
 #include <syntakt/machines.h>
+#include <syntakt/modules.h>
 typedef core_u32 u32;typedef core_u8 u8;
 u32 core_smz_be(const void *data)
 {const u8 *p=data;return (u32)p[0]<<24|(u32)p[1]<<16|(u32)p[2]<<8|p[3];}
@@ -212,9 +213,9 @@ int core_smz_validate(const struct core_smz_reader *r,struct core_smz_view *v)
                (nsubs?((subs&3) || !relocated(r,v,u+8) || !span(subs,8*nsubs,v->bytes)):
                        (subs!=CORE_SMZ_NONE || !immutable(r,v,u+8,4)))){core_smz_failure=__LINE__;return 0;}
             for(j=0;j<nsubs;j++)if(!immutable(r,v,subs+8*j,4) || !word(r,v->image+subs+8*j,&x) ||
-                /* events 12..14: core 1.2's mixer events, 15: core 2.4's FX_CV,
-                 * 16..17: core 2.7's PATTERN menu events; an older core refuses them */
-                !(x<18 || x==0x101 || x==0x102 || x==0x103 || x==0x302) ||
+                !(x<ST_EV_COUNT || x==(ST_EV_VIEW|ST_EV_DRAW) ||
+                  x==(ST_EV_VIEW|ST_EV_KEY) || x==(ST_EV_VIEW|ST_EV_ENC) ||
+                  x==(ST_EV_VIEW|ST_EV_PRE|ST_EV_KEY)) ||
                 !word(r,v->image+subs+8*j+4,&fn) || (fn&1) || !span(fn,2,v->bytes) ||
                 !relocated(r,v,subs+8*j+4)){core_smz_failure=__LINE__;return 0;}
         }

@@ -7,6 +7,14 @@ shared across the kit. Rebuild the Chorus bank to get the change.
 Core 2.11.1 initializes Chorus after the other modules have accepted the
 bank, so a failed bank load leaves the native LFO destinations intact.
 
+Experimental 1.2.3 with core 2.11.1 omits the VOL return during complete
+MAIN replacement. The delay and reverb sends, modulation, ring, return
+gain and interpolation history continue. The normal return starts again
+with the first live mix. The Chorus differential matches the delay and
+reverb sends. In the full-bank comparison, the direct MAIN pair matched
+and the modelled analog FX signal diverged after release. Confirm the analog
+transition on the unit.
+
 On host API 16 (core 2.4 and later), Chorus uses shared global Kit
 has/get/set rather than installing those three sites. Use core 2.2 or later
 with the matching bank (SMZ4 contract `0x53594606`).

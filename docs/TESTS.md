@@ -2,6 +2,11 @@
 
 # Tests
 
+Beat Repeat 0.6 / core 2.14: the [module README](../mods/beat-repeat-st/README.md#integration-tests-and-build)
+lists the linked USB and physical output checks, the standalone engine bench,
+and the analog-emu comparisons for the linked mixer, USB stem scaling, stereo
+FX sends, release PCM and physical EMAC state.
+
 Core 2.7: `tests/test_st_menu_events.py [--as AS --ld LD] [--stock STOCK]`
 checks the PATTERN menu events' manifest entries, SMZ event numbers 16/17,
 the bank parser's bound and current host API; with binutils it runs both adapters

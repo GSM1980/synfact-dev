@@ -1005,7 +1005,7 @@ def test_optional_machine_composition_keeps_exact_directory_checks():
 def test_os142_bank_allows_only_declared_optional_modules():
     from copy import deepcopy
     from test_st_os142 import check_module_composition
-    old={'machines':[66,67,68,69,65], 'modules':[
+    old={'machines':[66,67,68,69,65], 'source_sha256':{}, 'modules':[
         'sp_sampler_input_module','st_stereo_module','fm_tone_module',
         'recorder_module','lfo3_module','arp_module','poly_module',
         'system_info_module','sample_manager_module','chorus_module',
@@ -1017,6 +1017,10 @@ def test_os142_bank_allows_only_declared_optional_modules():
     check_module_composition(fast)
     with_state=deepcopy(fast);with_state['modules'].insert(3,'state_service_module')
     check_module_composition(with_state)
+    repeat=deepcopy(with_state)
+    repeat['modules'].append('br_module')
+    repeat['source_sha256']={'mods/beat-repeat-st/mod.json':'repeat'}
+    check_module_composition(repeat)
     bad=[]
     for module in ('recorder_module','st_subtype_module','sp_sampler_input_module'):
         report=deepcopy(new);report['modules'].remove(module);bad.append(report)
@@ -1024,6 +1028,8 @@ def test_os142_bank_allows_only_declared_optional_modules():
         report=deepcopy(new);report['modules'].append(module);bad.append(report)
     report=deepcopy(old);report['modules'].append('st_subtype_module');bad.append(report)
     report=deepcopy(fast);report['modules'].append('state_service_module');bad.append(report)
+    report=deepcopy(repeat);del report['source_sha256']['mods/beat-repeat-st/mod.json'];bad.append(report)
+    report=deepcopy(repeat);report['modules'].remove('br_module');bad.append(report)
     for report in bad:
         try:check_module_composition(report)
         except AssertionError:pass

@@ -125,6 +125,7 @@ def check_bank_modules(report, raw, allowed):
     expected += [names+['livemute_module'] for names in list(expected)]
     expected += [names+['playhead_module'] for names in list(expected)]
     expected += [names+['microtune_module'] for names in list(expected)]
+    expected += [names+['br_module'] for names in list(expected)]
     # mix-fast-st and icache-lock-st (experimental, no UI): before modulation skip.
     expected += [names+['mix_fast_module'] for names in list(expected)]
     expected += [names+['icache_lock_module'] for names in list(expected)]
@@ -139,6 +140,18 @@ def check_bank_modules(report, raw, allowed):
         at=next((i for i,name in enumerate(reordered) if name not in prefix),len(reordered))
         reordered.insert(at,'playhead_module')
         expected.append(reordered)
+    # Beat Repeat's latched page owns A-D and NO ahead of the other global
+    # UI modules. Keep the exact legacy orders for older sourced banks.
+    if any(Path(path).as_posix().endswith('/mods/beat-repeat-st/ui.c')
+           for path in report['source_sha256']):
+        latched=[]
+        for names in expected:
+            if 'br_module' not in names:continue
+            reordered=[name for name in names if name!='br_module']
+            at=next((i for i,name in enumerate(reordered) if name not in prefix),len(reordered))
+            reordered.insert(at,'br_module')
+            latched.append(reordered)
+        expected=latched
     assert modules in expected, ('unexpected module composition/order',modules)
     directory,count=struct.unpack_from('>II',raw,32)
     assert count==len(report['modules']), 'module directory/report count differs'

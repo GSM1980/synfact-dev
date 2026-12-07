@@ -41,6 +41,12 @@ def check_module_composition(report):
         'system_info_module', 'sample_manager_module', 'chorus_module',
         'playhead_module', 'modulation_skip_module'}
     if 71 in report['machines'] or 70 in report['machines']:expected.add('st_subtype_module')
+    if 72 in report['machines']:expected.add('wt_slot_module')
+    sources={Path(path).parent.name
+              for path in report.get('source_sha256', {}) if Path(path).name=='mod.json'}
+    if 'beat-repeat-st' in sources:expected.add('br_module')
+    if 'comp-st' in sources:expected.add('comp_module')
+    if 'kitload-st' in sources:expected.add('kitload_module')
     actual=set(report['modules'])
     assert len(actual)==len(report['modules'])
     if 'state_service_module' in actual:
@@ -67,7 +73,7 @@ def verify(stock_path, folder, previous=None):
         count += 1
 
     manifest = json.loads((ROOT / 'mods/core-st/mod.json').read_text())
-    assert manifest['os'] == '1.42' and len(manifest['sites']) == 140
+    assert manifest['os'] == '1.42' and len(manifest['sites']) == 152
     for path in sorted((ROOT / 'mods').glob('*-st/mod.json')):
         definition = json.loads(path.read_text())
         assert definition['os'] == '1.42'

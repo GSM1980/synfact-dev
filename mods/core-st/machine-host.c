@@ -2,6 +2,7 @@
  * Expose existing services; no new hooks, storage implementation or dispatcher.
  */
 #include <syntakt/host.h>
+#include <syntakt/output.h>
 #include "sample-pool.h"
 #include "crc.h"
 extern int st_pool_live_sync(const unsigned short *);
@@ -25,12 +26,17 @@ extern const struct st_audio_idle_owner *volatile core_audio_idle_owner;
 extern const struct st_persistence_api core_persistence_api;
 extern const struct st_modulation_cache *volatile core_modulation_cache;
 extern const struct st_pitch_api core_pitch_api;
+extern void core_main_output_replace(void);
+extern void core_main_output_replace_cached(struct st_smoother_cache *);
+extern volatile unsigned int core_main_output_replacing;
+static const struct st_main_output_api main_output_api={
+    core_main_output_replace,&core_main_output_replacing,core_main_output_replace_cached};
 const struct st_machine_host_api core_machine_host_api={
-    25,&core_hzfs_native_io,core_hzfs_open,core_hzfs_close,core_crc_update,
+    26,&core_hzfs_native_io,core_hzfs_open,core_hzfs_close,core_crc_update,
     core_pool_read,core_pool_write,core_pool_ready,st_pool_live_sync,
     st_pool_preview_stop,core_event_view,core_clock_snapshot,core_additem,
     &core_pool_busy,&core_pool_query_owner,core_native_original,core_machine_telemetry,
     core_native_profile,core_native_interest_set,core_native_page_view_set,
     core_parameter_provider_set,{core_native},&core_sample_pool_api,core_mod_info,&core_bank_info,
     &core_audio_idle_owner,&core_persistence_api,core_native_relation_scope,
-    &core_voice_groups,core_voice_groups_set,&core_modulation_cache,core_clock_peak,&core_pitch_api};
+    &core_voice_groups,core_voice_groups_set,&core_modulation_cache,core_clock_peak,&core_pitch_api,&main_output_api};

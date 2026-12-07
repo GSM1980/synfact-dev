@@ -189,5 +189,7 @@ struct st_machine_host_api {
     void (*clock_peak)(unsigned int *);
     /* API 25: explicit MAIN pitch subscribers, independent of ev_native. */
     const struct st_pitch_api *pitch;
+    /* API 26: final MAIN output substitution (syntakt/output.h). */
+    const struct st_main_output_api *main_output;
 };
 #endif

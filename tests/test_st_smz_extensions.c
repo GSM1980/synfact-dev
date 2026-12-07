@@ -5,6 +5,7 @@
 #include <string.h>
 #include "../mods/core-st/smz.h"
 #include <syntakt/machines.h>
+#include <syntakt/modules.h>
 static void put(unsigned char *p,unsigned n){p[0]=n>>24;p[1]=n>>16;p[2]=n>>8;p[3]=n;}
 static void sum(unsigned char *b,unsigned size,const struct core_smz_view *v)
 {unsigned i,s=0;for(i=80;i<v->image+v->bytes;i+=4)s+=core_smz_be(b+i);put(b+68,s);put(b+16,core_smz_adler(1,b+20,size-20));}
@@ -50,15 +51,16 @@ int main(int argc,char **argv)
             memcpy(bad,b,n);at=v.image+v.modules+12;put(bad+at,17);sum(bad,n,&v);assert(!core_smz_validate(&r,&v));
             memcpy(bad,b,n);at=core_smz_be(b+v.image+v.modules+8);
             if(at==CORE_SMZ_NONE)put(bad+v.image+v.modules+8,0); /* init-only module */
-            else put(bad+v.image+at,18);                      /* past core 2.7's events */
+            else put(bad+v.image+at,ST_EV_COUNT);
             sum(bad,n,&v);assert(!core_smz_validate(&r,&v));
             if(at!=CORE_SMZ_NONE){
-                unsigned invalid[]={18,19,0x100,0x104,0x10b,0x110,0x111,0x201,0x301,0x303,0x30b,0x310,0xffffffffu};
+                unsigned invalid[]={ST_EV_COUNT,ST_EV_COUNT+1,0x100,0x104,0x10b,0x110,0x111,0x112,0x113,
+                                    0x201,0x301,0x303,0x30b,0x310,0xffffffffu};
                 for(unsigned q=0;q<sizeof(invalid)/sizeof(invalid[0]);q++){
                     memcpy(bad,b,n);put(bad+v.image+at,invalid[q]);sum(bad,n,&v);
                     assert(!core_smz_validate(&r,&v));
                 }
-                for(unsigned event=12;event<=17;event++){        /* mixer events, FX CV, 2.7's PATTERN menus */
+                for(unsigned event=ST_EV_TRACK_SEND;event<ST_EV_COUNT;event++){
                     memcpy(bad,b,n);put(bad+v.image+at,event);sum(bad,n,&v);
                     assert(core_smz_validate(&r,&v));
                 }

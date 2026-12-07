@@ -19,7 +19,7 @@ SITES = {0x4004ae0c: ('core_pattern_menu', '4cef7c7c0010', 0x4004ae12, 16),
 
 def static_checks():
     m = json.loads((CORE / 'mod.json').read_text())
-    assert m['sources'][-2:] == ['menu-events.s','preferences.c']                      # last: nothing before it moves
+    assert m['sources'].index('menu-events.s') < m['sources'].index('preferences.c')
     sites = {int(s['addr'], 16): s for s in m['sites']}
     for at, (target, stock, _, _) in SITES.items():
         s = sites[at]
@@ -29,15 +29,17 @@ def static_checks():
     names = re.search(r'enum st_smz_event \{(.*?)\};', h, re.S).group(1)
     names = [n.strip() for n in re.sub(r'/\*.*?\*/', '', names, flags=re.S).split(',') if n.strip()]
     assert names.index('ST_EV_FX_CV') == 15 and names.index('ST_EV_PATTERN_MENU') == 16
-    assert names.index('ST_EV_RELOAD_MENU') == 17 and names[-1] == 'ST_EV_COUNT' and len(names) - 1 == 18
+    assert names.index('ST_EV_RELOAD_MENU') == 17
+    assert names[18:] == ['ST_EV_USB_MAIN','ST_EV_MAIN_OUT','ST_EV_COUNT']
     c = (CORE / 'modules.c').read_text()
     table = re.search(r'events\[\]=\{(.*?)\};', c, re.S).group(1)
-    assert table.replace(' ', '').replace('\n', '').endswith('E(fx_cv),E(pattern_menu),E(reload_menu)')
+    assert table.replace(' ', '').replace('\n', '').endswith(
+        'E(fx_cv),E(pattern_menu),E(reload_menu),E(usb_main),E(main_out)')
     smz = (CORE / 'smz.c').read_text()
-    assert '!(x<18 ||' in smz and '!(x<16 ||' not in smz           # 16/17 accepted, nothing above
+    assert '!(x<ST_EV_COUNT ||' in smz
     host = (CORE / 'machine-host.c').read_text()
-    assert re.search(r'core_machine_host_api=\{\s*20,', host)
-    print('static: manifest, event numbers 16/17, parser bound 18, host API 20')
+    assert re.search(r'core_machine_host_api=\{\s*26,', host)
+    print('static: manifest, event numbers 16/17, shared parser bound and host API 26')
 
 
 def stock_checks(path):

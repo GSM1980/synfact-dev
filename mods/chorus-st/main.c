@@ -15,6 +15,7 @@ extern void chorus_check_code(void);
 struct st_track_sends;
 extern void chorus_sends(const struct st_track_sends *);
 extern void chorus_before_delay(void),chorus_before_reverb(void),chorus_master_return(void);
+extern void chorus_bind_main_output(const struct st_machine_host_api *);
 extern int chorus_ui_init(const struct st_smz_api *),chorus_native(u32,const u32 *,u32 *);
 
 /* Task context, before any subscription runs: DSP state, then the controls
@@ -24,6 +25,7 @@ static int initialize(const struct st_smz_api *api)
 {
     chorus_place();
     chorus_dsp_reset();
+    chorus_bind_main_output(api && api->ui && api->ui->version>=7 ? api->ui->host : 0);
     return chorus_ui_init(api);
 }
 static const struct st_smz_subscription subscriptions[] __attribute__((aligned(4)))={

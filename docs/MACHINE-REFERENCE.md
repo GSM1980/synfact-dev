@@ -635,34 +635,29 @@ new closes without changing the 18-byte window's instruction count.
 reentrant tick; direct shared-pair removal is not an equivalent test of this
 deferred path. [Patch details](../mods/core-st/VIEW-CLEANUP.md).
 
-## 9. The sequencer's step per track (MAIN)
+## 9. The sequencer's step per track (MAIN, OS 1.42)
 
-The sequencer runs in a forced interrupt (`0x4008c924`, every 900000 units of
-the native clock: 24 a quarter note). For each of the 13 tracks (12 audio,
-12 = FX) it keeps bytes at `0x43bd73fc + t` (the step it plays next),
-`0x43bd7416 + t` (the step before), `0x43bd7409 + t` (ticks into the step) and
-`0x43bd753c + t` (steps counted toward the track's bar). On tick 0 of a step it
-prepares that step's trig (`0x4008b882`, the core's TRIG operation) and
-enqueues it a step ahead with its micro timing. When the step's ticks are over
-it advances the step at `0x4008d0e4..0x4008d120`: last = step, step + 1, and 0
-at the length. The length is the track's (track record `+969`, a word) when
-the pattern's byte `+0x21379` is set, else the pattern's (`+0x21374`); a track
-record is `pattern + 0x499 * t`. Starting or changing patterns sets step =
-position mod length (`0x4008cb7c`). The UI's copies are `0x444e2370 + t` (last)
-and `0x444e237d + t` (step), copied every tick at `0x4008d1a8`; live
-recording reads `0x444e2370` (`0x4008da6e`). The step is set from the
-pattern's position in several places (starts, resyncs, pattern hand-overs at
-`0x4008ac3a`, `0x4008b39e`, resets at `0x4008b69e`, `0x4008c78e`,
-`0x4008cd62`, `0x4008d338`, and `0x4008d88a`); it is used by the trig
-preparation (`0x4008cf00`, `0x4008cf14`, and `0x4008c204` for a pattern
-started mid-way), the UI copy and the accessor `0x4008b734(t)` (last[t] for
-t 0..12, the pattern's step `0x43bd73c4` above), which the trig LEDs'
-playhead reads (`0x400c20ee`). playhead-st changes it at those uses
-(`mods/playhead-st/seq-direction.s`). The sequencer's pattern pointers name
-their kits: `0x43bd7430` (playing) with `0x43bd743c`, `0x43bd7438` (next)
-with `0x43bd7444`; OS 1.42 live kits are `0x41ad6134 + k × 0x1618`, k < 128. An
-encoded kit slot (0x1600 bytes) uses [0, 0x14d2) natively, LFO3
-[0x14e0, 0x15d0), COMP [0x15d0, 0x15e0), and playhead-st [0x15e0, 0x15f8).
+The native sequencer tick is a forced interrupt at `0x4008c99c`. It runs
+every 900,000 units of the native clock. For the 13 tracks (FX is track 12)
+the next steps, ticks within the step and last steps are the byte arrays at
+`0x43bd83fc`, `0x43bd8409` and `0x43bd8416`, respectively. At tick zero the
+sequencer prepares the step's trig and enqueues it a step ahead with its
+microtiming. The step advance and wrap are at `0x4008d16c..0x4008d198`.
+The track's length is the word at `pattern + 0x499 * t + 969` when the
+pattern's byte at `+0x21379` is set. Otherwise it uses the pattern's
+length at `+0x21374`.
+
+The UI copies are the byte arrays at `0x444e3370` (last) and `0x444e337d`
+(next), written in the tick's copy loop starting at `0x4008d1f8`.
+Playhead's adaptations use the two trig sites at `0x4008cf78` and
+`0x4008cf8c`, the mid-pattern trig site at `0x4008c27c`, the UI copy site
+at `0x4008d230` and the LED accessor site at `0x4008b7be`.
+
+The current pattern and its Kit are at `0x43bd8430` and `0x43bd843c`.
+The next pair is at `0x43bd8438` and `0x43bd8444`. Live Kits are at
+`0x41ad6134 + k × 0x1618`, k < 128. An encoded Kit slot (0x1600 bytes) uses
+[0, 0x14d2) natively, LFO3 [0x14e0, 0x15d0), COMP [0x15d0, 0x15e0), and
+Playhead [0x15e0, 0x15f8).
 On OS 1.42 a native edit of a kit ends in `KitActive::kitChanged`
 (`0x40172414`, vtable `0x401c3694` +0x5c; KitActive at application `+0x130`,
 kits at its +0x10), which re-encodes the Kit into its mirror slots: what survives a
@@ -723,6 +718,38 @@ consume it; this is a static reading, not yet observed on a unit. The MainScreen
 (`0x402d7010`, BPM × 120; `0x4013273e(tempo, 120, 1, 1)` splits it) as `%d.%d`
 right-aligned to x 125 in the font `0x443da1f0`, and the metronome at x 117 −
 the tempo's width, rows 55..62 (`0x400f8dac`, y 55 or 56). The active track is `0x4001ff74(app + 0x30)`, app = `0x4016e804()`.
+
+MainScreen's periodic closure at `0x400316d2` independently polls TRK at
+`0x4003170a` and invalidates the whole OLED at `0x4003171c` whenever the
+key is down. Core 2.14 branches from `0x4003170a` to `0x40031724`.
+Native invalidations for actual view and parameter changes still reach
+the draw gate. The TrackSelectionView's key and LED routines are separate.
+
+### MAIN output taps (OS 1.42, core 2.14)
+
+The pinned OS 1.42 mixer at `4008f242` runs from the render IRQ call at
+`400a5046`. It combines and scales USB MAIN PCM at `8000ded0` before
+`4008fbec`. The scatter at `4008fc00` writes the left and right
+words to USB slots 0/1 at `80004760`, with an 80-byte frame stride.
+After the mixer returns, the mode query at `400a504c` still has the codec
+TX pointer as the first stack argument. The physical L/R words are 5/3
+in each eight-word frame. The cache flush starts at `400a5306`
+and the analog-control send at `400a538a`. The native runtime byte
+`8000313d` gates physical output, including the VCA-control branch at
+`400908c2`. The Beat Repeat tests check the stock scatter, mode query,
+VCA gate and exact PCM conversion using the pinned firmware.
+
+Core 2.14 replaces MAIN after the late gain rows at `4008fb20`, `4008fb70`,
+`4008fb8c` and `4008fba4`. The rows still commit 32 gain increments each.
+The FX sends run earlier and feed persistent delay, reverb and analog FX
+state. The analog FX codec loop at `4008fcca` continues. The USB packer
+contains input lanes read from the previous block by `4008ee86`, and the
+mode-5 USB output can select individual lanes at `400a5088`. Keep their PCM
+current during replacement. The stem scaler selected at `4008fe08` can
+specialize its constant-gain path with identical PCM and EMAC state.
+The parameter smoother call at `400a4a7e` runs all 938 filters in their
+original order, with four pairs per loop branch during replacement.
+
 
 ### MAIN mixer preview ABI (OS 1.41, core 1.9)
 

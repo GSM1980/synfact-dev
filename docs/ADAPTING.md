@@ -1,5 +1,25 @@
 # How to adapt your mod to the Syntakt
 
+## Syntakt core 2.14: MAIN output replacement
+
+Host API 26 appends `host->main_output` at offset 132 (`syntakt/output.h`). The module that
+owns both final outputs can claim the block from `ST_EV_RENDER_IN` once it
+has a complete replacement ready. It writes all 32 frames in `ST_EV_USB_MAIN`
+and publishes both USB and codec MAIN pairs in `ST_EV_MAIN_OUT`. Callbacks
+that would only contribute to native MAIN can read `replacing` and skip that
+work while committing the state needed by the next block. The claim is
+cleared before subscribers on every render-in.
+
+### MAIN output events
+
+`ST_EV_USB_MAIN` (18) gives a writable block of 32 interleaved stereo PCM32
+frames before native scatter to USB. `ST_EV_MAIN_OUT` (19) borrows that block
+and the writable physical codec TX bank before the cache flush and control
+frame publication. Both run in the MAIN audio IRQ in normal mixing mode.
+Callbacks preserve EMAC and avoid allocation, waits and IO. The codec slots
+and the temporary native INT TO MAIN gate are documented in
+[`syntakt/output.h`](../elekloader/sdk/include/syntakt/output.h).
+
 ## Syntakt core 2.13: MAIN pitch
 
 Host API 25 appends `host->pitch` at offset 128 (`syntakt/pitch.h`). A bank module
