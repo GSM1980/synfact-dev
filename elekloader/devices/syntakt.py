@@ -6,8 +6,9 @@ stream at 0x40200000. There is no HMAC trailer in this pinned release.
 Transport retains the full-zero-packet convention when preamble + container
 is 101-aligned (1.41); official 1.42 ends with 94 padding bytes instead.
 
-The boot copier uses 64 KiB at 0x46000000, following SyntHack-OS's
-documented modarea (see docs/DEVICES.md).
+The resident core starts at 0x46000000, following SyntHack-OS's documented
+modarea (see docs/DEVICES.md). Core 2.13.0 uses a 128 KiB window in the retired
+MAIN sample blob. Earlier cores use the original 64 KiB window.
 The stock BSS clear ends at 0x45566490; its boot stack is 0x48000000.
 No copy/BSS routine is patched and NO_DTIM0 preserves the native timer.
 
@@ -58,6 +59,7 @@ DEVICE = Device(
                     (0x40040860, 0x40041050)))},
     areas={'ddr': (0x46000000, 0x46010000)},
     ddr=(0x46000000, 0x46010000),
+    core_ddr=(('2.13.0', (0x46000000, 0x46020000)),),
     recovery='Restore the official Syntakt OS using Elektron\'s documented OS upgrade procedure.',
     toolchain={
         'prefix': 'm68k-elf-',

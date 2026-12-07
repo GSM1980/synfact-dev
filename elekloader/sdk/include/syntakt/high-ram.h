@@ -5,8 +5,8 @@
  * streams those samples instead (docs/STOCK-SAMPLE-CORE-OVERLAP.md): it
  * replaces the only call of the native builder (4008287a) and the sender's
  * two blob reads (40082fb6, 40082fce), so no stock MAIN code writes
- * [4584f2c0,4784f2c0) any more. The 64 KiB resident core sits inside it at
- * 46000000 (devices/syntakt.py) and is not part of any window.
+ * [4584f2c0,4784f2c0) any more. The resident core starts at 46000000 and
+ * reserves 128 KiB from core 2.13.0 (devices/syntakt.py).
  *
  * Fixed windows, no allocator: a large buffer from the native heap needs a
  * free, aligned power-of-two block (its buddy allocator rounds 5.76 MB up to
@@ -23,7 +23,7 @@
 #define ST_HIGH_RAM_RECORDER 0x45850000u     /* Recorder's take: 60 s mono or 30 s
                                               * stereo PCM16, 5,760,000 bytes, up to ... */
 #define ST_HIGH_RAM_RECORDER_END 0x45dce400u /* ... here. Unowned up to ... */
-#define ST_HIGH_RAM_CORE 0x46000000u         /* ... the resident core (64 KiB), then */
-#define ST_HIGH_RAM_UPPER 0x46010000u        /* unowned (25.2 MB) up to ... */
+#define ST_HIGH_RAM_CORE 0x46000000u         /* ... the resident core, then */
+#define ST_HIGH_RAM_UPPER 0x46020000u        /* unowned up to ... */
 #define ST_HIGH_RAM_END 0x4784f2c0u          /* ... the retired blob's end */
 #endif

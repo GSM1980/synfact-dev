@@ -1,4 +1,19 @@
-# Syntakt core 2.12.3
+# Syntakt core 2.13.0
+
+Host API 25 adds [MAIN pitch callbacks](../../docs/ADAPTING.md#syntakt-core-213-main-pitch)
+after the stock pitch loop and before digital and analog voice processing.
+The core runs the enabled callbacks in registration order. A block with no
+enabled callbacks takes the assembly fast path.
+
+The MAIN peak meter retains its API 24 field. Boot preflight requires
+Microtune 0.4.1 or later when that module is present in the bank.
+
+The linker reserves 128 KiB of MAIN DDR, from `46000000` up to `46020000`.
+The additional 64 KiB comes from the retired [native sample
+buffer](../../docs/STOCK-SAMPLE-CORE-OVERLAP.md#reusing-the-retired-blob).
+Earlier cores retain their 64 KiB window.
+
+## Core 2.12.3
 
 **Idle native bridges unlinked.** The bridges of PUBLISH (0x400a4b56) and of
 both TYPE cursors (0x400a4c46, 0x400a4d0e) only replay their stock bytes,

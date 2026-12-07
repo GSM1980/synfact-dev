@@ -22,7 +22,7 @@ def main():
     for offset in struct.unpack_from('>%dI'%nrel,raw,80):
         struct.pack_into('>I',data,offset,struct.unpack_from('>I',data,offset)[0]+BANK)
     r.u.mem_write(BANK,bytes(data))
-    lo,hi=v['link']['ddr'];r.u.mem_map(lo,0x10000)
+    layout=v['link'];lo,hi=layout['ddr'];r.u.mem_map(lo,layout['ddr_size'])
     at=v['link']['run_load']-0x40000400;r.u.mem_write(lo,native[at:at+hi-lo])
     sym=v['symbols'];pointer=sym['core:pool_ui'];host=sym['core:core_machine_host_api']
     def word(at):return struct.unpack('>I',bytes(r.u.mem_read(at,4)))[0]

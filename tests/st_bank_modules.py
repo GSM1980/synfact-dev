@@ -124,6 +124,7 @@ def check_bank_modules(report, raw, allowed):
     # livemute-st (host API 10): after KIT BANK (after COMP without it), before Playhead.
     expected += [names+['livemute_module'] for names in list(expected)]
     expected += [names+['playhead_module'] for names in list(expected)]
+    expected += [names+['microtune_module'] for names in list(expected)]
     # mix-fast-st and icache-lock-st (experimental, no UI): before modulation skip.
     expected += [names+['mix_fast_module'] for names in list(expected)]
     expected += [names+['icache_lock_module'] for names in list(expected)]
@@ -166,6 +167,15 @@ def check_bank_modules(report, raw, allowed):
         rows=[struct.unpack_from('>II',raw,image+subs+8*i) for i in range(n)]
         assert [event for event,fn in rows]==[0x103,0x102]
         assert all(fn<report['main_bytes'] and not fn&1 for event,fn in rows)
+    if 'microtune_module' in modules:
+        image=80+4*struct.unpack_from('>I',raw,56)[0]
+        at=image+directory+16*report['modules'].index('microtune_module')
+        name,init,subs,n=struct.unpack_from('>4I',raw,at)
+        assert raw[image+name:raw.index(0,image+name)]==b'MICROTUNE'
+        assert init<report['main_bytes'] and not init&1
+        assert n==1 and subs+8<=report['main_bytes'] and not subs&3
+        event,fn=struct.unpack_from('>II',raw,image+subs)
+        assert event==4 and fn<report['main_bytes'] and not fn&1
     if 'sp_sampler_input_module' not in modules:return
     assert any(Path(name).as_posix().endswith('/mods/samplers-st/input.c')
                for name in report['source_sha256']), 'sampler input source not pinned'

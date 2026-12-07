@@ -20,11 +20,12 @@ REGS=[UC_M68K_REG_D0,UC_M68K_REG_D1,UC_M68K_REG_D2,UC_M68K_REG_D3,UC_M68K_REG_D4
 class Runtime:
     def __init__(self,image,report=None):
         self.u=u=Uc(UC_ARCH_M68K,UC_MODE_BIG_ENDIAN);u.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)
-        for a,n in [(0x40000000,0x06000000),(0x46000000,0x10000),(STACK-0x10000,0x20000),
+        for a,n in [(0x40000000,0x06000000),(STACK-0x10000,0x20000),
                     (EVENT,0x10000),(0x80000000,0x10000)]:u.mem_map(a,n)
         u.mem_write(BASE,image);self.symbols={};self.count=0
         if report:
             layout=report['link'];lo,hi=layout['ddr'];at=layout['run_load']-BASE
+            u.mem_map(lo,layout['ddr_size'])
             u.mem_write(lo,image[at:at+hi-lo]);self.symbols=report['symbols']
             self.dispatch=self.symbols['core:core_native']
             self.interest=self.symbols['core:core_native_interest']

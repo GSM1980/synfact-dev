@@ -1,8 +1,24 @@
 {
   "id": "core",
   "title": "core",
-  "latest": "2.12.3",
+  "latest": "2.13.0",
   "entries": [
+    {
+      "version": "2.13.0",
+      "date": "2026-12-03",
+      "commits": [
+        {
+          "sha": "7e793de",
+          "date": "2026-12-03",
+          "subject": "Document the core 2.13.0 and Microtune 0.4.1 upgrade"
+        },
+        {
+          "sha": "1b499d3",
+          "date": "2026-12-03",
+          "subject": "Regenerate core and Microtune changelogs"
+        }
+      ]
+    },
     {
       "version": "2.12.3",
       "date": "2026-12-06",
@@ -11,6 +27,11 @@
           "sha": "bfeea9f",
           "date": "2026-12-06",
           "subject": "Core 2.12.3: unlink the idle native bridges"
+        },
+        {
+          "sha": "37f969e",
+          "date": "2026-12-06",
+          "subject": "Changelogs: core 2.12.3"
         }
       ]
     },
@@ -59,6 +80,16 @@
           "sha": "f32d5f7",
           "date": "2026-12-03",
           "subject": "Changelogs: core 2.12.0, System info 1.3.0"
+        },
+        {
+          "sha": "8c9a17d",
+          "date": "2026-12-03",
+          "subject": "Add isolated MAIN pitch service and POLY-aware Microtune"
+        },
+        {
+          "sha": "406250c",
+          "date": "2026-12-03",
+          "subject": "Record Microtune 0.4.0 and core 2.12.0 changelogs"
         }
       ]
     },

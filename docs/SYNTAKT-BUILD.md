@@ -59,7 +59,7 @@ Source of truth: `elekloader/devices/syntakt.py`, `toolchain`.
 
 The one exception to `-O3`, agreed with the owner: the core's **cold code**,
 the files whose functions run only at boot, over USB or in a storage
-transaction, is compiled for size, so that the 64 KiB resident reserve keeps
+transaction, is compiled for size, so that the resident reserve keeps
 room. The build flags do not change; each such file includes
 [`mods/core-st/cold.h`](../mods/core-st/cold.h) after its other headers, which
 sets `#pragma GCC optimize("Os","no-tree-loop-distribute-patterns")` for the
@@ -69,7 +69,8 @@ and `memcpy` calls, which the freestanding core does not have).
 - Files: `sample-pool.c`, `hzfs.c`, `files.c`, `smz.c`, `storage.c`,
   `machine-boot.c`, `high-storage.c`, `boot-preimages.c`, `preferences.c`,
   `factory-erase.c` (2.10: the factory erase, a storage transaction),
-  `modules.c` (2.12.3: bind, startup and native interest changes).
+  `modules.c` (2.12.3, bind, startup and native interest changes),
+  and `pitch.c` (2.13: the pitch subscriber registry and task controls).
   `preferences.c` is a storage transaction; its public encoder/task entry
   `core_preferences` is `CORE_HOT`, its bounded sector/CRC helpers are cold.
 - A function of those files that a tick, a draw, a key, an encoder or a native
@@ -79,10 +80,11 @@ and `memcpy` calls, which the freestanding core does not have).
   wavetable (2.8),
   memory snapshot; the
   bank's auto-confirm tick; the sample write guard; `core_event_view` (2.12.3,
-  every draw, key and encoder). GCC does not inline a
+  every draw, key and encoder); and `core_pitch_apply`,
+  the MAIN pitch dispatcher. GCC does not inline a
   function compiled at another level, so a hot function that calls a cold
   helper now calls it instead of inlining it (a few bytes either way).
-- Nothing else: machines, modules, pages, parameters, the UI (`sample-wave.c`,
+- Other code keeps the usual settings. Machines, pages, parameters, the UI (`sample-wave.c`,
   `sample-manager.c`), the native routes and every `.s` stay at `-O3`. The SMZ
   banks and the AUDIO code are not affected.
 - Adding a file to the list, or a function to `CORE_HOT`, is a change to this
@@ -107,8 +109,8 @@ Bump `"version"` in `mods/core-st/mod.json` first (it names the files).
     --out out/core-st-X.Y.Z-name
 ```
 
-It must print `VERIFIED …syx`, `MAIN RAM: … FREE: N bytes` (the 64 KiB core
-resident; N must stay ≥ 0) and `Bootloader/bootstrap/updater sections and
+It must print `VERIFIED …syx`, `MAIN RAM: … FREE: N bytes` (128 KiB from core
+2.13.0, 64 KiB for earlier cores; N must stay ≥ 0) and `Bootloader/bootstrap/updater sections and
 destinations unchanged.` Check `verification.json` →
 `protected_sections` 1, 2, 4, 5, 6, 8 all `"stock": true` (only sections 3
 MAIN and 7 AUDIO change).
@@ -158,6 +160,9 @@ Core 2.7+: the kit bank goes after COMP (or after Chorus without COMP):
 Optional Live mute (host API 10, core 0.12.22+; its setting persists from
 core 2.9): append `--module mods/livemute-st` after the kit bank (after COMP,
 or after Chorus, without it). See [livemute-st](../mods/livemute-st/README.md).
+
+Optional Microtune (core 2.13+) goes before the three MAIN optimization
+modules. Append `--module mods/microtune-st` there to build it into the bank.
 
 ```bash
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \

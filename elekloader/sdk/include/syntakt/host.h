@@ -8,6 +8,7 @@
 #include "storage.h"
 #include "sample-pool.h"
 #include "persist.h"
+#include "pitch.h"
 #define ST_PARAMETER_UI_DEST_FLAGS 36u
 /* Init-only MAIN mixer replacement for a stopped-transport preview session.
  * ready() returns 0 or 1. mix has native OS 1.42 mixer C ABI (three words),
@@ -186,5 +187,7 @@ struct st_machine_host_api {
      * (System info). The longest times the interrupts over the elapsed timer
      * is that interrupt as a share of its period. */
     void (*clock_peak)(unsigned int *);
+    /* API 25: explicit MAIN pitch subscribers, independent of ev_native. */
+    const struct st_pitch_api *pitch;
 };
 #endif

@@ -1,5 +1,7 @@
 # kitload-st: a kit bank in a saved project
 
+**0.3.2.** The four-pad SETTINGS icon fits in a 9x9 grid.
+
 **0.3.1.** Tried on a unit (OS 1.42, core 2.9.0, the synfact.app bank): the
 naming box on SAVE, LOAD without confirmation and the SETTINGS icon. 0.3.1
 fixes the KIT BANK row's LEFT and RIGHT arrows, which only moved one way
@@ -121,7 +123,7 @@ trailing spaces and calls the function with the name (`400fd40c`); NO closes
 it without a call. The name replaces the 16 bytes at +4 of the encoded
 record before the slot write.
 
-**The icon** is a 12x11 bitmap in the OS's column format (bit 31 the top
+**The icon** is a 9x9 bitmap in the OS's column format (bit 31 the bottom
 row) with its mask, a non-owning descriptor (`400f72be`) blitted by
 `400f8f70` at the row's x/y from the row's draw callback, as Sample
 Manager's.
@@ -190,7 +192,7 @@ stubs of the OS routines, at their real addresses:
   block with the box at +16); its YES saves under the typed name (written at
   +4 of the record), an empty name saves as `KIT`, nothing after KIT BANK
   went off;
-- the KIT BANK icon: a 12x11 column bitmap with its mask, blitted at the
+- the KIT BANK icon: a 9x9 column bitmap with its mask, blitted at the
   row's x/y and released;
 - the names are read again on each entry (SETTINGS > PATTERN or the
   shortcut), and a failed read shows `?` and is retried on the next entry;

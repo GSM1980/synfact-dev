@@ -39,7 +39,7 @@ def verify(bank, core):
     uc = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
     uc.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)
     for address, size in ((0x40000000, 0x400000), (0x41b90000, 0x20000),
-                          (base, 0x100000), (view, 0x300000), (0x46000000, 0x10000),
+                          (base, 0x100000), (view, 0x300000), (layout['ddr'][0], layout['ddr_size']),
                           (0x47000000, 0x100000), (0x47ff0000, 0x10000)):
         uc.mem_map(address, size)
     uc.mem_write(0x40000400, main)

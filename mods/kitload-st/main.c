@@ -32,6 +32,7 @@
  */
 #include <syntakt/modules.h>
 #include <syntakt/host.h>
+#include <syntakt/settings-icon.h>
 #include "kitload.h"
 #define DATA __attribute__((section(".data")))
 #define LBL 24
@@ -658,21 +659,15 @@ void kl_bank_change(const u32 *fn, void *item, int amount)
     bank_preferences(1);
     if (fn && fn[0]) INVALIDATE((char *)fn[0] + 0x38);
 }
-/* The KIT BANK row's icon, as Sample Manager draws its own (its third
- * callback, at the label's x/y): four pads, the first filled, 12x11, in the
- * OS's column format (bit 31 the top row), a non-owning bitmap descriptor
- * (400f72be) blitted by 400f8f70. */
-static const u32 kl_icon[12] = {0xfbe00000u, 0xfa200000u, 0xfa200000u, 0xfa200000u, 0xfbe00000u, 0,
-                                0xfbe00000u, 0x8a200000u, 0x8a200000u, 0x8a200000u, 0xfbe00000u, 0};
-static const u32 kl_icon_mask[12] = {0xffe00000u, 0xffe00000u, 0xffe00000u, 0xffe00000u, 0xffe00000u, 0xffe00000u,
-                                     0xffe00000u, 0xffe00000u, 0xffe00000u, 0xffe00000u, 0xffe00000u, 0xffe00000u};
+/* Four pads in a 9x9 grid, with the lower-left pad filled. */
 void kl_bank_draw(const u32 *fn, void *item, void *ctx, int x, int y)
 {
-    u32 bitmap[8];
+    static const u32 pixels[9] = {
+        0xf7800000u, 0xf4800000u, 0xf4800000u, 0xf7800000u, 0,
+        0xf7800000u, 0x94800000u, 0x94800000u, 0xf7800000u
+    };
     (void)fn; (void)item;
-    ((void (*)(void *, u32, u32, const void *, const void *))0x400f72beu)(bitmap, 12, 11, kl_icon, kl_icon_mask);
-    ((void (*)(void *, void *, int, int, u32))0x400f8f70u)(ctx, bitmap, x, y, 0);
-    ((void (*)(void *))0x400f71f0u)(bitmap);
+    st_settings_icon(ctx, x, y, pixels);
 }
 void kl_settings(void *menu)
 {

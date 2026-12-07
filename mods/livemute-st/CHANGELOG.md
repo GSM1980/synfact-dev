@@ -1,10 +1,15 @@
 # Changelog: Live mute
 
-Generated from git history by `tools/changelog.py`. Latest version: 0.3.2.
+Generated from git history by `tools/changelog.py`. Latest version: 0.3.3.
+
+## 0.3.3 (2026-12-07)
+
+- Group Micro Tune settings and align menu icons (`728235a`, 2026-12-07)
 
 ## 0.3.2 (2026-12-02)
 
 - Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
+- Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)
 - Document LIVE MUTE default and fix SGDK test (`d89c6c5`, 2026-12-03)
 - Changelogs: core 2.12.0, System info 1.3.0 (`f32d5f7`, 2026-12-03)
 - livemute-st 0.3.2: LIVE MUTE starts OFF (`fa64e84`, 2026-12-02)

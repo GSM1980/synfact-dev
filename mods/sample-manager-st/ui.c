@@ -504,7 +504,7 @@ void st_pool_menu_icon_draw(const struct fn_capture *fn,void *item,void *ctx,s32
     /* Non-owning descriptor over original ROM-format columns; no pixel heap. */
     ((void (*)(void *,u32,u32,const void *,void *))0x400f72beu)
         (bitmap,12,11,sample_menu_pixels,(void *)sample_menu_mask);
-    ((void (*)(void *,void *,s32,s32,u32))0x400f8f70u)(ctx,bitmap,x,y,0);
+    ((void (*)(void *,void *,s32,s32,u32))0x400f8f70u)(ctx,bitmap,x,y-1,0);
     ((void (*)(void *))0x400f71f0u)(bitmap);
 }
 static void add_row(u8 *view,u32 kind,u32 code,u8 *menu)

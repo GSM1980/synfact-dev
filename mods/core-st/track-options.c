@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <syntakt/sound-meta.h>
+#include <syntakt/pitch.h>
 typedef unsigned int u32;
 
 extern int core_parameter_provider(u32,u32 *,void *,u32 *);
@@ -8,12 +9,16 @@ extern void core_kit_notify(u32,u32,u32,u32,u32);
 volatile u32 core_voice_groups=~0u;
 static int pitch_offsets[13];  /* FX, track 12, always retains its native pitch. */
 const int *core_note_pitch_bias;
+unsigned char core_pitch_owners[ST_PITCH_TRACKS]={0,1,2,3,4,5,6,7,8,9,10,11};
+u32 core_track_owner(u32 track);
 
 void core_voice_groups_set(u32 grouped,const int *offsets)
 {
     u32 i;
     if(offsets)for(i=0;i<12;i++)pitch_offsets[i]=offsets[i];
     core_note_pitch_bias=offsets?pitch_offsets:0;
+    if(grouped || core_voice_groups)
+        for(i=0;i<ST_PITCH_TRACKS;i++)core_pitch_owners[i]=(grouped>>i&1u)?core_track_owner(i):i;
     core_voice_groups=grouped;
 }
 

@@ -19,6 +19,7 @@
 #include <syntakt/host.h>
 #include <syntakt/native.h>
 #include <syntakt/persist.h>
+#include <syntakt/settings-icon.h>
 #include "mute.h"
 
 #define LM_TRACKS 12u          /* audio tracks; 12 is the FX track */
@@ -83,7 +84,13 @@ void lm_change(const unsigned int *fn, void *item, int amount)
 }
 void lm_draw(const unsigned int *fn, void *item, void *bmp, int x, int y)
 {
-    (void)fn; (void)item; (void)bmp; (void)x; (void)y;
+    /* Speaker with a mute cross. */
+    static const unsigned int pixels[9] = {
+        0x1c000000u, 0x1c000000u, 0x3e000000u, 0x7f000000u, 0xff800000u,
+        0, 0x14000000u, 0x08000000u, 0x14000000u
+    };
+    (void)fn; (void)item;
+    st_settings_icon(bmp, x, y, pixels);
 }
 void lm_settings(void *menu)
 {

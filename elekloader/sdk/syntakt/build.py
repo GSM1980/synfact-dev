@@ -2,7 +2,7 @@
 """Build the Syntakt core and its source-built AUDIO machine companion.
 
 No machine code is included: machine banks are independent SMZ4 files in /mods.
-Ordinary firmware mods remain normal SDK modules in the core's 64 KiB window.
+Ordinary firmware mods share the core's resident window.
 """
 import argparse
 import hashlib
@@ -46,10 +46,11 @@ def main():
                  'files.c','storage.c','hzfs.c','high-storage.c','high-storage.s',
                  'sample-pool.c','sample-manager.c','sample-hooks.s','sample-ui.s',
                  'machine-ui.c','machine-ui.s','sample-wave.c','crc.c','modules.c','modules.s',
-                 'machine-host.c','native.c','native.s','view-draw.s','note-events.s'):
+                 'machine-host.c','native.c','native.s','view-draw.s','note-events.s',
+                 'pitch.c','pitch-hook.s'):
         obj=elf.Elf.load(ROOT/'mods/core-st/out/core.work'/(name+'.o'))
         # The one-time bank binder may reside alongside MAIN's boot copier
-        # instead of the 64 KiB resident window. Audit that C code as well;
+        # instead of the resident window. Audit that C code as well;
         # moving a function must not remove its ColdFire instruction check.
         cold=obj.section('.boot') if name.endswith('.c') else None
         if cold and cold.data:
@@ -97,16 +98,19 @@ def main():
     for sid in protected:
         if built.stored[sid]!=stock.stored[sid]:raise ValueError('protected section changed: '+str(sid))
     used=linked.layout['bss'][1]-linked.layout['ddr'][0]
+    capacity=linked.layout['ddr_size']
+    free=linked.layout['ddr_spare']
     report={'stock_sha256':stock.sha256,'sha256':hashlib.sha256(raw).hexdigest(),'output':facts,
         'cflags':dev.toolchain['cflags'],'asflags':dev.toolchain['asflags'],
-        'resident_ram':{'capacity':65536,'used':used,'free':65536-used},
+        'resident_ram':{'capacity':capacity,'used':used,'free':free},
         'link':linked.layout,'symbols':linked.map,'audio':ainfo,'pool_audio':pool_report,'instructions':audits,
         'smz_event_operands':event_operands,
         'protected_sections':{str(s):{'stock':True,'sha256':hashlib.sha256(built.stored[s]).hexdigest()} for s in protected},
         'machine_code_in_firmware':False,'emulator_run':False,'hardware_tested':False,'sent_to_device':False}
     (out/'verification.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
     print('VERIFIED',output,flush=True)
-    print('MAIN RAM:',used,'/ 65536; FREE:',65536-used,'bytes (%.2f KiB)'%((65536-used)/1024),'; AUDIO runtime:',ainfo['bytes'],'+ upper',ainfo.get('upper_bytes',0))
+    print(f'MAIN RAM: {used} / {capacity}; FREE: {free} bytes ({free/1024:.2f} KiB)',
+          '; AUDIO runtime:',ainfo['bytes'],'+ upper',ainfo.get('upper_bytes',0))
     print('Bootloader/bootstrap/updater sections and destinations unchanged.')
 
 if __name__=='__main__':main()
