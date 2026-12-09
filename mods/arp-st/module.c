@@ -182,12 +182,70 @@ static __inline__ unsigned int arp_first_track(arp_u32 pending)
     return 31-__builtin_clz(pending&-pending);
 #endif
 }
-static void arp_frame(void)
+/* ARP 1.11.2: steady blocks. A block in which every running track keeps its
+ * sequence, Kit, transport or held keys, settings and clock, and none is due
+ * before end, changes nothing in the full pass (arp_frame_tracks). That pass
+ * touched about forty lines of code in each such block, and the stock DSP
+ * evicts them all before the next one; this test needs a few.
+ *
+ * After each full pass, arp_steady_build records what such a block depends
+ * on: the running tracks, the sequence and Kit they were started on, whether
+ * a sequenced track needs the transport running, the live tracks whose held
+ * keys must stay the same, the earliest clock of all tracks and the earliest
+ * end of a finite gate. Everything else it checks (sources, generations,
+ * MODE/SPEED, periods, clocks) is ARP's own state, which changes only in the
+ * full pass and in arp_native: arp_native advances epoch first, and a summary
+ * of another epoch is not used. The block test reads the native values each
+ * block (sequence, Kit, tempo, transport, held keys) and compares the block's
+ * [begin, end) with the earliest clock and gate end. Clocks run at most one
+ * period ahead, so (int)(next-end)>=0 also gives next>=begin, as the full
+ * pass needs. One aligned 32-byte record: two cache lines. */
+#define ARP_STEADY_KEYS 0xfffu
+#define ARP_STEADY_TRANSPORT 0x10000u
+#define ARP_STEADY_FINITE 0x20000u
+static struct arp_steady_state {arp_u32 epoch,valid,running,sequence,kit,next,until,flags;}
+    arp_steady DATA __attribute__((aligned(16)))={1,0,0,0,0,0,0,0};
+static __attribute__((noinline)) void arp_steady_build(arp_u32 sequence,arp_u32 kit)
+{
+    arp_u32 pending=arp_running,next=0,until=0,flags=0,first=1;
+    while(pending) {
+        unsigned int track=arp_first_track(pending);
+        const struct arp_runtime *r=&arp_voice[track];
+        const struct arp_settings *p=&arp_parameters[track];
+        pending&=pending-1;
+        /* MODE and SPEED locks are rare: their arps take the full pass. */
+        if(sequence!=arp_sequence[track] || kit!=arp_kit[track] || !r->source ||
+           r->generation!=arp_generation[track] || (arp_root_lock[track].mask&3u) || !p->mode ||
+           p->speed>=18 || r->clock.period!=arp_clock_periods[p->speed] ||
+           (r->clock.armed && r->clock.generation!=r->generation) ||
+           (arp_live[track] && (int)r->selector.count<=0))return;
+        flags|=arp_live[track]?1u<<track:ARP_STEADY_TRANSPORT;
+        if(first || (int)(r->clock.next-next)<0)next=r->clock.next;
+        if(r->finite && (!(flags&ARP_STEADY_FINITE) || (int)(r->until-until)<0)){until=r->until;flags|=ARP_STEADY_FINITE;}
+        first=0;
+    }
+    if(first)return;
+    arp_steady.running=arp_running;arp_steady.sequence=sequence;arp_steady.kit=kit;
+    arp_steady.next=next;arp_steady.until=until;arp_steady.flags=flags;arp_steady.valid=arp_steady.epoch;
+}
+/* arp_keyboard_sync of each live track: an unchanged held set returns its
+ * count, which the summary has checked. */
+static __attribute__((noinline)) int arp_steady_keys(arp_u32 live)
+{
+    do {
+        unsigned int track=arp_first_track(live);
+        const volatile arp_u32 *held=held_notes(track);const arp_u32 *mask=arp_voice[track].selector.mask;
+        live&=live-1;
+        if(held[0]!=mask[0] || held[1]!=mask[1] || held[2]!=mask[2] || held[3]!=mask[3])return 0;
+    }while(live);
+    return 1;
+}
+static __attribute__((noinline)) void arp_frame_tracks(void)
 {
     arp_u32 begin,tempo,sequence,kit,pending=arp_running;unsigned int track;
-    if(!pending)return;
     sequence=*(const volatile arp_u32 *)0x43bd8430u;kit=*(const volatile arp_u32 *)0x43bd843cu;
     begin=*(const volatile arp_u32 *)0x800046ecu;tempo=*(const volatile arp_u32 *)0x402d7360u;
+    arp_steady.valid=arp_steady.epoch-1u;
     while(pending){
         struct arp_runtime *r;
         track=arp_first_track(pending);pending&=pending-1;
@@ -212,14 +270,30 @@ static void arp_frame(void)
         }
         if(!r->source)arp_running&=~(1u<<track);
     }
+    arp_steady_build(sequence,kit);
+}
+static void arp_frame(void)
+{
+    const struct arp_steady_state *s=&arp_steady;
+    arp_u32 begin,tempo,pending=arp_running;
+    if(!pending)return;
+    begin=*(const volatile arp_u32 *)0x800046ecu;tempo=*(const volatile arp_u32 *)0x402d7360u;
+    if(s->valid==s->epoch && s->running==pending && s->sequence==*(const volatile arp_u32 *)0x43bd8430u &&
+       s->kit==*(const volatile arp_u32 *)0x43bd843cu && tempo-3600u<=32400u &&
+       (int)(s->next-(begin+2*tempo))>=0 && (!(s->flags&ARP_STEADY_FINITE) || (int)(begin-s->until)<0) &&
+       (!(s->flags&ARP_STEADY_TRANSPORT) || *(const volatile arp_u32 *)0x43bd83bcu==1) &&
+       (!(s->flags&ARP_STEADY_KEYS) || arp_steady_keys(s->flags&ARP_STEADY_KEYS)))return;
+    arp_frame_tracks();
 }
 static int arp_native(arp_u32 op,const arp_u32 *a,arp_u32 *result)
 {
     arp_u32 *e,before;const struct arp_settings *p;unsigned int i,track;
-    if(op==ST_NATIVE_SOUND_META){arp_sound_meta(a);changed_sound(a);return 0;}
+    if(op==ST_NATIVE_SOUND_META){arp_steady.epoch++;arp_sound_meta(a);changed_sound(a);return 0;}
     /* UI task: ARP's two TRIG pages (list item 37); a notification. */
     if(op==ST_NATIVE_PAGE_SYNC){if(a && a[0])arp_trig_sync((void *)a[0]);return 0;}
     if(op==ST_NATIVE_PAGE_LAYOUT)return arp_trig_layout(a,result);
+    /* Every other operation may change what a steady block depends on. */
+    arp_steady.epoch++;
     if(op==ST_NATIVE_TRIG){
         /* Only independent audio tracks reach the stock replay here. POLY
          * owns grouped tracks and must prepare their voices itself. */

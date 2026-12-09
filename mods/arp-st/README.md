@@ -1,6 +1,6 @@
 # Digitone ARP → Syntakt: experimental source port
 
-Desktop OS 1.42 version **1.11.1**.
+Desktop OS 1.42 version **1.11.2**.
 Core **2.9.2 / host API 22** supplies the active POLY track mask in both
 `M.MOD` and `P.MOD`. ARP's two TRIG pages are unavailable to a group's master
 and slaves. Independent audio tracks retain their ARP pages.
@@ -15,6 +15,24 @@ save is needed for the normal power-cycle mirror path.
 
 Current desktop target: **OS 1.42 / core 2.0**, including the latest remote main.
 See [the port notes](../../docs/OS142-PORT.md).
+
+## Steady blocks (1.11.2)
+
+In a block in which every running arp keeps its pattern, Kit, transport or
+held keys, settings and clock, and none is due, the full pass changes
+nothing. It still touched about forty lines of code in each such block, and
+the stock DSP evicts them all before the next one: about 1.4 points of MAIN
+while ARP plays, almost all of it instruction-cache misses. Now each full pass
+leaves a summary (the running tracks, their pattern and Kit, the earliest
+clock and gate end, whether the transport or held keys matter), and a block
+compares only the native values with it. ARP's own state changes only in the
+full pass and in `arp_native`, which advances the summary's epoch first.
+MODE or SPEED locks on the root keep the full pass. Outputs are unchanged.
+In the emulator, with ARP playing on several tracks: ARP's share of MAIN
+from 2,288 to 961 cycles per block (about 0.8 point); idle, one cache line.
+On the unit, a heavy pattern with many arps: MAIN 95 % -> 93 %.
+`tools/bench_st_arp_steady.py` compares every block with the previous build
+under random changes (docs/ARP-MAIN-PERFORMANCE.md).
 
 ## FUNC + YES and the track held with TRK (1.10.8)
 
