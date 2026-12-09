@@ -339,6 +339,15 @@ publish clears, query 6 answering 144 words under one checksum) and
 `test_st_cursor_publish.c` (the record `{454c4d01, fn}` found through the
 directory, nothing on an older core); UI API 10's `marks` in
 `test_st_machine_input.c`.
+Core 2.14's version 2 pool record: `test_st_pool.c` (the regressions'
+`project-pool`) writes keys from the real HZFS catalogue, binds them at boot,
+deletes a sample (its slot is retired and reads MISSING, its key kept across
+a later write) and uploads it again (a new id; the next sync loads it), reloads
+the saved record, shares one transfer between two positions, starts the
+library again after an erase (a key finds no file of another body), converts
+a version 1 record whose 1..64 are stock and whose file exists, keeps version 1
+for a missing file, a remapped 1..64, an unreadable library or stock in
+65..128, and checks the record's CRC.
 Disk, heap, semaphore, notification and mailbox delivery are boundaries, not a full
 RTOS boot or hardware validation. The host project-pool fixture additionally
 covers empty/oversized headers, missing disk, read/allocation failures, exact

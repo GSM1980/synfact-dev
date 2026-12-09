@@ -1,4 +1,21 @@
-# Syntakt core 2.13.0
+# Syntakt core 2.14.0
+
+**Pool samples named by content.** The project's pool record has a version 2:
+positions 1..64 are stock 1..64 and are no longer stored, and the 256 bytes
+they took hold a 32-bit key for each of positions 65..128, the body CRC32 the
+library catalogue keeps for every file. A sample deleted from the library and
+uploaded again (same name, same conversion) is found again by the project at
+the next load, boot or pool change. After a factory erase, a project no longer
+plays whichever new sample took its old id. The record keeps its 272 bytes at
+`f0`; version 1 records still load, and one whose 1..64 are stock and whose
+files the library holds becomes version 2 (saved with the project). Modules
+keep the u16 codes of host API 11; a key no file has reads as
+`CORE_POOL_MISSING`. An older core does not read version 2: it sees 65..128
+empty. The rules and the layout are in
+[SAMPLE-POOL.md](SAMPLE-POOL.md#project-record); the resident cost is
+1,664 bytes (63,656 free).
+
+## Core 2.13.0
 
 Host API 25 adds [MAIN pitch callbacks](../../docs/ADAPTING.md#syntakt-core-213-main-pitch)
 after the stock pitch loop and before digital and analog voice processing.

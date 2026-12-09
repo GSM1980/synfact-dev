@@ -379,8 +379,9 @@ Core 0.6 uses SMZ4 envelope word +24 as a feature mask (bit 0: generic project
 sample-pool v1), with all other bits rejected. Old banks with zero still work;
 old cores reject new feature requests. Multi-machine source manifests and the
 firmware-free generator are described in [SMZ4.md](../mods/core-st/SMZ4.md).
-The separate 128-position project record in header f0..200, its CRC/reference
-encoding and the core-owned AUDIO table are specified in
+The separate 128-position project record in header f0..200 (version 1 by id;
+version 2, core 2.14, by content), its CRC/reference encoding and the
+core-owned AUDIO table are specified in
 [SAMPLE-POOL.md](../mods/core-st/SAMPLE-POOL.md). None extends the machine file
 with filesystem implementation or arbitrary runtime patch plans.
 
