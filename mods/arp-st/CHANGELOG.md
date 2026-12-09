@@ -1,9 +1,14 @@
 # Changelog: ARP experiment
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.11.1.
+Generated from git history by `tools/changelog.py`. Latest version: 1.11.2.
+
+## 1.11.2 (2026-12-09)
+
+- ARP 1.11.2: steady blocks skip the full pass (`0dcec4b`, 2026-12-09)
 
 ## 1.11.1 (2026-11-28)
 
+- Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1 (`e030722`, 2026-12-09)
 - Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)
 - Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 - Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)

@@ -11,6 +11,11 @@
           "sha": "d4798d2",
           "date": "2026-12-09",
           "subject": "Core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1: no click on a POLY mode switch, stock LFO in M.MOD"
+        },
+        {
+          "sha": "e030722",
+          "date": "2026-12-09",
+          "subject": "Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1"
         }
       ]
     },

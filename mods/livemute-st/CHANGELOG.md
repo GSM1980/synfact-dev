@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.3.3.
 
 ## 0.3.3 (2026-12-07)
 
+- Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1 (`e030722`, 2026-12-09)
 - Group Micro Tune settings and align menu icons (`728235a`, 2026-12-07)
 - Update changelogs for the SETTINGS menu changes (`3ca5acd`, 2026-12-07)
 - Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)

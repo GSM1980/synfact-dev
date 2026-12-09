@@ -1,12 +1,28 @@
 {
   "id": "arp-st",
   "title": "ARP experiment",
-  "latest": "1.11.1",
+  "latest": "1.11.2",
   "entries": [
+    {
+      "version": "1.11.2",
+      "date": "2026-12-09",
+      "commits": [
+        {
+          "sha": "0dcec4b",
+          "date": "2026-12-09",
+          "subject": "ARP 1.11.2: steady blocks skip the full pass"
+        }
+      ]
+    },
     {
       "version": "1.11.1",
       "date": "2026-11-28",
       "commits": [
+        {
+          "sha": "e030722",
+          "date": "2026-12-09",
+          "subject": "Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1"
+        },
         {
           "sha": "4f21356",
           "date": "2026-12-07",
