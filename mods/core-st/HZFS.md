@@ -184,7 +184,9 @@ run with interrupts restored. Physical transfer/concurrency testing is pending.
 
 Core 0.13 reads both v1 and v2. Existing sample entries remain 64 bytes at
 `140h`; audio extents, body CRCs, flags, file IDs and the reserved association
-map retain their meanings. The project POOL record is unchanged.
+map retain their meanings. The project POOL record is unchanged. (Core 2.14's
+version 2 record names files by the body CRC an entry keeps; the catalogue
+format does not change. See [SAMPLE-POOL.md](SAMPLE-POOL.md#project-record).)
 
 For v2 the version word is 2, header `28h` is folder count (0..1024) and
 `2ch` is next monotonic folder ID. After the n sample entries come n big-endian

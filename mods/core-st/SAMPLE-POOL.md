@@ -40,6 +40,58 @@ It does not change the project size or the geometry of native sample slots.
 Reference 0 is empty; 1..64 identifies a native stock sample; `8000 | id`
 identifies an HZFS file. HZFS ids 1..32767 are representable in this record.
 The filesystem can contain larger ids, but those cannot be assigned here.
+
+### Version 2: samples named by content (core 2.14)
+
+An id says when a file was added, not what it holds: a sample deleted and
+uploaded again gets a new id, and after a factory erase the ids start at 1
+again, so an old project named whichever new sample took its id. Version 2
+names library samples by content, in the same place and size:
+
+| Offset relative to record | Field, big endian |
+|---|---|
+| `00` | `POOL` |
+| `04` | u16 version 2, u16 count 64 |
+| `08` | CRC32 of the 256 key bytes, seed `ffffffff` |
+| `0c` | reserved, zero |
+| `10..110` | 64 u32 keys for positions 65..128; 0 is empty |
+
+Positions 1..64 are stock 1..64 and are not stored. A key is the body CRC32
+(SAMP header and PCM) that the catalogue keeps for every file and checks at
+every load. The header holds 16 bytes of the name, so a sample uploaded again
+matches when it has the same name and the same conversion (a 48 kHz 16-bit
+WAV always converts the same; resampling may differ between tools). Renaming
+in the library does not change the key. Files with the same body are the same
+sample.
+
+- **Binding.** Whenever the core opens the library for the pool (boot, and every
+  sync that names a file: project load, Sample Manager, Recorder), it binds each
+  key to a file with that CRC. A position keeps the file it is bound to while
+  that file still has the key; otherwise it takes the first. A key no file has
+  is missing: the position stays empty and keeps its key, and a later sync
+  finds the sample once it is uploaded again. A different file with the same
+  CRC32 would be taken for it: about n / 2^32 for n files.
+- **Modules see u16 codes**, as before (`core_pool_read`/`core_pool_write`,
+  host API 11). A bound key reads as `8000 | id`; a missing one as
+  `CORE_POOL_MISSING` (`ffff`), which Sample Manager shows as MISSING.
+  Writing it back keeps the key; writing 0 empties the position. File id
+  `7fff` is never assigned to a position.
+- **Writing.** The core writes version 2 when the record can say everything:
+  stock 1..64 in place and a key for every file in 65..128 (a position that
+  keeps its file keeps its key; a new file's key is read from the library).
+  Otherwise it writes version 1, as before: a stock sample in 65..128, a
+  remapped 1..64, a library that cannot be read, a body CRC of 0.
+- **Version 1** records still load by id. At boot and at every sync, one whose
+  1..64 are stock and whose every file the library holds becomes version 2 in
+  working RAM; saving the project keeps it. One with a missing file or a
+  remapped 1..64 stays version 1. A version 1 project that already names the
+  wrong sample after a factory erase cannot be told apart, and is converted
+  with that sample.
+- **Older cores** do not read version 2: they see stock 1..64 and an empty
+  65..128, and their next save writes that. Going back to a core before 2.14
+  loses the assignments of projects saved since.
+- Project load copies a valid saved record as it is; the sync after it binds
+  the keys. Snapshot, validation and save copy the 272 bytes unchanged.
 An old project without a valid record maps positions 1..64 to stock samples
 1..64 and leaves 65..128 empty. From core 0.8.3 the live NEW PROJECT command
 also installs these defaults, replacing any valid record left by the previous
@@ -52,7 +104,8 @@ a pool materializes this record; project load and boot also create it in working
 RAM when absent. The user saves normally to retain it on disk.
 
 Existing valid pool records retain their previous assignments, including empty
-or remapped positions in 1..64; there is no automatic migration or relocation.
+or remapped positions in 1..64; there is no relocation. (Core 2.14 converts a
+version 1 record whose 1..64 are stock to version 2, above.)
 Future additions always use 65..128 and removal never edits 1..64. Thus old
 projects are preserved while newly initialized pools keep the stock identity map.
 Native TwinShot keeps its original 64 stock sources independently of this pool:

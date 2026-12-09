@@ -93,6 +93,22 @@ static void set_flags(u32 file,u32 flags)
         wr(disk[i]+32,0);wr(disk[i]+32,~core_crc_update(0,disk[i],len));
     }
 }
+/* Core 2.14: a library file's key (its body CRC), and a record as a core
+ * before 2.14 wrote it (version 1). */
+static u32 library_crc(u32 file)
+{
+    struct st_hzfs fs;struct st_sample_entry e;u32 r=0;
+    assert(core_hzfs_open(&fs,&core_hzfs_native_io)==1);if(find_file(&fs,file,&e))r=e.crc;
+    core_hzfs_close(&fs);return r;
+}
+static void legacy(u8 *project,const u16 *entries)
+{
+    u8 *p=project+CORE_POOL_OFFSET;u32 i;
+    for(i=0;i<128;i++){p[16+2*i]=entries[i]>>8;p[17+2*i]=(u8)entries[i];}
+    seal(p,POOL_V1);assert(core_pool_valid(project));
+}
+static u32 record_version(const u8 *project){return rd(project+CORE_POOL_OFFSET+4)>>16;}
+static u32 record_key(const u8 *project,u32 slot){return rd(project+CORE_POOL_OFFSET+16+4*(slot-64));}
 static void reset_state(void)
 {core_pool_boot_release();if(state)fw_free(state);state=0;stock_last=0xffffffffu;
  if(waves)fw_free(waves);waves=0;work=128;
@@ -210,7 +226,9 @@ int main(void)
      assert(stock_reads==before && !wave->ready);}
     reset_state();stock_lengths[0]=4;
     /* Two long samples independently build and persist envelopes at boot. */
-    assert(core_hzfs_put(&core_hzfs_native_io,"two",sizeof(sample),0,sample_source,0,&id)==1 && id==2);
+    /* Core 2.14: a second sample, not the same body: its header names it. */
+    {static unsigned char two[sizeof(sample)];memcpy(two,sample,sizeof(sample));memcpy(two+12,"two",3);
+     assert(core_hzfs_put(&core_hzfs_native_io,"two",sizeof(two),0,stereo_source,two,&id)==1 && id==2);}
     memset(PROJECT,0,512);core_pool_read(PROJECT,entries);entries[64]=0x8001;entries[65]=0x8002;
     core_pool_write(PROJECT,entries);core_pool_prepare();assert(state && state->files==2);
     {u32 before=wave_writes;
@@ -486,9 +504,102 @@ int main(void)
      core_pool_wave_idle(64,ST_MACHINE_WAVE_IDLE_FRAMES);assert(!wave->ready);
      core_pool_wave_idle(64,ST_MACHINE_WAVE_IDLE_FRAMES);
      assert(wave->ready==2 && wave->channels==2 && wave->hi[95]==32767 && wave->lo_r[95]==-32768);}
+    reset_state();
+    /* Core 2.14: version 2 records name library samples by their body CRC. */
+    {static unsigned char a[sizeof(sample)],b[sizeof(sample)],c[sizeof(sample)];
+     u32 ia,ib,ic,key_a,key_b;u8 record[CORE_POOL_RECORD];
+     memset(disk,0,sizeof(disk));assert(core_hzfs_ensure(&core_hzfs_native_io)==1);
+     memcpy(a,sample,sizeof(a));a[12]='a';memcpy(b,sample,sizeof(b));b[12]='b';
+     memcpy(c,sample,sizeof(c));c[12]='c';c[100]^=0x55;
+     assert(core_hzfs_put(&core_hzfs_native_io,"a",sizeof(a),0,stereo_source,a,&ia)==1);
+     assert(core_hzfs_put(&core_hzfs_native_io,"b",sizeof(b),0,stereo_source,b,&ib)==1);
+     key_a=library_crc(ia);key_b=library_crc(ib);assert(key_a && key_b && key_a!=key_b);
+     /* Stock alone, and stock with files: version 2, a key for each file. */
+     memset(PROJECT,0,512);core_pool_read(PROJECT,entries);core_pool_write(PROJECT,entries);
+     assert(core_pool_valid(PROJECT) && record_version(PROJECT)==2 && !record_key(PROJECT,64));
+     entries[64]=(u16)(CORE_POOL_HZ|ia);entries[65]=(u16)(CORE_POOL_HZ|ib);core_pool_write(PROJECT,entries);
+     assert(record_version(PROJECT)==2 && record_key(PROJECT,64)==key_a && record_key(PROJECT,65)==key_b);
+     /* Before any sync a key has no file yet. Boot binds and loads both. */
+     core_pool_read(PROJECT,entries);assert(entries[64]==CORE_POOL_MISSING && entries[65]==CORE_POOL_MISSING);
+     for(i=0;i<64;i++)assert(entries[i]==i+1);
+     core_pool_prepare();assert(state->files==2);
+     for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);core_pool_boot_release();
+     core_pool_read(PROJECT,entries);
+     assert(entries[64]==(CORE_POOL_HZ|ia) && entries[65]==(CORE_POOL_HZ|ib));
+     assert(state->frames[64]==1100 && state->frames[65]==1100 && state->file_crc[64]==key_a);
+     for(i=0;i<128;i++){receiver_table[2*i]=state->frames[i];receiver_table[2*i+1]=state->pointer[i];receiver_channels[i]=1;}
+     /* Delete sample a: the next sync retires it, and the slot reads MISSING
+      * while the record keeps its key. */
+     assert(core_hzfs_remove(&core_hzfs_native_io,ia)==1);
+     {u32 missing=core_pool_report[3];assert(core_pool_sync()==1 && core_pool_report[3]==missing+1);}
+     assert(!state->frames[64] && !receiver_table[128] && state->frames[65]==1100);
+     core_pool_read(PROJECT,entries);assert(entries[64]==CORE_POOL_MISSING && record_key(PROJECT,64)==key_a);
+     /* Another edit writes MISSING back: the key stays; the emptied slot goes. */
+     entries[65]=0;core_pool_write(PROJECT,entries);
+     assert(record_version(PROJECT)==2 && record_key(PROJECT,64)==key_a && !record_key(PROJECT,65));
+     assert(core_pool_sync()==1 && !state->frames[65] && !receiver_table[130]);
+     /* Upload a again: a new id, the same body. The next sync finds it. */
+     assert(core_hzfs_put(&core_hzfs_native_io,"a",sizeof(a),0,stereo_source,a,&ic)==1 && ic!=ia);
+     ui_files=0;ui_files_allowed=1;assert(core_pool_sync()==1);ui_files_allowed=0;
+     assert(ui_files==1 && state->code[64]==(CORE_POOL_HZ|ic) && state->frames[64]==1100 && receiver_table[128]==1100);
+     core_pool_read(PROJECT,entries);assert(entries[64]==(CORE_POOL_HZ|ic));
+     /* Project load takes the saved record as it is; its keys are bound again. */
+     memcpy(record,PROJECT+CORE_POOL_OFFSET,sizeof(record));
+     memset(project_sector,0,512);memcpy(project_sector+CORE_POOL_OFFSET,record,sizeof(record));
+     wr(project_sector,0xbeefbaceu);core_pool_empty(PROJECT);
+     core_pool_after_load(0,1);assert(!memcmp(PROJECT+CORE_POOL_OFFSET,record,sizeof(record)));
+     core_pool_read(PROJECT,entries);assert(entries[64]==(CORE_POOL_HZ|ic) && state->frames[64]==1100);
+     /* Two positions with the same sample share one file and one transfer. */
+     entries[65]=(u16)(CORE_POOL_HZ|ic);core_pool_write(PROJECT,entries);
+     assert(record_key(PROJECT,65)==key_a);
+     ui_files=0;ui_files_allowed=1;assert(core_pool_sync()==1);ui_files_allowed=0;
+     assert(!ui_files && state->pointer[65]==state->pointer[64] && state->frames[65]==1100);
+     /* The same body twice in the library (another catalogue name): a position
+      * keeps the file it was given while that file exists, then takes the other. */
+     {u32 twin;
+      assert(core_hzfs_put(&core_hzfs_native_io,"a copy",sizeof(a),0,stereo_source,a,&twin)==1 && library_crc(twin)==key_a);
+      core_pool_read(PROJECT,entries);entries[65]=(u16)(CORE_POOL_HZ|twin);core_pool_write(PROJECT,entries);
+      assert(record_key(PROJECT,65)==key_a);
+      ui_files_allowed=1;assert(core_pool_sync()==1);ui_files_allowed=0;
+      core_pool_read(PROJECT,entries);assert(entries[64]==(CORE_POOL_HZ|ic) && entries[65]==(CORE_POOL_HZ|twin));
+      assert(core_pool_sync()==1);core_pool_read(PROJECT,entries);assert(entries[65]==(CORE_POOL_HZ|twin));
+      assert(core_hzfs_remove(&core_hzfs_native_io,twin)==1);
+      ui_files_allowed=1;assert(core_pool_sync()==1);ui_files_allowed=0;
+      core_pool_read(PROJECT,entries);assert(entries[65]==(CORE_POOL_HZ|ic) && state->frames[65]==1100);}
+     reset_state();
+     /* A factory erase, then other uploads: ids start at 1 again. A key finds
+      * no file of another body, where an id would have named one. */
+     memset(disk,0,sizeof(disk));assert(core_hzfs_ensure(&core_hzfs_native_io)==1);
+     assert(core_hzfs_put(&core_hzfs_native_io,"c",sizeof(c),0,stereo_source,c,&id)==1 && id==1);
+     core_pool_prepare();assert(!state->files);
+     for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);core_pool_boot_release();
+     assert(!state->frames[64] && !state->frames[65] && record_key(PROJECT,64)==key_a);
+     core_pool_read(PROJECT,entries);assert(entries[64]==CORE_POOL_MISSING);
+     reset_state();
+     /* Version 1 records still load. One whose 1..64 are stock and whose files
+      * the library holds becomes version 2; any other stays as it is. */
+     for(i=0;i<128;i++)entries[i]=i<64?i+1:0;
+     entries[64]=0x8001;legacy(PROJECT,entries);
+     core_pool_prepare();assert(state->files==1 && record_version(PROJECT)==2 && record_key(PROJECT,64)==library_crc(1));
+     core_pool_read(PROJECT,entries);assert(entries[64]==0x8001);reset_state();
+     entries[65]=0x8009;legacy(PROJECT,entries);
+     core_pool_prepare();assert(state->files==1 && record_version(PROJECT)==1);
+     core_pool_read(PROJECT,entries);assert(entries[64]==0x8001 && entries[65]==0x8009);reset_state();
+     entries[65]=0;entries[0]=2;legacy(PROJECT,entries);
+     core_pool_prepare();assert(state->files==1 && record_version(PROJECT)==1);
+     core_pool_read(PROJECT,entries);assert(entries[0]==2 && entries[64]==0x8001);reset_state();
+     /* A file whose key cannot be read is written as version 1, as before. */
+     entries[0]=1;io_fail=1;core_pool_write(PROJECT,entries);io_fail=0;
+     assert(record_version(PROJECT)==1);core_pool_read(PROJECT,entries);assert(entries[64]==0x8001);
+     /* Stock in 65..128 needs version 1 too. */
+     entries[64]=5;core_pool_write(PROJECT,entries);assert(record_version(PROJECT)==1);
+     /* Version 2 is checked: a changed key fails the record's CRC. */
+     entries[64]=0x8001;core_pool_write(PROJECT,entries);assert(record_version(PROJECT)==2);
+     PROJECT[CORE_POOL_OFFSET+16]^=1;assert(!core_pool_valid(PROJECT));
+     PROJECT[CORE_POOL_OFFSET+16]^=1;assert(core_pool_valid(PROJECT));}
     reset_state();assert(VirtualFree((void *)(CORE_POOL_PCM&~0xffffu),0,MEM_RELEASE));
     if(waves)fw_free(waves);if(saved_record)fw_free(saved_record);assert(!live);
     assert(VirtualFree(project_ram,0,MEM_RELEASE));
     assert(VirtualFree((void *)0x10000000u,0,MEM_RELEASE));assert(VirtualFree((void *)0x43bd0000u,0,MEM_RELEASE));
-    puts("PASS: project pool codecs/migration, snapshot/validation, stock preservation, boot page mapping, full long-sample CRC, shared transfer, a stereo entry and a wavetable entry (and its levels read back)");return 0;
+    puts("PASS: project pool codecs/migration, version 2 content keys (delete and upload again, factory erase, legacy conversion), snapshot/validation, stock preservation, boot page mapping, full long-sample CRC, shared transfer, a stereo entry and a wavetable entry (and its levels read back)");return 0;
 }

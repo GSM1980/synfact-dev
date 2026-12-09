@@ -8,6 +8,10 @@
  * Core 2.8: an entry with flag ST_HZ_WAVETABLE and a canonical count
  * (wavetable.h) is a mono wavetable. Its kind byte is 0x81 on both CPUs and
  * travels in bit 9 of the slot; its frames and bytes are a mono sample's.
+ * Core 2.14: a version 2 project record names library samples by content (the
+ * body CRC32 the catalogue keeps), so a sample deleted and uploaded again is
+ * found again. Modules still see u16 codes: the core binds each key to the
+ * file id it resolves to (SAMPLE-POOL.md, "Project record").
  */
 #include "sample-pool.h"
 #include "crc.h"
@@ -19,6 +23,8 @@ typedef pool_u8 u8;typedef pool_u16 u16;typedef pool_u32 u32;
 #define STOCK_AUDIO 0x4004f750u
 #define WIRE_FIRST 0x8001u  /* core 2.2: CORE_POOL_AUDIO is page 8001 */
 #define IMAGE_MAGIC 0x454c5031u
+#define POOL_V1 0x00010080u  /* version 1, 128 u16 references */
+#define POOL_V2 0x00020040u  /* version 2, 64 u32 keys for positions 65..128 */
 extern void *fw_malloc(u32);extern void fw_free(void *);
 extern int fw_mmc_read(u32,u32,void *);
 extern u32 fw_mmc_ready[],fw_mmc_sectors[];
@@ -37,6 +43,7 @@ struct pool_state {
     u32 files,data_pages,last_ordinal,boot_finished,seq,fault,query,query_age;
     struct st_machine_cursor cursors[16];   /* core 2.8: 8 + t is track t's second */
     struct st_machine_marks marks[8];       /* core 2.11: each digital track's display marks */
+    u32 key[64];u16 bound[64];   /* core 2.14: PROJECT's keys, 65..128, and their codes or MISSING */
 };
 static struct pool_state *state;
 /* TASK-only boot scratch. No aggregate PCM allocation or fixed native blob.
@@ -59,24 +66,125 @@ extern void *fw_memcpy(void *,const void *,u32),*fw_memset(void *,int,u32);
 static u32 adler(const u8 *p,u32 n)
 {u32 a=1,b=0;while(n--){a+=*p++;if(a>=65521)a-=65521;b+=a;if(b>=65521)b-=65521;}return b<<16|a;}
 int core_pool_available(void){return rd(core_pool_image)==IMAGE_MAGIC && rd(core_pool_image+4)==4096;}
+static u32 rd16(const u8 *p){return (u32)p[0]<<8|p[1];}
+/* Version 1: 128 u16 references. Version 2 (core 2.14): positions 1..64 are
+ * stock 1..64 and not stored; 64 u32 keys for 65..128, 0 empty. */
 CORE_HOT int core_pool_valid(const u8 *project)
 {
-    const u8 *p=project+CORE_POOL_OFFSET;u32 i,v;
-    if(rd(p)!=0x504f4f4c || rd(p+4)!=0x00010080u || rd(p+8)!=~crc(0,p+16,256))return 0;
-    for(i=0;i<128;i++){v=(u32)p[16+2*i]<<8|p[17+2*i];
+    const u8 *p=project+CORE_POOL_OFFSET;u32 i,v,h=rd(p+4);
+    if(rd(p)!=0x504f4f4c || (h!=POOL_V1 && h!=POOL_V2) || rd(p+8)!=~crc(0,p+16,256))return 0;
+    if(h==POOL_V1)for(i=0;i<128;i++){v=rd16(p+16+2*i);
         if(v>64 && (!(v&CORE_POOL_HZ) || v==CORE_POOL_HZ))return 0;
-    }return 1;
+    }
+    return 1;
+}
+static int is_v2(const u8 *project)
+{return core_pool_valid(project) && rd(project+CORE_POOL_OFFSET+4)==POOL_V2;}
+/* A key's code: PROJECT's binding of that position first, then any position's.
+ * A key no sync has found in the library reads as CORE_POOL_MISSING. */
+static u32 bound_code(u32 slot,u32 key)
+{
+    u32 j;if(!key)return 0;if(!state)return CORE_POOL_MISSING;
+    if(state->key[slot]==key)return state->bound[slot];
+    for(j=0;j<64;j++)if(state->key[j]==key)return state->bound[j];
+    return CORE_POOL_MISSING;
 }
 void core_pool_read(const u8 *project,u16 *out)
 {
-    u32 i;if(!core_pool_valid(project)){for(i=0;i<128;i++)out[i]=i<64?i+1:0;return;}
-    for(i=0;i<128;i++)out[i]=(u16)((u32)project[CORE_POOL_OFFSET+16+2*i]<<8|project[CORE_POOL_OFFSET+17+2*i]);
+    const u8 *p=project+CORE_POOL_OFFSET;u32 i;
+    if(!core_pool_valid(project)){for(i=0;i<128;i++)out[i]=i<64?i+1:0;return;}
+    if(rd(p+4)==POOL_V2){
+        for(i=0;i<64;i++){out[i]=(u16)(i+1);out[64+i]=(u16)bound_code(i,rd(p+16+4*i));}
+        return;
+    }
+    for(i=0;i<128;i++)out[i]=(u16)rd16(p+16+2*i);
 }
-void core_pool_write(u8 *project,const u16 *entries)
+static void seal(u8 *p,u32 header)
+{wr(p,0x504f4f4c);wr(p+4,header);wr(p+8,~crc(0,p+16,256));wr(p+12,0);}
+static void write_v2(u8 *project,const u32 *keys,const u16 *codes)
 {
     u8 *p=project+CORE_POOL_OFFSET;u32 i;
+    for(i=0;i<64;i++){wr(p+16+4*i,keys[i]);
+        if(state && project==PROJECT){state->key[i]=keys[i];state->bound[i]=keys[i]?codes[i]:0;}}
+    seal(p,POOL_V2);
+}
+static int find_file(struct st_hzfs *fs,u32 id,struct st_sample_entry *out);
+/* Version 2 when it can say everything: stock 1..64 in place, and for each
+ * file in 65..128 a key. A position this record already binds keeps its key;
+ * a new file's key is its body CRC, read from the library. MISSING keeps the
+ * key the record holds there. Otherwise version 1, as before core 2.14. */
+void core_pool_write(u8 *project,const u16 *entries)
+{
+    u8 *p=project+CORE_POOL_OFFSET;u32 keys[64],i,n,old=is_v2(project),ok=1;u16 codes[64];
+    struct st_hzfs fs;struct st_sample_entry e;int opened=0;
+    for(i=0;i<64;i++)if(entries[i]!=i+1)ok=0;
+    for(i=0;ok && i<64;i++){
+        n=entries[64+i];keys[i]=0;codes[i]=(u16)n;
+        if(!n)continue;
+        if(n==CORE_POOL_MISSING){
+            if(old)keys[i]=rd(p+16+4*i);
+            if(!keys[i] && state && project==PROJECT && state->bound[i]==n)keys[i]=state->key[i];
+            continue;
+        }
+        if(!(n&CORE_POOL_HZ)){ok=0;break;}
+        if(state && project==PROJECT && state->bound[i]==n && state->key[i]){keys[i]=state->key[i];continue;}
+        if(!opened)opened=core_hzfs_open(&fs,&core_hzfs_native_io)==1?1:-1;
+        if(opened<0 || !find_file(&fs,n&0x7fff,&e) || !e.crc){ok=0;break;}
+        keys[i]=e.crc;
+    }
+    if(opened>0)core_hzfs_close(&fs);
+    if(ok){write_v2(project,keys,codes);return;}
     for(i=0;i<128;i++){p[16+2*i]=entries[i]>>8;p[17+2*i]=(u8)entries[i];}
-    wr(p,0x504f4f4c);wr(p+4,0x00010080);wr(p+8,~crc(0,p+16,256));wr(p+12,0);
+    seal(p,POOL_V1);
+}
+/* Has the record a library file to look for: a key, or a version 1 code? */
+static int names_files(void)
+{
+    const u8 *p=PROJECT+CORE_POOL_OFFSET;u32 i;
+    if(!core_pool_valid(PROJECT))return 0;
+    for(i=0;i<64;i++)if(rd(p+4)==POOL_V2?rd(p+16+4*i)!=0:(rd16(p+16+2*(64+i))&CORE_POOL_HZ)!=0)return 1;
+    if(rd(p+4)==POOL_V1)for(i=0;i<64;i++)if(rd16(p+16+2*i)&CORE_POOL_HZ)return 1;
+    return 0;
+}
+/* With the library open: bind each key of a version 2 PROJECT record to a
+ * file whose body CRC it is, or MISSING. A position keeps the file it is bound
+ * to while that file still has the key (the first pass); otherwise it takes
+ * the first such file (files with the same body are the same sample). A
+ * version 1 record whose 1..64 are stock and whose every file the library
+ * holds becomes version 2 (the user saves to keep it); any other stays as it
+ * is. Works in the binding table itself: sync's stack is already deep. */
+static __attribute__((noinline)) void resolve(struct st_hzfs *fs)
+{
+    const u8 *p=PROJECT+CORE_POOL_OFFSET;u32 i,k,n,v2,key,pass,kept[2]={0,0};
+    u32 *keys;u16 *codes;struct st_sample_entry e;
+    if(!state || !core_pool_valid(PROJECT))return;
+    keys=state->key;codes=state->bound;v2=rd(p+4)==POOL_V2;
+    if(!v2)for(i=0;i<64;i++){
+        n=rd16(p+16+2*(64+i));
+        if(rd16(p+16+2*i)!=i+1 || (n && (!(n&CORE_POOL_HZ) || n==CORE_POOL_MISSING)))return;
+    }
+    for(i=0;i<64;i++){
+        if(!v2){keys[i]=0;codes[i]=(u16)rd16(p+16+2*(64+i));continue;}
+        key=rd(p+16+4*i);
+        if(!key)codes[i]=0;else if(keys[i]!=key)codes[i]=CORE_POOL_MISSING;
+        keys[i]=key;
+    }
+    for(pass=0;pass<2;pass++){
+        if(pass)for(i=0;i<64;i++)if(keys[i] && !(kept[i>>5]>>(i&31)&1))codes[i]=CORE_POOL_MISSING;
+        for(k=0;k<core_hzfs_count(fs);k++){
+            if(core_hzfs_entry(fs,k,&e)!=1 || !e.crc || !e.frames || e.id>=0x7fff)continue;
+            for(i=0;i<64;i++){
+                if(!v2){if(codes[i]==(CORE_POOL_HZ|e.id))keys[i]=e.crc;continue;}
+                if(keys[i]!=e.crc)continue;
+                if(!pass){if(codes[i]==(CORE_POOL_HZ|e.id))kept[i>>5]|=1u<<(i&31);}
+                else if(codes[i]==CORE_POOL_MISSING)codes[i]=(u16)(CORE_POOL_HZ|e.id);
+            }
+        }
+        if(!v2)break;
+    }
+    if(v2)return;
+    for(i=0;i<64;i++)if(codes[i] && !keys[i])return;
+    write_v2(PROJECT,keys,codes);
 }
 extern int core_parameter_provider(u32,u32 *,void *,u32 *);
 CORE_HOT void core_pool_empty(u8 *p)
@@ -115,7 +223,7 @@ void core_pool_before_save(void *object,u32 slot)
     if(cached!=PROJECT)cp(cached+CORE_POOL_OFFSET,PROJECT+CORE_POOL_OFFSET,CORE_POOL_RECORD);
 }
 static int find_file(struct st_hzfs *fs,u32 id,struct st_sample_entry *out)
-{u32 i;for(i=0;i<core_hzfs_count(fs);i++)if(core_hzfs_entry(fs,i,out)==1 && out->id==id)return 1;return 0;}
+{u32 i;if(id>=0x7fff)return 0;for(i=0;i<core_hzfs_count(fs);i++)if(core_hzfs_entry(fs,i,out)==1 && out->id==id)return 1;return 0;}
 /* A slot's kind: 1 mono, 2 stereo, ST_POOL_KIND_WAVETABLE (mono samples).
  * frames: frame pairs for a stereo slot; bytes: what the slot's PCM spans. */
 static u32 kind_count(u32 k){return k==2?2:1;}
@@ -171,9 +279,10 @@ void core_pool_prepare(void)
     core_pool_stock_bytes=pos;
     if(!core_pool_available())return;
     cp(state->image,core_pool_image,core_pool_image_bytes);  /* the rest stays zero until the service pages */
-    core_pool_read(PROJECT,state->wanted);
-    if(!core_pool_valid(PROJECT))core_pool_write(PROJECT,state->wanted);
+    if(!core_pool_valid(PROJECT)){core_pool_read(PROJECT,state->wanted);core_pool_write(PROJECT,state->wanted);}
     opened=core_hzfs_open(&fs,&core_hzfs_native_io)==1;
+    if(opened)resolve(&fs);
+    core_pool_read(PROJECT,state->wanted);
     for(i=0;i<128;i++){
         n=state->wanted[i];state->code[i]=n;
         if(n && n<=64){entry(i,state->stock_frames[n-1],state->stock_pointer[n-1],1);continue;}
@@ -327,12 +436,13 @@ struct stream {u8 buffer[992];u32 used,dst,total,done;};
  * no longer holds (a factory erase, then new uploads, or none) is missing, as
  * at boot: its slot stays empty and a later sync tries it again. It no longer
  * fails the whole pool. A read or corruption error still does. */
+static void open_library(struct st_hzfs *fs,int *opened)
+{int r;if(!*opened){r=core_hzfs_open(fs,&core_hzfs_native_io);*opened=r==1?1:r==ST_HZ_ABSENT?-1:-2;}}
 static int library_file(struct st_hzfs *fs,int *opened,u32 n,struct st_sample_entry *e)
 {
-    int r;
-    if(!*opened){r=core_hzfs_open(fs,&core_hzfs_native_io);*opened=r==1?1:r==ST_HZ_ABSENT?-1:-2;}
+    open_library(fs,opened);
     if(*opened==-2)return -1;
-    return *opened>0 && find_file(fs,n&0x7fff,e) && e->frames;
+    return *opened>0 && find_file(fs,n&0x7fff,e) && e->frames;  /* MISSING: id 7fff, never found */
 }
 /* Dry-run the same first-fit allocation/order as sync, including holes,
  * aliases and page padding. Refuse before RETIRE/BEGIN can change AUDIO. */
@@ -394,6 +504,9 @@ int core_pool_sync(void)
      if(m[0]==0x48543133u && seq)for(i=0;i<200 && (m[6]>>16)!=seq;i++)sleep();
      if(m[0]==0x48543133u && seq && (m[6]>>16)!=seq){core_pool_busy=0;return -1;}}
     core_pool_query_owner=0;
+    /* Core 2.14: bind keys again at every sync that names a file, so a sample
+     * uploaded again since is found, and a changed library is followed. */
+    if(names_files()){open_library(&fs,&opened);if(opened>0)resolve(&fs);}
     core_pool_read(PROJECT,state->wanted);
     result=preflight(&fs,&opened);if(result!=1)goto done;
     for(i=0;i<128;i++)if(state->wanted[i]!=state->code[i]){
@@ -442,7 +555,9 @@ void core_pool_after_load(u32 index,u32 ok)
     u8 head[512];u16 entries[128];
     if(!(ok&255) || index>=128)return;
     if(!fw_mmc_read((index+0x40u)*0x2000u,512,head) && rd(head)==0xbeefbaceu){
-        core_pool_read(head,entries);core_pool_write(PROJECT,entries);
+        /* The record as saved: its keys are bound by the sync below. */
+        if(core_pool_valid(head))cp(PROJECT+CORE_POOL_OFFSET,head+CORE_POOL_OFFSET,CORE_POOL_RECORD);
+        else {core_pool_read(head,entries);core_pool_write(PROJECT,entries);}
     }
     core_pool_sync();
 }

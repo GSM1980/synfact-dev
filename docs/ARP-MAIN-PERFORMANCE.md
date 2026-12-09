@@ -2,6 +2,73 @@
 
 Release versions and development labels: see [the consolidated MAIN release](MAIN-OPTIMIZATION-RELEASE.md). Numbers in the measurements below identify historical development iterations.
 
+## ARP 1.11.2: steady blocks (2026-12-09)
+
+**What ARP costs.** analog-emu with the cache model (cycles = 0.85 x
+instructions + 40 x misses), core 2.14.0, the normal bank, the default
+project with four trigs per track, trig LEN long and ARP CYCL at 1/16 on
+several tracks, playing (2,250 blocks):
+
+| | MAIN | ARP's share (cycles per block) |
+|---|---:|---:|
+| ARP OFF, same project | 66.2 % | 170 (idle callback) |
+| ARP 1.11.1 playing | 67.6 % | 2,288: `arp_frame` 1,457, `arp_runtime_frame` 452, `arp_effective` 157 |
+| ARP 1.11.2 playing | 66.6 % | 961: the block test 626, the rest UI and native hooks |
+
+Of the 2,288 cycles, about 1,700 were instruction-cache misses (about 42
+lines a block, `arp_frame` alone 29) for some 230 instructions: between two
+blocks the stock DSP evicts all of it. A note was due in about 1 % of the
+blocks; in the others the full pass changed nothing.
+
+**The change.** After each full pass, `arp_steady_build` records what a
+steady block depends on (module.c): the running tracks, the pattern and Kit
+they were started on, whether a sequenced track needs the transport running,
+the live tracks whose held keys must stay the same, the earliest clock of all
+tracks and the earliest end of a finite gate. The other conditions of the
+full pass (sources, generations, MODE, SPEED, periods, clock generations,
+held counts) are ARP's own state, which changes only in the full pass and in
+`arp_native`; `arp_native` advances the summary's epoch first, for every
+operation but the two TRIG page notifications, which only draw. A block
+whose native values (pattern, Kit, tempo range, transport, held keys) match
+and whose [begin, end) ends before the earliest clock and gate end returns;
+any other block runs the unchanged full pass, which rebuilds the summary.
+MODE or SPEED locks on the root are rare and keep the full pass. The full
+pass reads the native values itself, so the block test saves one register
+and jumps to it. The summary and its epoch are one aligned 32-byte record.
+
+**Measured** by putting the 1.11.2 code into the same emulator snapshot as
+1.11.1 (the code at a free address, the callback and `arp_native` entries
+redirected), so both runs start from the same state: ARP 2,288 -> 961 cycles
+per block, MAIN 67.6 % -> 66.6 %; the full pass ran in 1.3 % of the blocks.
+The candidate builds of the same code through the panel did not reach the
+same state (presses are lost at different times), so they are not compared.
+Idle (no arp running) the callback reads one word and returns, as before.
+On the unit (core 2.14.0, same core file): a heavy pattern with many arps
+went from 95 % to 93 % MAIN with 1.11.2.
+The C test before this one (every condition of every track, every block)
+saved 0.38 point, in assembly 0.49: it still touched about 21 lines.
+
+**Exactness.** `tools/bench_st_arp_steady.py` runs both banks' real
+`arp_frame` in the analog fixture for 1,500 consecutive blocks per run, with
+1, 3 and 12 sequenced or live arps at fast speeds, and the same random
+changes on random blocks: tempo in and out of range, pattern, Kit, transport,
+held keys, root locks, MIDI-owned tracks, new roots and jumps in time. After
+every block the complete ARP state, templates, pools, emitted notes and
+native note effects are equal. The fixture writes root locks directly, as
+NOTE_ACCEPT does, and advances the epoch as `arp_native` does.
+
+The 1.11 benches (`bench_st_arp_main.py` and the others) still write the
+tempo, pattern, Kit, transport and held-note sets at their OS 1.41 addresses
+(402d7010, 43bd7430, 43bd743c, 43bd73bc, 4553f6e0), so their transitions no
+longer change what ARP reads, and their final STOP faults on the current core
+(also with main against itself). The steady bench uses the OS 1.42 addresses.
+The ARP emulator tests that run on main (keyboard, live producer, generator,
+mute, native stack) give the same results with 1.11.2, apart from their
+callback instruction counts. Those count the first block after the arp was
+set up, which runs the full pass and then builds the summary: with nothing
+due 130 -> 248 (generator) and 148 -> 263 (keyboard), with a note due
+672 -> 807 and 527 -> 659. The blocks after it take the block test alone.
+
 2026-11-12. Continue in the existing private `perf/lfo3-main` worktree based
 on main `e4af43a3a522846aba224a181d5813e42f5dd827`. The reference contains
 ARP 1.9, the owner's tested samplers 1.4.5 and LFO3 1.4. The candidate is

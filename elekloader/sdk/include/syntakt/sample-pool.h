@@ -32,6 +32,10 @@ void core_pool_stock_changed(pool_u32 address);
 #define CORE_POOL_OFFSET 0xf0u
 #define CORE_POOL_RECORD 0x110u
 #define CORE_POOL_HZ 0x8000u
+/* Core 2.14: the code of a position whose key (version 2 record) no library
+ * file has. Writing it back keeps the key; writing 0 empties the position.
+ * File id 7fff is therefore never assigned to a position. */
+#define CORE_POOL_MISSING 0xffffu
 /* Core 2.2: sample store pages 8001..ff40, above AUDIO's own page 8000; the 64
  * KiB below 48000000 are the AUDIO stack's (docs/AUDIO-MEMORY-MAP.md). */
 #define CORE_POOL_AUDIO 0x4404ff50u

@@ -72,6 +72,10 @@ static u32 zero_all[TRACKS*ENTRIES] __attribute__((aligned(16)));
 static u32 sparse_track_mask;
 static u16 zero_offset[TRACKS] __attribute__((aligned(4)));
 static u32 zero_track_mask,check_mask,capture_mask;
+/* 1.2.8: tracks that a cache scope change returned to the cache. They were not
+ * scanned while excluded, so the next pass rebuilds them from their raw
+ * entries, without counting that as an unknown writer. */
+static u32 forced_tracks;
 /* What the per-block leaf entries read, in one record in the order they read
  * it: one base register and three data lines instead of ten scattered longs.
  * The assembly below uses these offsets; the layout check keeps them. */
@@ -145,17 +149,37 @@ static void build_track(u32 t)
     }
     for(g=t==12u?1u:0u;g<GROUPS;g++)if(active_groups[t]&(1u<<g))source_shadow[t][g]=source(t,g);
 }
+/* The projection lists, in track order, from the enabled tracks' own lists. */
+static void relist(void)
+{
+    u32 t,k;
+    active_track_mask=zero_track_mask=total_used=0;active_count=zero_count=0;zero_all_count=0;sparse_track_mask=0;
+    for(t=0;t<TRACKS;t++){
+        if(!(enabled_tracks&(1u<<t)))continue;
+        if(active_groups[t]){active_track_mask|=1u<<t;active_ids[active_count++]=(u8)t;}
+        if(zero_used[t]){zero_track_mask|=1u<<t;zero_ids[zero_count++]=(u8)t;}
+        if(sparse_safe[t])sparse_track_mask|=1u<<t;
+        total_used+=(u32)used[t]+(u32)zero_used[t];
+        zero_offset[t]=(u16)zero_all_count;
+        for(k=0;k<zero_used[t];k++)zero_all[zero_all_count++]=zero_dest[t][k];
+    }
+#ifndef SKIP_HOST
+    modulation_skip_decider=unsafe_mask || total_used>DEST_LIMIT?modulation_skip_stock_decide:
+        active_track_mask?modulation_skip_decide:modulation_skip_zero_decide;
+#endif
+}
 /* The writer supplies a track hint. Scan its 24 entries on publication;
- * every 64th block still scans all 312 to catch any unobserved writer. */
-static __attribute__((noinline)) u32 refresh_machine(u32 scan)
+ * every 64th block still scans all 312 to catch any unobserved writer.
+ * force: tracks rebuilt whatever their shadow holds (scope changes). */
+static __attribute__((noinline)) u32 refresh_machine(u32 scan,u32 force)
 {
     u32 t,k,v,any,changed=0,bit,at;
-    scan&=enabled_tracks;
+    scan=(scan|force)&enabled_tracks;
     for(t=0;t<TRACKS;t++){
         bit=1u<<t;if(!(scan&bit))continue;any=0;at=raw_address(t);
         for(k=0;k<ENTRIES;k++){
             v=SKIP_R32(at+4u*k);any|=v;
-            if(!raw_ready || raw_shadow[t][k]!=v){raw_shadow[t][k]=v;changed|=bit;}
+            if(!raw_ready || (force&bit) || raw_shadow[t][k]!=v){raw_shadow[t][k]=v;changed|=bit;}
         }
         if(changed&bit){
             if(any)build_track(t);
@@ -165,22 +189,7 @@ static __attribute__((noinline)) u32 refresh_machine(u32 scan)
             }
         }
     }
-    if(changed){
-        active_track_mask=zero_track_mask=total_used=0;active_count=zero_count=0;zero_all_count=0;sparse_track_mask=0;
-        for(t=0;t<TRACKS;t++){
-            if(!(enabled_tracks&(1u<<t)))continue;
-            if(active_groups[t]){active_track_mask|=1u<<t;active_ids[active_count++]=(u8)t;}
-            if(zero_used[t]){zero_track_mask|=1u<<t;zero_ids[zero_count++]=(u8)t;}
-            if(sparse_safe[t])sparse_track_mask|=1u<<t;
-            total_used+=(u32)used[t]+(u32)zero_used[t];
-            zero_offset[t]=(u16)zero_all_count;
-            for(k=0;k<zero_used[t];k++)zero_all[zero_all_count++]=zero_dest[t][k];
-        }
-#ifndef SKIP_HOST
-        modulation_skip_decider=unsafe_mask || total_used>DEST_LIMIT?modulation_skip_stock_decide:
-            active_track_mask?modulation_skip_decide:modulation_skip_zero_decide;
-#endif
-    }
+    if(changed)relist();
     raw_ready=1;valid_mask&=~changed;
     return changed;
 }
@@ -295,20 +304,21 @@ void modulation_skip_sparse(u32 working)
  * the guarded kernel, or a single native source group for dirty tracks. */
 u32 modulation_skip_decide(u32 working)
 {
-    u32 dirty,changed=0,writes,written,periodic,scan=0,t;
+    u32 dirty,changed=0,writes,written,periodic,scan=0,t,force;
     if(modulation_skip_mode!=VERIFY && modulation_skip_mode!=ON)return RUN_STOCK;
     if(working!=WORKING){valid_mask=0;return RUN_STOCK;}
     modulation_skip_blocks++;
     writes=modulation_skip_machine_writes;written=writes!=machine_seen;machine_seen=writes;
     periodic=!(++ticks_irq%CHECK_EVERY);
-    if(written || !raw_ready || modulation_skip_mode==VERIFY || periodic){
+    if(written || !raw_ready || modulation_skip_mode==VERIFY || periodic || forced_tracks){
         u32 had_raw=raw_ready;
+        force=forced_tracks;forced_tracks=0;
         for(t=0;t<TRACKS;t++)if(modulation_skip_machine_dirty[t]){
             scan|=1u<<t;modulation_skip_machine_dirty[t]=0;
         }
-        if(!raw_ready || modulation_skip_mode==VERIFY || periodic || !scan)scan=ALL_TRACKS;
-        changed=refresh_machine(scan);
-        if(changed && !written && had_raw){
+        if(!raw_ready || modulation_skip_mode==VERIFY || periodic || (written && !scan))scan=ALL_TRACKS;
+        changed=refresh_machine(scan,force);
+        if((changed&~force) && !written && had_raw){
             modulation_skip_errors++;
             if(modulation_skip_mode==ON){modulation_skip_mode=OFF;valid_mask=0;return RUN_STOCK;}
         }
@@ -562,8 +572,12 @@ __asm__(
 "        rts\n");
 #endif
 
-/* POLY's mode and track list change under the native exclusion. Rebuild the
- * cache in its next pass, including tracks returning to independent mode. */
+/* POLY's mode and track list change under the native exclusion. 1.2.8: only
+ * the tracks whose bit changes are rebuilt. Leaving tracks drop out of the
+ * lists now; returning tracks are emptied, their cached results invalidated,
+ * and rebuilt from their raw entries in the next pass, which then runs only
+ * them. The other tracks keep their cache (before 1.2.8 every track was
+ * rebuilt and the whole matrix ran natively: a spike on that block). */
 static void modulation_cache_scope(u32 shared,void (*native)(u32));
 #ifndef SKIP_HOST
 static void (*shared_native)(u32);
@@ -585,16 +599,23 @@ static const struct st_modulation_cache modulation_cache={modulation_cache_scope
 
 static void modulation_cache_scope(u32 shared,void (*native)(u32))
 {
-    u32 enabled=ALL_TRACKS&~shared;
+    u32 enabled=ALL_TRACKS&~shared,grown,t;
 #ifndef SKIP_HOST
     shared_native=native;
 #else
     (void)native;
 #endif
     if(enabled==enabled_tracks)return;
+    grown=enabled&~enabled_tracks;
     enabled_tracks=enabled;
     unsafe_mask&=enabled;
-    raw_ready=valid_mask=0;
+    if(!raw_ready){valid_mask=0;return;}
+    for(t=0;t<TRACKS;t++)if(grown&(1u<<t)){
+        used[t]=zero_used[t]=0;active_groups[t]=0;sparse_safe[t]=0;
+    }
+    forced_tracks=(forced_tracks|grown)&enabled;
+    valid_mask&=enabled&~grown;
+    relist();
 }
 
 /* ---- install and UI */
