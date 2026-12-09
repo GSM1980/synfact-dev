@@ -11,6 +11,11 @@
           "sha": "97318ea",
           "date": "2026-12-07",
           "subject": "Mix fast 0.2: write silent buses directly"
+        },
+        {
+          "sha": "4f21356",
+          "date": "2026-12-07",
+          "subject": "Changelogs: mix-fast 0.2"
         }
       ]
     },

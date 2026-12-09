@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.6.2.
 
 ## 1.6.2 (2026-11-24)
 
+- Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)
 - Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 - Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)
 - Core 2.12.1: prepare sample waveforms during AUDIO loads (`44b9120`, 2026-12-05)

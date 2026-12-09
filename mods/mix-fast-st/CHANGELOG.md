@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.2.
 ## 0.2 (2026-12-07)
 
 - Mix fast 0.2: write silent buses directly (`97318ea`, 2026-12-07)
+- Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)
 
 ## 0.1 (2026-11-19)
 

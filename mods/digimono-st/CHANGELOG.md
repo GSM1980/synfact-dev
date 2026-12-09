@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.9.0.
 
 ## 0.9.0 (2026-12-02)
 
+- Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)
 - Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 - Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)
 - Match the SY MnM donor recipe to the 0.9 release build (`cdd4125`, 2026-12-06)

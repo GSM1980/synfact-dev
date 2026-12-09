@@ -1,8 +1,24 @@
 {
   "id": "core",
   "title": "core",
-  "latest": "2.13.0",
+  "latest": "2.14.0",
   "entries": [
+    {
+      "version": "2.14.0",
+      "date": "2026-12-09",
+      "commits": [
+        {
+          "sha": "137b74f",
+          "date": "2026-12-09",
+          "subject": "Core 2.14.0: pool samples named by content"
+        },
+        {
+          "sha": "d4798d2",
+          "date": "2026-12-09",
+          "subject": "Core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1: no click on a POLY mode switch, stock LFO in M.MOD"
+        }
+      ]
+    },
     {
       "version": "2.13.0",
       "date": "2026-12-03",

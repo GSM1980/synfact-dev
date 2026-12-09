@@ -16,6 +16,11 @@
           "sha": "3ca5acd",
           "date": "2026-12-07",
           "subject": "Update changelogs for the SETTINGS menu changes"
+        },
+        {
+          "sha": "4f21356",
+          "date": "2026-12-07",
+          "subject": "Changelogs: mix-fast 0.2"
         }
       ]
     },

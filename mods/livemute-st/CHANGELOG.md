@@ -6,6 +6,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.3.3.
 
 - Group Micro Tune settings and align menu icons (`728235a`, 2026-12-07)
 - Update changelogs for the SETTINGS menu changes (`3ca5acd`, 2026-12-07)
+- Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)
 
 ## 0.3.2 (2026-12-02)
 

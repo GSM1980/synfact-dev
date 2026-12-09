@@ -1,9 +1,14 @@
 # Changelog: Skip unchanged modulation per track
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.2.7.
+Generated from git history by `tools/changelog.py`. Latest version: 1.2.8.
+
+## 1.2.8 (2026-12-09)
+
+- Core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1: no click on a POLY mode switch, stock LFO in M.MOD (`d4798d2`, 2026-12-09)
 
 ## 1.2.7 (2026-12-06)
 
+- Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)
 - Core 2.12.2, modulation-skip 1.2.7: exact MAIN CPU cuts per audio block (`4b2869e`, 2026-12-06)
 - Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 - Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)

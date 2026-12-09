@@ -1,6 +1,11 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.13.0.
+Generated from git history by `tools/changelog.py`. Latest version: 2.14.0.
+
+## 2.14.0 (2026-12-09)
+
+- Core 2.14.0: pool samples named by content (`137b74f`, 2026-12-09)
+- Core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1: no click on a POLY mode switch, stock LFO in M.MOD (`d4798d2`, 2026-12-09)
 
 ## 2.13.0 (2026-12-03)
 

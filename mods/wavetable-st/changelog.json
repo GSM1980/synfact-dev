@@ -8,6 +8,11 @@
       "date": "2026-11-25",
       "commits": [
         {
+          "sha": "4f21356",
+          "date": "2026-12-07",
+          "subject": "Changelogs: mix-fast 0.2"
+        },
+        {
           "sha": "99911cf",
           "date": "2026-12-06",
           "subject": "Changelogs: core 2.12.2, modulation-skip 1.2.7"
