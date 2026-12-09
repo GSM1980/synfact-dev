@@ -1,12 +1,17 @@
 # Skip native modulation per track
 
-Desktop OS 1.42 version **1.2.7**. Use core 2.9.3 and POLY 1.10.2 to keep
+Desktop OS 1.42 version **1.2.8**. Use core 2.9.3 and POLY 1.10.2 to keep
 the cache active with M.MOD. Other modes retain the original stock entry on
 core 2.2 or later (SMZ4 contract `0x53594606`).
 
 With M.MOD, the cache tracks the master's and unrelated tracks' controller
 inputs. Shared slaves receive the master's effective values through POLY's
-existing publication. A changed group mask rebuilds the dependency lists.
+existing publication. A changed group mask (1.2.8) rebuilds only the tracks
+whose bit changes: leaving tracks drop out of the lists at once; returning
+tracks are rebuilt from their raw entries in the next pass, which runs only
+them. The other tracks keep their cache. Before 1.2.8 every track was rebuilt
+and the whole matrix ran natively on that block (about +28 points on one
+block in the emulator: a click on a POLY mode switch).
 Dense or unsafe inputs and the periodic comparison run the guarded native
 body, with the same exclusions.
 
@@ -139,6 +144,9 @@ source order, writer hints and failure behavior stay unchanged. Optimizations:
   record, read through one base register, and the validated zero-only
   block runs the projection loop in line instead of calling it; the
   decision, its stores and the projection are the same.
+- 1.2.8: a cache scope change (POLY's mode or groups) marks the returning
+  tracks for a forced rebuild, which is not counted as an unknown writer,
+  and keeps the other tracks' cached results valid.
 - The hot address list and assembly entries are aligned. No SRAM is borrowed
   and no EMAC arithmetic is introduced or changed; the added cache lives in DDR.
 

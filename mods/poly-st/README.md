@@ -1,6 +1,15 @@
-# POLY for Syntakt (1.11.0)
+# POLY for Syntakt (1.11.1)
 
-Desktop OS 1.42 version **1.11.0**.
+Desktop OS 1.42 version **1.11.1**.
+1.11.1: M.MOD runs the stock LFOs on every track instead of POLY's copy of
+the stock LFO engine that skipped the slaves. The stock LFO stays in the
+I-cache (ICACHE LOCK holds it), and a slave's own LFO result is overwritten by
+the publication, as its whole row is. In the emulator M.MOD costs about one
+point less with three voices. Slave LFOs now advance while shared, and the
+random LFO waveforms draw as with POLY off. With core 2.14.0 and Modulation
+Skip 1.2.8, switching between M.MOD and P.MOD no longer rewrites code nor
+rebuilds the whole modulation cache: POLY has the core link its PUBLISH bridge
+when groups are set up, and that link stays.
 POLY 1.11 adds SPREAD to UNISON: the stacked voices spread across the
 stereo field, and UNISON moves in 2-cent steps (below). Core 2.9.2 or later.
 Core 2.9.3 and Modulation Skip 1.2.6 let M.MOD skip controller modulation when
@@ -19,7 +28,7 @@ companion (the full bank with LFO3 needs host API 7). Code and state live in the
 LFO3 remains a separate optional module; chorus is not included. With host API 5 (core 0.12.11+) POLY narrows
 its native subscription: without a group only TRIG, IMMEDIATE, the pattern
 header and the POLY page operations reach its handler; the voice-routing
-operations (TYPE, ENQUEUE, PUBLISH, OWNERS, MODULATION, LFO...) are added while
+operations (TYPE, ENQUEUE, PUBLISH, OWNERS, MODULATION...; LFO until 1.11) are added while
 a group exists; from core 0.12.12 TYPE is dispatched only for slave
 digital tracks. With host API 6 (core 0.12.13+) its page notifications are
 limited to the TRIG ParameterView.

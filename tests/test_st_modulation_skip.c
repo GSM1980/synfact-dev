@@ -33,7 +33,7 @@ unsigned int modulation_skip_lock(void){assert(!locked);locked=1;return 0x2000;}
 void modulation_skip_unlock(unsigned int sr){assert(locked && sr==0x2000);locked=0;}
 void modulation_skip_code16(unsigned int at,unsigned int v){assert(locked);code(at)[0]=(unsigned char)(v>>8);code(at)[1]=(unsigned char)v;writes++;}
 void modulation_skip_sync(void){assert(locked);}
-static unsigned int runs,filtered_runs,filtered_mask;
+static unsigned int runs,filtered_runs,filtered_mask,host_shared;
 /* The stock body's effect: read-modify-write of each entry's destination. */
 static void entry(unsigned int base,unsigned int src,unsigned int source)
 {
@@ -43,11 +43,13 @@ static void entry(unsigned int base,unsigned int src,unsigned int source)
         w16(at,(e>>16)?(r16(at)+(e>>16)*source)&0xffff:zero_result(r16(at)));
     }
 }
+/* The native body; with a cache scope, the caller's (POLY M.MOD) body, which
+ * leaves the shared tracks alone. */
 static void stock(void)
 {
     unsigned int t,g;runs++;
-    for(t=0;t<12;t++)entry(TRACK(t),RAW(t),source(t,0));
-    for(t=0;t<13;t++)for(g=1;g<=5;g++)entry(TRACK(t),RAW(t)+0x10*g,source(t,g));
+    for(t=0;t<12;t++)if(!(host_shared&(1u<<t)))entry(TRACK(t),RAW(t),source(t,0));
+    for(t=0;t<13;t++)if(!(host_shared&(1u<<t)))for(g=1;g<=5;g++)entry(TRACK(t),RAW(t)+0x10*g,source(t,g));
 }
 static void stock_filtered(unsigned int mask)
 {
@@ -165,14 +167,35 @@ changed_on:
 changed_verify:
     t=modulation_skip_skips;block(a);
     assert(modulation_skip_skips==t && modulation_skip_errors==2 && modulation_skip_mode==VERIFY);
-    modulation_cache_scope(1u<<3,0);
-    assert(enabled_tracks==(ALL_TRACKS&~(1u<<3)) && !raw_ready && !valid_mask);
+    /* 1.2.8: a scope change rebuilds only the tracks whose bit changes; the
+     * others keep their cache, and nothing counts as an unknown writer. */
+    modulation_skip_mode=ON;f=modulation_skip_errors;
+    for(b=0;b<70;b++){block(a);{unsigned int keep=runs;reference(r);runs=keep;}assert(!memcmp(a,r,0x1000));}
+    assert(valid_mask==ALL_TRACKS && raw_ready && modulation_skip_errors==f);
+    host_shared=(1u<<3)|(1u<<4);
+    modulation_cache_scope(host_shared,0);
+    assert(raw_ready && enabled_tracks==(ALL_TRACKS&~host_shared) && valid_mask==enabled_tracks && !forced_tracks);
+    assert(!(active_track_mask&host_shared) && !(zero_track_mask&host_shared));
+    count=1;ticks_irq=1;t=runs;f=filtered_runs;block(a);
+    assert(runs==t && filtered_runs==f);
+    {unsigned int keep=runs;reference(r);runs=keep;}assert(!memcmp(a,r,0x1000));
+    /* A shared track's machine data changes (its Sound is the master's): not scanned. */
+    w32(RAW(3)+0x24,0x00330006u);modulation_skip_machine_dirty[3]=1;modulation_skip_machine_writes+=2;
+    t=runs;block(a);assert(runs==t);
+    {unsigned int keep=runs;reference(r);runs=keep;}assert(!memcmp(a,r,0x1000));
+    host_shared=0;
     modulation_cache_scope(0,0);
-    assert(enabled_tracks==ALL_TRACKS);
+    assert(enabled_tracks==ALL_TRACKS && forced_tracks==((1u<<3)|(1u<<4)) && valid_mask==(ALL_TRACKS&~forced_tracks));
+    t=runs;f=filtered_runs;block(a);
+    assert(!forced_tracks && runs==t && filtered_runs==f+1 && filtered_mask==((1u<<3)|(1u<<4)));
+    {unsigned int keep=runs;reference(r);runs=keep;}assert(!memcmp(a,r,0x1000));
+    for(b=0;b<140;b++){block(a);{unsigned int keep=runs;reference(r);runs=keep;}assert(!memcmp(a,r,0x1000));}
+    assert(modulation_skip_errors==2 && modulation_skip_mode==ON && valid_mask==ALL_TRACKS);
+    modulation_skip_mode=VERIFY;    /* the header below is drawn in VERIFY */
     /* Header: page 3 of 3, percentages per window. */
     ticks=0;for(i=0;i<239;i++)skip_tick(ctrl);paints=0;skip_draw(0,0);assert(!paints);
     skip_tick(ctrl);skip_draw(0,0);assert(paints==1 && !strncmp((char *)ui_drawn,"MSKIP VER",9) && ctrl[0x20]);
     puts("PASS: refusal, install, ON equal to stock with skips, input/base changes rerun, periodic check "
-         "turns ON off, VERIFY never skips, header page");
+         "turns ON off, VERIFY never skips, scope changes rebuild only their tracks, header page");
     return 0;
 }

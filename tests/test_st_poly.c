@@ -837,8 +837,9 @@ static void inactive_native(void)
 }
 /* Host API 5: POLY narrows its native interest without groups, never dropping
  * IMMEDIATE (its private SYNC/CFG commands), and widens it with groups. */
-static T interest_fn,interest_mask,interest_calls;
-static void interest_mock(void (*fn)(void),unsigned int mask){interest_fn=(T)fn;interest_mask=mask;interest_calls++;}
+static T interest_fn,interest_mask,interest_calls,interest_previous;
+static void interest_mock(void (*fn)(void),unsigned int mask)
+{interest_fn=(T)fn;interest_previous=interest_mask;interest_mask=mask;interest_calls++;}
 static void page_view_mock(void (*fn)(void),unsigned int v){assert(fn==(void (*)(void))poly_native && v==0x401c9a9c);}
 static void native_interest_changes(void)
 {
@@ -854,11 +855,16 @@ static void native_interest_changes(void)
     assert(!(interest_mask&(1u<<ST_NATIVE_TYPE))); /* direct native type projection */
     assert((interest_mask&POLY_NATIVE_SHARED)==POLY_NATIVE_SHARED);
     *(B *)0x80002f50=65;*(B *)0x80002f51=1;*(B *)0x80002f52=2;
+    /* 1.11.1: P.MOD keeps PUBLISH out of the mask, after a call with it that
+     * has core 2.14.0 link the bridge (it never unlinks at run time). */
+    T calls=interest_calls;
     assert(poly_mode_write(0,1) && !(interest_mask&((1u<<ST_NATIVE_PUBLISH)|(1u<<ST_NATIVE_MODULATION)|(1u<<ST_NATIVE_LFO)|(1u<<ST_NATIVE_OWNERS))));
-    assert(poly_mode_write(0,0) && (interest_mask&(1u<<ST_NATIVE_PUBLISH)));
+    assert(interest_calls==calls+2 && interest_previous==(interest_mask|(1u<<ST_NATIVE_PUBLISH)));
+    assert(poly_mode_write(0,0) && (interest_mask&(1u<<ST_NATIVE_PUBLISH)) && !(interest_mask&(1u<<ST_NATIVE_LFO)));
+    assert(interest_calls==calls+3);
     memcpy(pq,SEQ+0x21381,7);
     assert(poly_record_write(0,0,2) && !poly_grouped() && interest_mask==always);
-    assert(interest_calls==5);
+    assert(interest_calls==calls+4);
     assert(poly_record_write(8,1,2) && interest_mask==(always|grouped|POLY_NATIVE_SHARED));
     assert(poly_mode_write(8,1) && interest_mask==(always|grouped));
     assert(poly_record_write(8,0,2) && interest_mask==always);

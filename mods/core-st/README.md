@@ -15,6 +15,17 @@ empty. The rules and the layout are in
 [SAMPLE-POOL.md](SAMPLE-POOL.md#project-record); the resident cost is
 1,664 bytes (63,656 free).
 
+**No code rewrite at run time.** Since 2.12.3 the core wrote the
+stock bytes back at an idle bridge's site (PUBLISH, both TYPE cursors) as
+soon as its operation byte returned to 0, also from host API 5/6. Rewriting
+code invalidates the whole I-cache and drops the I-cache lock until ICACHE
+LOCK applies it again, so a POLY M.MOD/P.MOD switch cost one block about
++9,000 cycles and the following ones about 4 points (a click). Now only
+startup (`core_native_initialize`) and bind write stock bytes back; at run
+time the core only links a bridge that becomes wanted, and an idle one stays
+linked until the next startup or bind (it replays its stock bytes, as before
+2.12.3). See `tests/test_st_native_hooks_emu.py`.
+
 ## Core 2.13.0
 
 Host API 25 adds [MAIN pitch callbacks](../../docs/ADAPTING.md#syntakt-core-213-main-pitch)
@@ -32,7 +43,7 @@ Earlier cores retain their 64 KiB window.
 
 ## Core 2.12.3
 
-**Idle native bridges unlinked.** The bridges of PUBLISH (0x400a4b56) and of
+**Idle native bridges unlinked** (from 2.14.0 only at startup and bind, above). The bridges of PUBLISH (0x400a4b56) and of
 both TYPE cursors (0x400a4c46, 0x400a4d0e) only replay their stock bytes,
 once per audio block, while their operation byte of `core_native_interest` is
 0. The core now writes the stock bytes back at those three sites while the

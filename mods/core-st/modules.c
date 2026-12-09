@@ -178,7 +178,12 @@ __attribute__((noinline)) static void native_merge(unsigned char *bytes,const u3
  * same instructions run either way. Only the aligned longs that change are
  * written, through core_event_publish (IRQs masked, D-cache pushed, I-cache
  * invalidated), with the bytes that decide them. Sites and stock bytes are
- * mod.json's patches; the linker installs the bridges in the file. */
+ * mod.json's patches; the linker installs the bridges in the file.
+ * Core 2.14.0: rewriting code costs the next block a refilled I-cache and
+ * drops the I-cache lock until it is applied again. So only startup and bind
+ * (unlink=1) write the stock bytes back; a change at run time (host API 5/6,
+ * e.g. a POLY mode switch) only links a bridge that is needed and leaves an
+ * idle one linked until the next startup or bind. */
 extern const char core_native_publish[],core_native_type[],core_native_src_type[];
 static const struct {u32 site,stock[2];const char *bridge;u32 op;} native_hooks[]={
     {0x400a4b56u,{0x49f98000u,0x46884285u},core_native_publish,ST_NATIVE_PUBLISH},
@@ -187,12 +192,13 @@ static const struct {u32 site,stock[2];const char *bridge;u32 op;} native_hooks[
 typedef char native_hook_ops[ST_NATIVE_PUBLISH==3 && ST_NATIVE_TYPE==4?1:-1];
 #define NATIVE_HOOKS (sizeof native_hooks/sizeof native_hooks[0])
 #define NATIVE_HOOK_PAIRS (3*NATIVE_HOOKS)
-__attribute__((noinline)) static u32 *native_hook_pairs(u32 *q,const unsigned char *bytes)
+__attribute__((noinline)) static u32 *native_hook_pairs(u32 *q,const unsigned char *bytes,u32 unlink)
 {
     u32 h,a,b,at,site,t,cur,v,want[2];
     for(h=0;h<NATIVE_HOOKS;h++){
         site=native_hooks[h].site;t=(u32)native_hooks[h].bridge;
         if(bytes[native_hooks[h].op]){want[0]=0x4ef90000u|t>>16;want[1]=t<<16|0x4e71u;}
+        else if(!unlink)continue;
         else {want[0]=native_hooks[h].stock[0];want[1]=native_hooks[h].stock[1];}
         for(a=site&~3u;a<site+8u;a+=4){
             v=cur=*(const volatile u32 *)a;
@@ -205,24 +211,24 @@ __attribute__((noinline)) static u32 *native_hook_pairs(u32 *q,const unsigned ch
 }
 #else
 #define NATIVE_HOOK_PAIRS 0
-#define native_hook_pairs(q,bytes) (q)
+#define native_hook_pairs(q,bytes,unlink) (q)
 #endif
 /* Words first, then the bytes: a positive byte always finds a current word.
  * The sites follow the bytes; callers are serialized with the audio IRQ
  * (native_set), so a block sees either the old or the new pair. */
-static u32 native_refresh(void)
+static u32 native_refresh(u32 unlink)
 {
     u32 view,pairs[2*NATIVE_HOOK_PAIRS+1],*q;
     native_routes(core_native_routes,events[ST_EV_NATIVE].list);
     view=native_fill(core_native_interest,events[ST_EV_NATIVE].list);
     native_merge(core_native_interest,core_native_routes);
     relation_refresh();
-    q=native_hook_pairs(pairs,core_native_interest);
+    q=native_hook_pairs(pairs,core_native_interest,unlink);
     if(q!=pairs){*q=0;core_event_publish(pairs);}
     return view;
 }
 void core_native_initialize(void)
-{core_native_page_view=native_refresh();}
+{core_native_page_view=native_refresh(1);}
 /* Host API 5/6. Call from the subscriber's init, its audio IRQ or an
  * IRQ-masked section. A new slot starts at every operation and view; a full
  * table ignores the newcomer's narrowing (open). field: 1 mask, 2 view. */
@@ -238,7 +244,7 @@ __attribute__((noinline)) static void native_set(void (*callback)(void),u32 valu
     if(!e){if(!slot)return;e=slot;e[0]=(u32)callback;e[1]=~0u;e[2]=0;}
     if(e[field]==value)return;
     e[field]=value;
-    core_native_page_view=native_refresh();
+    core_native_page_view=native_refresh(0);
 }
 void core_native_interest_set(void (*callback)(void),u32 mask){native_set(callback,mask,1);}
 void core_native_page_view_set(void (*callback)(void),u32 vtable){native_set(callback,vtable,2);}
@@ -345,7 +351,7 @@ int core_modules_bind(const struct st_smz_module *mods,u32 count)
      scope=relation_scope(list);
      *q++=(u32)&core_relation_scope;*q++=scope;
      *q++=(u32)&core_relation_offsets;*q++=scope==~0u?~0u:relation_offsets;
-     q=native_hook_pairs(q,next.b);n=(u32)(q-patches);}
+     q=native_hook_pairs(q,next.b,1);n=(u32)(q-patches);}
     patches[n++]=(u32)&core_pitch_active;patches[n++]=core_pitch_finish(1);
     patches[n]=0;core_event_publish(patches);
     /* Both C context/native lists and assembly operands publish inside the

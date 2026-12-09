@@ -1,5 +1,49 @@
 # POLY MAIN optimization
 
+## POLY 1.11.1, core 2.14.0, Modulation Skip 1.2.8
+
+Measured in the dtboot emulator with the I-cache model and ICACHE LOCK (one
+POLY group of three voices, stopped, full normal bank; cycles are about
+0.85 per instruction plus 40 per cache miss). Instruction counts of 1.10.2
+already matched in both modes; the difference left was I-cache misses.
+
+| Build | P.MOD | M.MOD | Gap | Switch block |
+| --- | ---: | ---: | ---: | ---: |
+| POLY 1.10.1 | 60.2 % | 65.3 % | +5.1 | 72.7 % |
+| POLY 1.10.2 | 60.1 % | 62.6 % | +2.5 | 83.2 % |
+| core 2.13.0 (main) | 57.2 % | 60.1 % | +2.9 | 85.0 %, then 64 % until the lock returns |
+| 1.11.1 / 2.14.0 / 1.2.8 | 57.9 % | 59.8 % | +1.9 | 64 %, then 59 % |
+
+The 1.11.1 build also has about 23 more D-cache misses per block in both
+modes, spread over stock functions: the bank's data moved (about 0.5 point,
+the same in both modes).
+
+- **Switch spike.** Modulation Skip rebuilt every track and ran the whole
+  matrix natively when the shared mask changed; it now rebuilds only the
+  tracks whose bit changes. Core 2.12.3 rewrote the PUBLISH bridge on each
+  switch (whole I-cache invalidated, lock lost for up to a second); core
+  2.14.0 links at run time but never unlinks, and POLY has the bridge linked
+  when its groups are set up.
+- **LFO.** POLY's copy of the stock LFO engine (which skipped slaves) cost
+  about 58 I-cache misses per block. The stock LFO, held by ICACHE LOCK,
+  runs on every track instead: slaves add about 1,700 instructions each, and
+  the net is about one point less.
+- **What remains** (+1.9): the publication (`poly_fast_publish_span`, 212
+  instructions, about 32 misses) and the PUBLISH dispatch through the core to
+  POLY's handler (about 30 misses).
+
+**Slave rows (not implemented).** Each block `400979ca` rebuilds the whole
+working block from the smoothed parameters: a one-pole EMAC smoothing loop
+over all 938 words with its state at `0x8000e9b0`, a copy of the 13 aux rows
+(`4011613c`, 1,612 bytes) and a few raw words per row. In M.MOD the
+publication overwrites a slave's whole row and aux row, so that work is
+discarded: about 530 instructions of smoothing and 70 of copying per slave,
+about 0.3 point per slave (0.6 with three voices, up to about 3.4 with eleven
+slaves). Skipping it needs a replacement of the stock smoothing loop with
+track ranges, bit-exact in EMAC, and a resynchronisation of the slave's
+smoothing state when it leaves M.MOD (otherwise its parameters glide from
+stale values).
+
 ## POLY 1.10.2 and Modulation Skip
 
 With M.MOD active, the POLY modulation override previously bypassed the

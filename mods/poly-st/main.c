@@ -38,8 +38,10 @@ static int poly_native(u32 op,const u32 *a,u32 *result);
     (1u<<ST_NATIVE_PAGE_NAV)|(1u<<ST_NATIVE_PAGE_LAYOUT)|(1u<<ST_NATIVE_PAGE_BEGIN)|(1u<<ST_NATIVE_PAGE_END))
 #define POLY_NATIVE_GROUPED ((1u<<ST_NATIVE_ENQUEUE)|(1u<<ST_NATIVE_SOUND_ALLOWED)| \
     (1u<<ST_NATIVE_MACHINE_ALLOWED)|(1u<<ST_NATIVE_PAGE_GUARD))
-#define POLY_NATIVE_SHARED ((1u<<ST_NATIVE_PUBLISH)|(1u<<ST_NATIVE_OWNERS)| \
-    (1u<<ST_NATIVE_MODULATION)|(1u<<ST_NATIVE_LFO))
+/* 1.11.1: M.MOD runs the stock LFOs on every track (the I-cache keeps them;
+ * a slave's own LFO result is overwritten by the publication), so LFO is not
+ * claimed. */
+#define POLY_NATIVE_SHARED ((1u<<ST_NATIVE_PUBLISH)|(1u<<ST_NATIVE_OWNERS)|(1u<<ST_NATIVE_MODULATION))
 static u32 poly_interest;
 static u32 poly_relation_interest,poly_relation_offset_interest;
 void poly_native_interest(void)
@@ -61,6 +63,14 @@ void poly_native_interest(void)
         /* New voices already own a native Sound/type; no TYPE dispatcher. */
     }
     if(mask==poly_interest)return;
+    /* 1.11.1: with groups, have the core link its PUBLISH bridge now, while
+     * the groups are set up. Core 2.14.0 never unlinks a bridge at run time,
+     * so a later M.MOD/P.MOD switch or SPREAD change rewrites no code (that
+     * refilled the I-cache: a click). Without PUBLISH in the mask that stays,
+     * P.MOD pays only the idle bridge, not a dispatch each block. Both calls
+     * run in the same IRQ-masked section, so no block sees the first one. */
+    if(poly_grouped() && !(mask&(1u<<ST_NATIVE_PUBLISH)))
+        poly_host->native_interest((void (*)(void))poly_native,mask|(1u<<ST_NATIVE_PUBLISH));
     poly_interest=mask;poly_host->native_interest((void (*)(void))poly_native,mask);
 }
 static void poly_draw(void *view,void *bitmap,u32 phase)
@@ -120,9 +130,9 @@ static int poly_native(u32 op,const u32 *a,u32 *result)
     case ST_NATIVE_OWNERS:
         if(!poly_shared_mask)return 0;
         *result=(u32)(a && a[0]==1?poly_lfo_map:poly_post_map);return 1;
-    case ST_NATIVE_MODULATION:case ST_NATIVE_LFO:
+    case ST_NATIVE_MODULATION:
         if(!poly_shared_mask)return 0;
-        *result=op==ST_NATIVE_MODULATION?(u32)poly_mod_entry:(u32)poly_native_shared;return 1;
+        *result=(u32)poly_mod_entry;return 1;
     default:return 0;
     }
     return 0; /* Notifications continue to later native subscribers. */

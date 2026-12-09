@@ -177,13 +177,16 @@ a rejected block no longer adds sender time to telemetry[1].
 track checks after it branch back to it; the same bytes and branches are
 pinned.
 
-Core 2.12.3: `test_st_native_hooks_emu.py <core build>` runs the linked
+Core 2.14.0: `test_st_native_hooks_emu.py <core build>` runs the linked
 core's startup, host API 5 and bind with a native list of its own and checks
 the three observe-only bridge sites (PUBLISH 0x400a4b56, TYPE 0x400a4c46 and
-0x400a4d0e): the file holds the linked bridges; after each call a site holds
-the bridge exactly while its operation byte is nonzero and mod.json's stock
-bytes otherwise; no other byte around them changes; and `core_event_publish`
-runs only when a site changes. It fails on 2.12.2, which never unlinks.
+0x400a4d0e): the file holds the linked bridges; after startup and bind a site
+holds the bridge exactly while its operation byte is nonzero and mod.json's
+stock bytes otherwise; after host API 5 a site whose byte is nonzero holds the
+bridge and a site whose byte is 0 keeps what it held (no unlink at run time);
+no other byte around them changes; and `core_event_publish` runs only when a
+site changes. It fails on 2.12.2, which never unlinks, and on 2.12.3/2.13.0,
+which unlink at run time.
 
 Each suite takes its input files from environment variables or arguments. A
 test whose input files are not given is skipped, not passed: say which ran.
