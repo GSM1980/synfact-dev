@@ -37,17 +37,18 @@
     "1.10.1: UNISON encoder converts raw travel to individual cents across the entire range",
     "1.10.2: native controller-cache composition in shared mode and the correct key-tracking cursor after skipped voices",
     "1.11: UNISON in 2-cent steps with a per-group SPREAD (tag Bh record without OFF voice preferences); SPREAD adds each voice's PAN offset to its working row after publication; the keyboard yields to SPREAD while UNISON is on",
-    "1.11.1: M.MOD runs the stock LFOs (no LFO claim); PUBLISH is claimed while groups exist, so a mode switch changes no core bridge"
+    "1.11.1: M.MOD runs the stock LFOs (no LFO claim); PUBLISH is claimed while groups exist, so a mode switch changes no core bridge",
+    "1.11.2: native page clipboard snapshots include POLY topology, modulation, unison and chord defaults"
   ],
   "local_sha256": {
-    "main.c": "3cb107ec5599456438b8db0e937e328904a32fbf76b6213f5c9ba7a18bfb1cb5",
-    "poly_core.c": "c41e9c12f731b9dfcf08c3f81d2c53b8d9548ca36c343a7082e2b34156e1f932",
+    "main.c": "48d3df5445401ea245100d6a7add2825a6703c5a2988fad0c9c93902c006411c",
+    "poly_core.c": "fc2a623a417fc91f9614a200dede8a5edaa73d24a18a62145318dea8193ba526",
     "poly_event.c": "153ce4dfe0727c97811325428e7586b0f99ff10386a903b31590b4cff63d4f71",
     "poly_groups.c": "9d873f431e780f7201cc90edb8c60e2ec745e3543151bc256cd1ddc3cbdfc63b",
     "poly_pattern.c": "b15e12d3a14a6e4a97a0020c22eb4c43c1503ccc36452aeeadac03c6b8cc44f1",
     "poly_sequence.c": "48415e642257153c99ec7f630ff43f517f37bca37935fc956eca119582847a26",
     "poly_publication.c": "55671a510144abef6a1acc5f292a1192896841672b4adafd4e454ff9af9d4220",
-    "poly_ui.c": "e39673c56c804638a090acbf8527fa8c47cc839ff4cfc96d5344c69ad556cf15",
+    "poly_ui.c": "59bf7c20fde251abe61b18533785030753ed9e3820cc49aa18a9c9d1057ac0d8",
     "publication.s": "9c95e3bcc66fdfa89b5009a4a88bc749b2a7abb8d3941a16a4504936f9145d39",
     "poly_codec.c": "e1e3a58c245ce3fbcfff860b78ea6d02eac4d73daed67415cf8917f978f714c8",
     "poly_play.c": "fb2e0da1632509d3282b0c79fed63503e599b5df53da99298c3ba480247eabcf",

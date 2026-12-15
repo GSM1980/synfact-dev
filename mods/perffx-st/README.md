@@ -1,4 +1,4 @@
-# Performance FX 0.8.0
+# Performance FX 0.8.1
 
 Performance FX combines trig-key pitch and mute effects with Beat Repeat in
 one `perffx-st` module. It requires Synfact core 2.15.0 or later.
@@ -66,8 +66,10 @@ back to neutral for the next effect.
 RIGHT) light white and each keeps a set of the six knobs. Hold an arrow
 alone to see its set on the knob page and turn A to F to change it. Hold an
 arrow with a MASHUP effect (pressed before or during it, with or without its
-modifiers) and the effect plays with that arrow's set until it ends; another
-arrow during the effect switches to its set, blended. Knobs turned while a
+modifiers) and the effect plays with that arrow's set until it ends, the
+arrow lit red; another arrow during the effect switches to its set, blended
+(red moves to it), and the red arrow pressed again lets the set go (white,
+knobs back to neutral). Knobs turned while a
 set plays are kept in that set, and the sets are not reset when the effect
 ends (only the free knobs are). Each pattern has its own four sets, saved
 with its Kit in the project (see [MASHUP](mashup/README.md#knob-sets-on-the-arrows)).

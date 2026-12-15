@@ -293,8 +293,9 @@ def native_key_binding(core,bank):
     assert not m.global_key(0x13,1,100) and not m.global_key(0x13,16,110)
     assert not m.word(m.sym['arp_view']) and m.manager_calls==6
     m.w(PARAM+0x90,1)
-    assert m.global_key(0x13,1,200)==1 and m.word(m.sym['arp_view'])==ROOT+16
+    assert m.global_key(0x13,1,200)==1 and not m.word(m.sym['arp_view'])
     assert m.global_key(0x13,16,210)==1 and m.manager_calls==6 and m.index()==2
+    assert m.word(m.sym['arp_view'])==ROOT+16
     return {'TRIG':19,'SYN':20,'FLTR':21,'AMP':22,'LFO':23,'old_wrong_key':18,'native_page_switch_executed':True,
             'global_core_key_dispatch_executed':True,'wrong_key_rejected':True,'opens_from_last_native_trig_page':True,
             'boundaries':['parameter-page selection','view-manager dispatch','view allocation/base/stack/raster as above']}
@@ -349,8 +350,11 @@ def page_descriptors(core,bank):
     # and encoders while the MainScreen stays the highest opaque view.
     assert m.open()==1 and m.word(APP+0x40+0x18)==TOPNODE and m.word(NODE+8)==MAIN
     p=m.sym['arp_parameters'];assert m.encoder(1,1)==1 and m.read(p,1)==b'\x01'
-    assert m.key(0x13,1,20)==1 and m.word(m.sym['arp_page'])==1 and m.index()==3
-    m.key(0x13,16,21);m.key(13,1,22);m.dispose()
+    assert m.encoder(9,1)==0
+    assert m.key(0x13,1,20)==1 and m.word(m.sym['arp_page'])==0 and m.index()==2
+    assert m.key(0x13,16,21)==1 and m.word(m.sym['arp_page'])==1 and m.index()==3
+    assert m.encoder(9,-1)==0
+    m.key(13,1,22);m.dispose()
     # An ARP page without the ARP view: encoders and their pushes are ARP's
     # (consumed, nothing edited), not page 3's.
     before=m.read(p,24);m.w(PARAM+0x90,2)
@@ -571,25 +575,25 @@ def chord_page(core,bank):
     m.notices=[];m.closed=0;m.held={0x13};assert m.key(0x13,1,520)==1
     assert m.key(12,1,521)==1 and m.notices==[0x401c6bac]*3 and page()==1
     m.held=set();assert m.key(0x13,16,522)==1 and not m.closed and page()==1 and m.index()==3
-    # Just switched to the chord page: back to the arp page, randomized there.
+    # Holding TRIG on ARP1 keeps that page and randomizes there.
     m.key(13,1,523);m.dispose();assert m.open(600)==1
     arp=m.read(m.sym['arp_parameters'],24);m.held={0x13};m.notices=[]
-    assert m.key(0x13,1,610)==1 and page()==1 and m.key(12,1,611)==1
+    assert m.key(0x13,1,610)==1 and page()==0 and m.key(12,1,611)==1
     assert page()==0 and m.index()==2 and not m.notices and m.read(m.sym['arp_parameters'],24)!=arp
     m.held=set();m.key(0x13,16,612);assert page()==0
     m.key(13,1,613);m.dispose()
-    # Just opened from the native page before: the view closes on that page
-    # and YES reaches the native page's own randomize.
+    # The preceding native page keeps the whole chord for its own randomize.
     m.closed=0;m.held={0x13};m.w(PARAM+0x90,1)
-    assert m.key(0x13,1,700)==1 and m.word(m.sym['arp_view'])
-    assert m.key(12,1,701)==0 and m.closed==1 and m.index()==1
-    m.held=set();m.dispose()
+    assert m.key(0x13,1,700)==1 and not m.word(m.sym['arp_view'])
+    assert m.key(12,1,701)==0 and not m.closed and m.index()==1
+    m.held=set()
+    assert m.key(0x13,16,702)==1 and m.index()==1 and not m.word(m.sym['arp_view'])
     return ['TRIG: arp page, chord page, then the first TRIG page; the TRIG view index follows',
             'NOTE/NOT2..NOT4 on A..D, SCALE on E, keyboard in the bottom row, inside the TRIG view',
             'A..D through the native default setters; F..H, YES and arrows inert; trig keys pass',
             'held trigs: native step setters from each step value or default, selection marked, value inverted',
             'C push clears held steps; A push leaves NOTE','NO closes on the first TRIG page; reopen starts on the arp page',
-            'TRIG+YES: chord page randomized and kept; arp page after a switch; native page before after an opening']
+            'TRIG+YES randomizes the page visible before TRIG, including the preceding native page']
 
 def shown_track(core,bank):
     """1.10.8: while TRK is held the session keeps its track (no tick sync under
@@ -676,12 +680,12 @@ def page_popups(core,bank):
         m.w(W+0x9a0,PARAM);m.call('arp_native',9,W+0x9a0,W+0x9b0);title=m.word(stock+4)   # PAGE_SYNC
         assert m.string(title)=='TRIG' and m.word(title-4)==0xffffffff and m.word(title-12)==4
         assert m.word(0x41ba03c8+44*3+4)==0          # page 3's stock descriptor untouched
-        m.w(PARAM+0x90,first-1);assert m.key(0x13,1,100)==1 and m.index()==first
+        m.w(PARAM+0x90,first-1);assert m.key(0x13,1,100)==1 and m.index()==first-1 and not m.popups
+        assert m.key(0x13,16,110)==1 and m.index()==first
         assert m.popups==[(POPUP,'Arpeggiator (%d/%d)'%(first+1,n))],m.popups
-        assert m.key(0x13,16,110)==1 and len(m.popups)==1
-        assert m.key(0x13,1,120)==1 and m.index()==first+1
+        assert m.key(0x13,1,120)==1 and m.index()==first and len(m.popups)==1
+        assert m.key(0x13,16,130)==1 and m.index()==first+1
         assert m.popups[-1]==(POPUP,'Arpeggiator (%d/%d)'%(n,n)) and len(m.popups)==2
-        assert m.key(0x13,16,130)==1 and len(m.popups)==2
         assert m.key(0x13,1,140)==1 and len(m.popups)==2      # leaving: on the release
         assert m.key(0x13,16,150)==1 and m.closed==1 and m.index()==0
         assert m.popups[-1]==(POPUP,'TRIG (1/%d)'%n) and len(m.popups)==3
@@ -697,8 +701,9 @@ def verify(core,bank,out):
     lock_editing(core,bank);descriptors=page_descriptors(core,bank);popups=page_popups(core,bank);steps=step_editing(core,bank);chord=chord_page(core,bank);shown=shown_track(core,bank);travel=encoder_travel(core,bank);mirror=kit_sound_mirror(core,bank)
     m=ViewMachine(core,bank);initial=m.pool_counts()
     m.w(PARAM+0x90,0);assert not m.key(0x13,1,0) and not m.key(0x13,16,10) and not m.word(m.sym['arp_view'])
-    m.w(PARAM+0x90,1);assert m.key(0x13,1,100)==1 and m.word(m.sym['arp_view'])==ROOT+16
+    m.w(PARAM+0x90,1);assert m.key(0x13,1,100)==1 and not m.word(m.sym['arp_view'])
     assert m.key(0x13,16,110)==1 and m.index()==2 and m.resets==1
+    assert m.word(m.sym['arp_view'])==ROOT+16
     assert m.read(m.sym['arp_parameters'],1)==b'\x00' # opening keeps MODE OFF
     assert m.word(ROOT+16)!=0x40241efc and m.allocs==1
     m.draw()
@@ -738,13 +743,13 @@ def verify(core,bank,out):
     assert m.disposals==1 and m.word(m.sym['arp_view'])==0 and m.read(p,1)==b'\x03'
     assert m.key(0x13,1,300)==0 and m.key(0x13,16,310)==0 # first TRIG page: native
     m.w(PARAM+0x90,1);assert m.key(0x13,1,400)==1
-    assert m.read(p,1)==b'\x03';m.key(0x13,16,410);m.dispose()
+    assert m.key(0x13,16,410)==1 and m.read(p,1)==b'\x03';m.dispose()
     # Wrong view/FUNC/repeat/OOM/FX/other page/no ARP pages/not TRIG leave native action.
     q=ViewMachine(core,bank);q.top(MAIN+0x800)
     assert not q.key(0x13,1,0);q.top(MAIN);q.key(0x13,16,1)
     assert not q.key(0x13,3,10);q.key(0x13,16,11)
     assert not q.key(0x13,9,30);q.key(0x13,16,31)
-    q.oom=True;assert not q.key(0x13,1,50) and not q.key(0x13,16,51)
+    q.oom=True;assert q.key(0x13,1,50) and not q.key(0x13,16,51)
     q.oom=False;q.track=12;assert not q.key(0x13,1,70);q.key(0x13,16,71);q.track=0
     for index in (0,2,3):
         q.w(PARAM+0x90,index);assert not q.key(0x13,1,80) and not q.key(0x13,16,81)

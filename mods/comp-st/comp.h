@@ -4,11 +4,12 @@
 #include <syntakt/modules.h>
 #include <syntakt/host.h>
 #include <syntakt/native.h>
+#include <syntakt/page-clipboard.h>
 typedef unsigned int u32;typedef int s32;typedef unsigned short u16;typedef unsigned char u8;
 #define DATA __attribute__((section(".data")))
 #define COMP_ID 0x40au
 #define COMP_UI 0x4f1u
-#define COMP_PAGE 39u
+#define COMP_PAGE ST_CLIPBOARD_COMP
 #define COMP_COUNT 7u
 #define COMP_SCF 6u      /* index: SCF, ID 0x410, UI 0x4f7 */
 #define COMP_KIT_SIZE 0x1618u
@@ -37,6 +38,7 @@ extern const u16 *const comp_scf_hz_table;
 extern void comp_process(struct st_fx_cv *),comp_audio(struct st_fx_cv *);
 extern u32 comp_lock(void);extern void comp_unlock(u32);
 extern s32 comp_param_get(u32),comp_param_set(u32,s32);
+extern int comp_clip_capture(void *,u32 *),comp_clip_apply(void *,const u32 *);
 extern void comp_meta(const u32 *),comp_sound_meta(const u32 *),comp_params_init(void);
 extern u32 comp_core_slots;
 extern const struct st_persistence_api *comp_persistence;

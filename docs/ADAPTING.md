@@ -1,5 +1,15 @@
 # How to adapt your mod to the Syntakt
 
+## Syntakt core 2.15.1: module page clipboard
+
+The internal `state-st` service owns the native page clipboard and undo
+adapters. A bank module with a dedicated page registers a snapshot codec
+through `syntakt/page-clipboard.h`. The service keeps the snapshot in the
+stock clipboard vector and applies it in the UI task. ID 39 is COMP,
+40 is POLY, and 41/42 are ARP1/ARP2. The added TRIG IDs supply action
+labels through PAGE_LAYOUT and distinguish copied data. The visible TRIG
+page vector still uses its existing IDs for navigation and randomize.
+
 ## Syntakt core 2.15: USB SRAM state
 
 Host API 27 appends `host->usb_sram_lent` at offset 136: nonzero while the

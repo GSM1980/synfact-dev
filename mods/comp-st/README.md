@@ -1,4 +1,11 @@
-# COMP (comp-st 1.1.3)
+# COMP (comp-st 1.1.4)
+
+On the COMP page, **SYN + REC** copies all seven values. **SYN + STOP**
+pastes them into the active kit and supports the native page-paste undo.
+The bank builder includes the internal state service for the page clipboard
+on core 2.15.1.
+
+## 1.1.3
 
 When the native IRQ sets INT TO MAIN to OFF, the FX control frame clears
 both VCA words before publishing them. COMP keeps its detector, SCF,

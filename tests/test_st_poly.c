@@ -14,6 +14,9 @@ static void *poly_test_function(T);
 #define POLY_CALL(address,type) ((type)poly_test_function(address))
 #include "../mods/poly-st/main.c"
 
+void st_page_clipboard_register(unsigned int page,const struct st_page_clipboard *codec)
+{assert(page==ST_CLIPBOARD_POLY && codec->words==8 && codec->capture && codec->apply);}
+
 #define SEQ ((B *)0x44000000u)
 #define KIT ((B *)0x43000000u)
 #define PATTERN ((B *)0x45000000u)

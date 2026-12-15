@@ -9,6 +9,9 @@
 #define ST_TRIG_LAYOUT POLY_CALL(0x4007ba48u,u32 *(*)(u32))
 #define ST_TRIG_MESSAGE POLY_CALL(0x400c347cu,void (*)(u32,const char *,...))
 #include <syntakt/trig-pages.h>
+#include <syntakt/page-clipboard.h>
+#include <syntakt/pattern.h>
+#include "../arp-st/chord.h"
 #define UI_GET POLY_CALL(0x40039160u,u32 (*)(void *,u32,u8 *))
 #define UI_TEXT POLY_CALL(0x400f8bd0u,void (*)(void *,void *,s32,s32,u32,const char *,const char *))
 #define UI_FILL POLY_CALL(0x400f7fb6u,void (*)(void *,s32,s32,s32,s32,u32))
@@ -112,9 +115,14 @@ static const u32 *poly_ui_ids(u8 *view)
  * action, for its view; otherwise for the TRIG view the MainScreen shows, so
  * the header and the native editor never see page 3's (Euclidean's). */
 static const struct st_trig_title poly_title=ST_TRIG_TITLE("Polyphonic mode");
+static const struct st_trig_title poly_clip_title=ST_TRIG_TITLE("POLY");
+static const u32 poly_clip_layout[ST_TRIG_DESCRIPTOR_WORDS]={
+    (u32)poly_clip_title.text,(u32)poly_title.text
+};
 u32 poly_ui_layout(u32 page)
 {
     u32 i;u8 *view=(u8 *)poly_layout_view;const u32 *native,*ids;
+    if(page==ST_CLIPBOARD_POLY)return (u32)poly_clip_layout;
     if(page!=3)return 0;
     if(!view)view=st_trig_current();
     if(!view || !poly_ui_third(view))return 0;
@@ -142,31 +150,83 @@ void poly_ui_action_end(u32 previous){poly_layout_view=previous;}
 /* UI owns the PatternSettings backing record; the sequencer owns its mirror.
  * Notify through the same virtual method as native settings setters, so later
  * updateMirror/save operations retain the POLY record. */
+static u8 *poly_ui_header(void *app,u8 **model)
+{
+    u32 pattern;
+    if(!app)return 0;
+    pattern=POLY_CALL(0x40019000u,u32 (*)(void *))(app);
+    if(!pattern)return 0;
+    *model=(u8 *)(pattern+0x2cu);
+    return ((u8 *(*)(void *))(*(u32 **)*model)[0x28/4])(*model);
+}
+static void poly_ui_publish_settings(u8 *header,u8 *model)
+{
+    const volatile u8 *sequence=*(const volatile u8 **)0x43bd8430u;
+    u32 i;
+    poly_copy_ui();
+    for(i=0;i<POLY_RECORD_SIZE;i++)header[0x21+i]=sequence[0x21381+i];
+    ((void (*)(void *,u32))(*(u32 **)model)[0x10/4])(model,0);
+}
 static u32 poly_ui_settings_write(u8 *view,u32 track,u32 enabled,u32 voices,u32 mode,u32 code)
 {
-    u32 app=*(u32 *)(view+0x68),pattern,i;
-    u8 *model,*header;
-    const volatile u8 *sequence;
-    if(!app)return 0;
-    pattern=POLY_CALL(0x40019000u,u32 (*)(u32))(app);
-    if(!pattern)return 0;
-    model=(u8 *)(pattern+0x2cu);
-    header=((u8 *(*)(void *))(*(u32 **)model)[0x28/4])(model);
+    u8 *model,*header=poly_ui_header(*(void **)(view+0x68),&model);
     if(!header)return 0;
     if(code<=POLY_UNISON_MAX) {
         if(!poly_unison_write(track,poly_unison_cents(code),poly_unison_width(code)))return 0;
     }else if(mode<2) {
         if(!poly_mode_write(track,mode))return 0;
     }else if(!poly_record_write(track,enabled,voices))return 0;
-    poly_copy_ui();
-    sequence=*(const volatile u8 **)0x43bd8430u;
-    for(i=0;i<POLY_RECORD_SIZE;i++)header[0x21+i]=sequence[0x21381+i];
-    ((void (*)(void *,u32))(*(u32 **)model)[0x10/4])(model,0);
+    poly_ui_publish_settings(header,model);
     return 1;
 }
 
 u32 poly_ui_record_write(u8 *view,u32 track,u32 enabled,u32 voices)
 {return poly_ui_settings_write(view,track,enabled,voices,4,~0u);}
+
+static u8 *poly_clip_view(void *app)
+{
+    u8 *view=st_trig_current();
+    if(!view || *(void **)(view+0x68)!=app || !poly_ui_third(view) || poly_ui_slave(view))return 0;
+    return view;
+}
+static int poly_clip_capture(void *app,u32 *values)
+{
+    u8 *view=poly_clip_view(app);
+    void *model=view?st_pattern_active_track(app):0;
+    const volatile u8 *data=model?st_pattern_track_data(model):0;
+    u32 track,state,i;
+    if(!data)return 0;
+    track=poly_ui_track(view);state=poly_seq_config.states[track];
+    values[0]=state>=3;
+    values[1]=state>=3?state-1:state+2;
+    values[2]=poly_modes[track];
+    values[3]=poly_unison_code(track);
+    for(i=0;i<4;i++)values[4+i]=data[ST_CHORD_DEFAULT(i)];
+    return 1;
+}
+static int poly_clip_apply(void *app,const u32 *values)
+{
+    static const u32 setters[4]=ST_CHORD_SET_DEFAULT;
+    u8 *view=poly_clip_view(app),*model,*header;
+    void *track_model=view?st_pattern_active_track(app):0;
+    const volatile u8 *data=track_model?st_pattern_track_data(track_model):0;
+    volatile u8 *sequence;
+    u32 track,limit,i,command[6]={0x504f4c59u,0x434c4950u,0,0,0,0};
+    if(!data || !(header=poly_ui_header(app,&model)))return 0;
+    track=poly_ui_track(view);
+    command[2]=track;command[3]=(values[0]<<8)|values[1];command[4]=(values[3]<<1)|values[2];
+    native_immediate(command);
+    if(!command[5])return 0;
+    poly_ui_publish_settings(header,model);
+    limit=track<8?127u:84u;
+    POLY_CALL(setters[0],void (*)(void *,u32))(track_model,values[4]>limit?limit:values[4]);
+    for(i=1;i<4;i++)POLY_CALL(setters[i],void (*)(void *,u32))(track_model,values[4+i]);
+    sequence=*(volatile u8 **)0x43bd8430u;
+    if(sequence)for(i=1;i<4;i++)sequence[track*ST_CHORD_TRACK_BYTES+ST_CHORD_DEFAULT(i)]=data[ST_CHORD_DEFAULT(i)];
+    POLY_CALL(0x400ffe22u,void (*)(void *))(view);
+    return 1;
+}
+static const struct st_page_clipboard poly_clipboard={8,poly_clip_capture,poly_clip_apply};
 
 /* Use the same unaccelerated travel as the sampler's discrete controls.
  * The Sound parameter increment returns native units, not steps. D (UNISON)

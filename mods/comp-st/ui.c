@@ -231,11 +231,13 @@ int comp_query(u32 q,u32 *a,void *out,u32 *value)
 }
 int comp_ui_init(const struct st_smz_api *api)
 {
+    static const struct st_page_clipboard clip={COMP_COUNT,comp_clip_capture,comp_clip_apply};
     const char allocator=0;const struct st_machine_host_api *host=api->ui->host;
     comp_core_slots=host->version>=19;
     comp_persistence=host->version>=20?host->persistence:0;
     rat_limit_make();
     host->parameter_provider(comp_query);
+    st_page_clipboard_register(COMP_PAGE,&clip);
     /* Older cores use LFO3's Sound metadata for scoped containers. API 19
      * supplies full slot capacity through query 34, independently of LFO3. */
     host->native_interest((void (*)(void))comp_native,(1u<<ST_NATIVE_PAGE_LAYOUT)|(1u<<ST_NATIVE_PAGE_SYNC)|(1u<<ST_NATIVE_PAGE_NAV)|

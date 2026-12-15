@@ -4,6 +4,7 @@
  */
 #include "machines.h"
 #include <syntakt/native.h>
+#include <syntakt/page-clipboard.h>
 extern unsigned int core_native(unsigned int,const unsigned int *);
 extern unsigned int core_native_view(unsigned int,void *,unsigned int);
 typedef st_u32 u32;typedef core_u8 u8;
@@ -75,9 +76,9 @@ u32 core_machine_action_begin(void *view)
     override_layout=core_machine_view_layout(view);core_machine_action_select(override_layout);return old;
 }
 void core_machine_action_end(u32 old){override_layout=(void *)old;core_machine_action_select(override_layout);core_native_view(ST_NATIVE_PAGE_END,0,0);}
-/* PAGE_LAYOUT: page 3 (POLY), the LFO3 action pages 37/38 (0.12.16) and
- * page 25, the dormant chorus page (1.2). */
-u32 *core_machine_action_layout(u32 id){return id==6?override_layout:(id==3 || id==25 || id-37u<3u?(u32 *)core_native(ST_NATIVE_PAGE_LAYOUT,&id):0);}
+/* PAGE_LAYOUT includes the display descriptors for added clipboard pages. */
+u32 *core_machine_action_layout(u32 id)
+{return id==6?override_layout:(id==3 || id==25 || id-37u<ST_CLIPBOARD_PAGE_END-37u?(u32 *)core_native(ST_NATIVE_PAGE_LAYOUT,&id):0);}
 /* Native Sound records preserve their fixed 172-byte geometry. Copy the 16
  * extended words and last word; slot 0 is kept raw for the extra control,
  * while slots 11/18 retain their native codec. Loaded digital types only. */

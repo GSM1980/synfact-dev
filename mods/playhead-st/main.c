@@ -81,6 +81,15 @@ static u8 *main_screen(void)
     if(!n || n==m+0x14 || !(main=*(u8 **)(n+8)) || word(main,0)!=MAIN_SCREEN)return 0;
     return main;
 }
+/* Global and pattern mute share MainScreen's native mute view. It can
+ * remain allocated after closing, so check that it still owns input. */
+static int mute_open(void)
+{
+    const u8 *screen=main_screen(),*mute;
+    if(!screen || screen!=playhead_selector.view)return 0;
+    mute=*(const u8 *const *)(screen+0x230);
+    return mute && word(mute,0)==0x401c92b0u && word(mute,0x2c) && !mute[0x30];
+}
 /* The selector belongs to its MainScreen and pattern (kit). TRK + TRIG, the
  * stock track change, stays native while it is open: on another track of the
  * same pattern it shows that track's mode (1.3), on a track without modes it
@@ -113,9 +122,10 @@ static int playhead_key(void *brain,void *event)
     }
     if(flags&8u && !(taken[key>>5]&bit))return 0;
     if(playhead_selector.open){
-        /* TRK, and a trig key while TRK is held, stay native: the stock track
-         * change (selector_context follows it). Lone trig keys stay modal. */
-        if(key==KEY_TRK || (key>=KEY_TRIG_FIRST && key<=KEY_TRIG_LAST && HELD(KEY_TRK)))return 0;
+        /* Native track selection and mute keep their trig presses/releases.
+         * A press already owned by this selector keeps its repeats too. */
+        if(key==KEY_TRK || (!(taken[key>>5]&bit) && key>=KEY_TRIG_FIRST && key<=KEY_TRIG_LAST &&
+           (HELD(KEY_TRK) || mute_open())))return 0;
         taken[key>>5]|=bit;
         if(!selector_context()){
             playhead_selector.open=0;

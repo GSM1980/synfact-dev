@@ -40,6 +40,12 @@ class NativeDraw(NativeStrings):
         self.u.mem_map(0x4a000000,0x200000);self.heap=0x4a000000
 
     def code(self,u,pc,n,a):
+        if pc in (0x4010394c,0x401036d0):
+            size=self.word(u.reg_read(UC_M68K_REG_A7)+4)
+            pointer=self.heap
+            self.heap+=(size+15)&~15
+            assert self.heap<=0x4a200000
+            self.ret(pointer);return
         if pc==self.sym.get('comp_query') and self.word(u.reg_read(UC_M68K_REG_A7)+4)==30:
             arg=self.word(u.reg_read(UC_M68K_REG_A7)+8)
             self.dials.append(struct.unpack('>8I',self.read(arg,32)))

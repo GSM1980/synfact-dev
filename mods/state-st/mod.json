@@ -1,6 +1,6 @@
 {
   "id": "state-st",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Core parameter storage",
   "device": "syntakt",
   "os": "1.42",
