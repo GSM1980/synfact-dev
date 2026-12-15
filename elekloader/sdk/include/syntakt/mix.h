@@ -38,4 +38,24 @@ struct st_track_sends {
 };
 #define ST_FX_SEND_BUS ((int *)0x8000dbd0)
 #define ST_FX_TRACK_BUS ((int *)0x8000dad0)
+/* OS 1.42's deinterleaved ADC planes at DELAY_IN. FX has already
+ * passed the analog block and its native amplitude-envelope stage. */
+#define ST_EXT_ADC_L ((const int *)0x80003b50u)
+#define ST_EXT_ADC_R ((const int *)0x80003bd0u)
+#define ST_FX_ADC_L ((const int *)0x80003c50u)
+#define ST_FX_ADC_R ((const int *)0x80003cd0u)
+/* This host version passes two optional C arguments to ST_EV_DELAY_IN:
+ * void f(const struct st_fx_mixer *mixer, unsigned int muted).
+ * The native mixer record is borrowed for this callback only, MAIN IRQ. */
+#define ST_FX_MIXER_HOST_API 28u
+struct st_fx_mixer {
+    unsigned char reserved0[0x6f2];
+    short delay_to_reverb, reserved1, delay_post;
+    unsigned char reserved2[0x10];
+    short reverb_post, input_level, reserved3, input_balance;
+    unsigned char reserved4[0x36];
+    short fx_pan, fx_volume;
+};
+_Static_assert(__builtin_offsetof(struct st_fx_mixer,reverb_post)==0x708 &&
+               __builtin_offsetof(struct st_fx_mixer,fx_pan)==0x746,"OS 1.42 FX mixer");
 #endif

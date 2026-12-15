@@ -70,3 +70,5 @@ void chorus_k_mixs(void),chorus_k_mixr(void),chorus_k_dec(void),chorus_k_delay(v
      chorus_k_ret(void),chorus_k_build(void),chorus_k_mod(void);
 void chorus_dsp_reset(void);
 void chorus_state_reset(struct chorus_state *);
+u32 chorus_routing(const volatile u16 *fx);
+extern s32 *chorus_delay_bus,*chorus_reverb_bus,*chorus_return_bus;

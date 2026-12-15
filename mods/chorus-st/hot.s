@@ -128,7 +128,7 @@ chorus_hot_before_delay:
 3:      jsr (%a0)
         bra.s 5f
 4:      jsr chorus_cold_silence         | no send: a silent block (a tail)
-5:      lea chorus_in+96,%a0
+5:      jsr chorus_cold_inputs
         moveq #31,%d1
 51:     tst.l (%a0)+
         bne.s .Llive
@@ -268,7 +268,7 @@ chorus_hot_before_delay:
         bne.s .Lout
         bra.s 3f
 2:      clr.l S_QUIET(%a6)
-3:      movea.l #0x8000dbd0,%a1         | ST_FX_SEND_BUS: DEL
+3:      movea.l chorus_delay_bus,%a1
         moveq #0,%d7
         moveq #0,%d6
         bsr.s add_return
@@ -280,6 +280,8 @@ chorus_hot_before_delay:
 | stepping from its last value to the setting's over the block. A1 = bus,
 | D7 = 4 x which, D6 = subtract, A6 = state; D0-D5/A0-A4 scratch.
 add_return:
+        tst.l %a1
+        beq.s 9f                       | a blocked edge would feed back
         tst.l S_IDLE(%a6)
         bne.s 9f
         lea (S_RETG,%a6,%d7.l),%a2
@@ -311,7 +313,7 @@ chorus_hot_before_reverb:
         lea -44(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
         movea.l %a0,%a6
-        movea.l #0x8000dbd0,%a1         | ST_FX_SEND_BUS: REV
+        movea.l chorus_reverb_bus,%a1
         moveq #4,%d7
         moveq #0,%d6
         bra.s 1f
@@ -322,7 +324,7 @@ chorus_hot_master_return:
         lea -44(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
         movea.l %a0,%a6
-        movea.l #0x8000dad0,%a1         | ST_FX_TRACK_BUS: VOL
+        movea.l chorus_return_bus,%a1
         moveq #1,%d0
         cmp.l S_POST(%a6),%d0
         bne.s 2f

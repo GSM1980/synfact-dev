@@ -204,6 +204,8 @@ def stub_case(code, symbols, kind, subscribers, rnd):
             assert call[1] == TABLE and struct.unpack('>I', bytes(c.uc.mem_read(TABLE + 192, 4)))[0] == mute
     else:
         assert len(calls) == len(subscribers)
+        if kind == 'delay':
+            assert all(call[1:3] == (values[10], mute) for call in calls)
     return dict(instructions_including_emac_fixture=c.count,track=values[3],subscribers=len(subscribers))
 
 
@@ -592,6 +594,83 @@ def test_reference(bank, reference, rnd, blocks, repeat=False):
         print('E: per-block code in SRAM = reference bank, bit for bit, over %d blocks: PASS' % blocks)
 
 
+def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
+                  delay_to_reverb=0, cross_sends=False, reference=False):
+    image, symbols = load_bank(bank)
+    c = Cpu()
+    c.map(BANK_BASE, image)
+    c.uc.mem_write(symbols['chorus_sync'], b'\x4e\x75')
+    assert c.call(symbols['chorus_place']) == 7
+    c.call(symbols['chorus_dsp_reset'])
+    host, mixer, usb = DATA+0x3000, DATA+0x4000, DATA+0x5000
+    direct_bus = 0x8000dfd0
+    c.write(host, [28], 'I')
+    c.call(symbols['chorus_bind_main_output'], host)
+    c.write(mixer+0x6f2, [delay_to_reverb], 'H')
+    c.write(mixer+0x6f6, [delay_post], 'H')
+    c.write(mixer+0x708, [reverb_post, 0x7f00, 0, 0x4000], 'H')
+    c.write(mixer+0x746, [0x4000, 0x7f00], 'H')
+    record = settings_record([0x7f00, 0x2000, 0, 0x7000, 0x4000 if cross_sends else 0,
+                              0x4000 if cross_sends else 0, 0x6400])
+    if route or input_send or fx_send:
+        record[0] = 0x8000 | route << 14 | fx_send << 7 | input_send
+    c.write(FX_RECORD, record, 'H')
+    c.write(FX_POINTER, [FX_RECORD], 'I')
+    result = []
+    for block in range(32):
+        x = [int(math.sin((32*block+i)*0.17) * 2**27) for i in range(32)]
+        y = [int(math.sin((32*block+i)*0.29) * 2**27) for i in range(32)]
+        for at, signal in ((0x80003b50, x), (0x80003bd0, x), (0x80003c50, y), (0x80003cd0, y)):
+            c.write(at, signal)
+        # Keep one existing track active in all cases to measure incremental
+        # cost when the shared Chorus is already drawing CPU.
+        c.write(0x80003d50, x)
+        c.write(MIX_RECORDS+106, [0x6000], 'H')
+        rows = [0xc0000000, 0xc0000000, MIX_RECORDS, 0]
+        for track in range(1,12):
+            rows.extend([0, 0, MIX_RECORDS+142*track, 0])
+        c.write(TABLE, rows + [0xffe], 'I')
+        for at in (SEND_BUS, TRACK_BUS, direct_bus, usb):
+            c.write(at, [0]*64)
+        start = c.count
+        c.call(symbols['chorus_sends'], TABLE)
+        c.call(symbols['chorus_before_delay'], mixer, 0)
+        delay = c.read(SEND_BUS, 64)
+        c.write(SEND_BUS, [0]*64)
+        c.call(symbols['chorus_before_reverb'])
+        reverb = c.read(SEND_BUS, 64)
+        c.call(symbols['chorus_master_return'])
+        if not reference:
+            c.call(symbols['chorus_usb_return'], usb)
+        result.append((delay, reverb, c.read(TRACK_BUS, 64), c.read(direct_bus, 64), c.read(usb, 64), c.count-start))
+    return result
+
+
+def test_routes(bank, reference):
+    legacy = routed_blocks(bank, 0, 0, 0)
+    external = routed_blocks(bank, 0, 96, 0)
+    fx_pre = routed_blocks(bank, 0, 0, 96)
+    post = routed_blocks(bank, 1, 0, 0)
+    fx_post = routed_blocks(bank, 1, 0, 96)
+    both = routed_blocks(bank, 1, 96, 96)
+    assert [b[:5] for b in legacy] == [b[:5] for b in fx_pre]
+    assert external[-1][2] != legacy[-1][2]
+    assert fx_post[-1][3] != post[-1][3] and both[-1][3] != fx_post[-1][3]
+    assert not any(both[-1][2]) and any(both[-1][3])
+    assert tuple(min(2**31-1,max(-2**31,v*8)) for v in both[-1][3]) == both[-1][4]
+    for dp, rp, dtr, expected in ((1,1,1,(True,True)), (0,1,0,(False,True)),
+                                    (1,0,0,(True,False)), (1,0,1,(False,False))):
+        rendered = routed_blocks(bank, 1, 0, 96, dp, rp, dtr, cross_sends=True)
+        assert tuple(any(bus) for bus in rendered[-1][:2]) == expected
+    print('G: IN L/R, FX ADC, PRE gate, POST physical/USB and direct/transitive feedback gates: PASS')
+    old = routed_blocks(reference, 0, 0, 0, reference=True) if reference else legacy
+    def mean(blocks):
+        return sum(b[5] for b in blocks[-8:])/8
+    print('   Chorus instructions per 32 frames with one existing track send. '
+          'Reference %.0f, PRE+0 %.0f, IN %.0f, POST+0 %.0f, POST+FX %.0f, POST+both %.0f.'
+          % tuple(mean(b) for b in (old, legacy, external, post, fx_post, both)))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--bank', type=Path, required=True)
@@ -607,6 +686,8 @@ def main():
         if chain_ran:
             test_chain(a.bank, a.digitone, Path(tmp), rnd, a.blocks)
         test_span(a.bank)
+        if 'chorus_usb_return' in load_bank(a.bank)[1]:
+            test_routes(a.bank, a.reference)
         if a.reference:
             test_reference(a.bank, a.reference, rnd, 4 * a.blocks)
             if 'chorus_bind_main_output' in load_bank(a.bank)[1]:

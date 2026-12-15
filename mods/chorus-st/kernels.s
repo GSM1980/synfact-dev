@@ -549,6 +549,83 @@ chorus_cold_decode:
         movea.l (%sp)+,%a2
         rts
 
+| ADC send: A0 out, A1 left, A2 right, D4/D5 gains, D1/D2 steps.
+| The steady case skips gain changes; the second source accumulates into
+| the first. The accumulator is scratch at DELAY_IN, unlike TRACK_SEND.
+        .macro adc_sample add, ramp
+        .if \add
+        move.l (%a0),%d7
+        move.l %d7,%acc0
+        .endif
+        .if \ramp
+        add.l %d1,%d4
+        add.l %d2,%d5
+        .endif
+        move.l (%a1)+,%d7
+        mac.l %d4,%d7,(%a2)+,%d7,%acc0
+        mac.l %d5,%d7,%acc0
+        movclr.l %acc0,%d7
+        move.l %d7,(%a0)+
+        or.l %d7,%d0
+        .endm
+
+        .macro adc_loop add, ramp
+1:      .rept 4
+        adc_sample \add,\ramp
+        .endr
+        subq.l #1,%d3
+        bne.s 1b
+        bra.w .Ladc_done
+        .endm
+
+        .globl chorus_adc_mix
+chorus_adc_mix:
+        lea -28(%sp),%sp
+        movem.l %d2-%d7/%a2,(%sp)
+        movea.l 32(%sp),%a0
+        movea.l 36(%sp),%a1
+        movea.l 40(%sp),%a2
+        move.l 44(%sp),%d4
+        move.l 48(%sp),%d5
+        move.l %macsr,%d6
+        move.l #0xa0,%macsr
+        movclr.l %acc0,%d7
+        moveq #0,%d0
+        moveq #8,%d3
+        move.l 52(%sp),%d1
+        move.l 56(%sp),%d2
+        move.l %d1,%d7
+        or.l %d2,%d7
+        tst.l 60(%sp)
+        bne.w .Ladc_add
+        tst.l %d7
+        bne.w .Ladc_first_ramp
+        adc_loop 0,0
+.Ladc_first_ramp:
+        adc_loop 0,1
+.Ladc_add:
+        tst.l %d7
+        bne.w .Ladc_add_ramp
+        adc_loop 1,0
+.Ladc_add_ramp:
+        adc_loop 1,1
+.Ladc_done:
+        move.l %d6,%macsr
+        movem.l (%sp),%d2-%d7/%a2
+        lea 28(%sp),%sp
+        rts
+
+| Add the other sources to the track sum, returning its base in A0.
+        .globl chorus_cold_inputs
+chorus_cold_inputs:
+        lea chorus_in+96,%a0
+        tst.l chorus_input_live
+        beq.s 1f
+        move.l %a0,-(%sp)
+        jsr chorus_add_inputs
+        movea.l (%sp)+,%a0
+1:      rts
+
 | No track with a send: a silent block in.
         .globl chorus_cold_silence
 chorus_cold_silence:

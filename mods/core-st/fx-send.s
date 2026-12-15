@@ -50,8 +50,9 @@ core_track_sends:
         .space 196
         .section .run,"ax"
 
-| ev_delay_in: void f(void), at 4008f828, when the FX send bus ST_FX_SEND_BUS
-| holds the block's complete delay input, before the native delay renders it.
+| ev_delay_in at 4008f8a0, after the delay send is built. Hand subscribers
+| the live mixer parameters and native send-mute mask. Existing no-arg
+| subscribers ignore both C stack arguments.
         .globl core_delay_in,core_delay_in_table
 core_delay_in:
 core_delay_in_table:
@@ -64,7 +65,10 @@ core_delay_in_table:
 2:      move.l (%a2)+,%d0
         beq.s 3f
         movea.l %d0,%a0
+        move.l -508(%a6),-(%sp)
+        move.l 4(%sp),-(%sp)                    | original mixer A2
         jsr (%a0)
+        addq.l #8,%sp
         bra.s 2b
 3:      movea.l (%sp)+,%a2
 .Lur3:  jmp 0x40096908

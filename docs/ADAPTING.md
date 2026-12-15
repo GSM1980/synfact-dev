@@ -1,5 +1,13 @@
 # How to adapt your mod to the Syntakt
 
+## Syntakt core 2.16.1: FX mixer context
+
+Host API 28 passes two optional arguments to `ST_EV_DELAY_IN`, a borrowed
+`const struct st_fx_mixer *` and the native send-mute mask. Existing no-argument
+subscribers continue to run. The two ADC stereo pairs and the callback's
+read-only mixer record are documented in
+[`syntakt/mix.h`](../elekloader/sdk/include/syntakt/mix.h).
+
 ## Syntakt core 2.15.1: module page clipboard
 
 The internal `state-st` service owns the native page clipboard and undo

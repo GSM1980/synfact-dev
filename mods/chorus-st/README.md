@@ -1,5 +1,19 @@
 # Chorus
 
+Version **1.3.0**, with core **2.16.1** or later, adds the **Chorus** icon and
+PRE/POST return on **FUNC + FX, TRIG 13**. PRE returns through the analog FX
+block. POST returns to the physical MAIN mix and USB MAIN, and enables the
+FX track's Chorus send. The external input's CHO is on Mixer page 3, knob B.
+FX TRK AMP 1 places CHO, DEL, REV and PAN on E–H in both envelope modes.
+Its native VOL is on AMP 2, knob E. The Chorus's own VOL still controls
+its wet return on REVERB page 2.
+
+The two CHO sends and PRE/POST follow the Kit. Existing kits start at PRE
+with both sends at zero. When FX TRK feeds Chorus, any Chorus DEL or REV
+edge that would carry its output back to the analog FX input is muted,
+including the route through Delay's own REV send. The two new send values
+are Kit controls, with no sequencer locks or LFO destinations.
+
 Version **1.2.3** exposes the track's AMP chorus send as **CHO** in the LFO
 destination list, including LFO3 when installed. It uses the existing Sound
 slot, so routing follows the track. The seven settings on REVERB page 2 are

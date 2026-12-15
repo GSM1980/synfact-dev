@@ -1,4 +1,11 @@
-# Syntakt core 2.16.0
+# Syntakt core 2.16.1
+
+Host API 28 adds the borrowed FX mixer record and native mute mask as
+arguments to DELAY_IN. Chorus uses them for PRE/POST routing and to avoid
+feedback through the analog FX block. Existing no-argument subscriptions
+work as before. See [the mixer event contract](../../elekloader/sdk/include/syntakt/mix.h).
+
+## Core 2.16.0
 
 **Faster sample loading at boot.** The boot sender reads each sample from eMMC
 in windows of up to 64 KiB instead of one command per 2 KiB page (64 five-second
@@ -26,7 +33,6 @@ validation goes from ~95 to ~28 million instructions.
 task ticks, pages); see [STORAGE.md](STORAGE.md#read-only-loader-diagnostics-core-07).
 
 ## Core 2.15.0
-
 
 Host API 27 adds `usb_sram_lent`, the [USB SRAM lender](#usb-sram-lender-usb-sramc-usb-srams)'s state.
 Host API 26 adds [MAIN output replacement](../../docs/ADAPTING.md#syntakt-core-215-main-output-replacement).

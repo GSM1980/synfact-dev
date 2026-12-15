@@ -10,6 +10,7 @@
 #include <syntakt/modules.h>
 #include <syntakt/native.h>
 #include <syntakt/host.h>
+#include <syntakt/mix.h>
 #include "ids.h"
 typedef st_u32 u32;
 typedef int s32;
@@ -33,6 +34,18 @@ static u32 layout[11] DATA={0,0,CHORUS_ID,CHORUS_ID+1,CHORUS_ID+2,CHORUS_ID+3,0,
                             CHORUS_ID+4,CHORUS_ID+5,CHORUS_ID+6,0};
 static char text[20] DATA={0};
 static u32 widget[7] DATA={0};
+static u32 route_icon[7] DATA={0};
+
+/* Two phase-offset waves, in the same 13 x 13 cell as DEL and REV. */
+void chorus_route_draw(void *frame,s32 x,s32 y)
+{
+    static const u32 waves[13]={
+        0,0x08800000,0x11000000,0x22000000,0x44000000,0x44000000,
+        0x22000000,0x11000000,0x08800000,0x08800000,0x11000000,0x22000000,0
+    };
+    BITMAP(route_icon,13,13,waves,waves);
+    BLIT(frame,route_icon,x,y,0);
+}
 
 static char *integer(char *p,u32 n)
 {
@@ -66,7 +79,8 @@ static int dial(const u32 *a)
         DRAW((void *)a[0],id==CHORUS_ID+4?0x4eu:0x4fu,raw,a[3],a[4],(void *)a[5],(s32)a[6],(s32)a[7]);return 1;}
     if(id==CHORUS_ID+2)bits=chorus_hpf_bits[scaled(raw,10)];
     else if(id==CHORUS_ID+3)bits=chorus_width_bits[scaled(raw,4)];
-    else if(id==CHORUS_SEND)bits=chorus_cone_bits[scaled(raw,14)];
+    else if(id==CHORUS_SEND || id==CHORUS_INPUT_SEND || id==CHORUS_FX_SEND)
+        bits=chorus_cone_bits[scaled(raw,14)];
     else return 0;
     BITMAP(widget,CHORUS_WIDGET_W,CHORUS_WIDGET_H,bits,chorus_widget_mask);
     BLIT((void *)a[5],widget,(s32)a[6],(s32)a[7],0);
@@ -89,12 +103,18 @@ static int query(u32 q,u32 *args,void *result,u32 *value)
     if(q==29 && (args[2]&255u))chorus_params_load((u16 *)args[0],(const u8 *)args[1]);
     if(chorus_refused)return 0; /* codec notifications above still serve the Kit */
     if(q==32 || q==33){
-        if(args[1]-CHORUS_ID>=7u)return 0;
+        if(args[1]-CHORUS_ID>=7u && args[1]!=CHORUS_INPUT_SEND && args[1]!=CHORUS_FX_SEND)return 0;
         *value=q==33?(u32)chorus_param_get((void *)args[0],args[1]):args[-1]!=0x4003a3c4u;
         return 1;
     }
     if(q>=25 && q!=30 && q!=31)return 0;
-    if(q==6){if(args[0]-CHORUS_UI>=7u)return 0;*value=CHORUS_ID+args[0]-CHORUS_UI;return 1;}
+    if(q==6){
+        if(args[0]==CHORUS_INPUT_UI)*value=CHORUS_INPUT_SEND;
+        else if(args[0]==CHORUS_FX_UI)*value=CHORUS_FX_SEND;
+        else if(args[0]-CHORUS_UI<7u)*value=CHORUS_ID+args[0]-CHORUS_UI;
+        else return 0;
+        return 1;
+    }
     id=q==18 || q==20 || q==24 || q==30?args[1]:args[0];
     if(q==30)return dial(args);
     if(id==CHORUS_SEND)switch(q){
@@ -102,6 +122,19 @@ static int query(u32 q,u32 *args,void *result,u32 *value)
     case 20:*value=(u32)CHORUS_SEND_LONG;return 1;
     case 17:*value=(u32)format(7,args[1]);return 1;
     case 16:args[0]=78;return 0;
+    default:return 0;
+    }
+    if(id==CHORUS_INPUT_SEND || id==CHORUS_FX_SEND)switch(q){
+    case 9:*value=id==CHORUS_INPUT_SEND?CHORUS_INPUT_UI:CHORUS_FX_UI;return 1;
+    case 8:case 14:*value=0x31;return 1;
+    case 13:{u32 *out=result;out[0]=0;out[1]=0x7f00;out[2]=0;*value=(u32)out;return 1;}
+    case 16:case 23:args[0]=0x13;return 0;
+    case 17:*value=(u32)format(7,args[1]);return 1;
+    case 18:*value=(u32)CHORUS_SEND_SHORT;return 1;
+    case 20:*value=(u32)CHORUS_SEND_LONG;return 1;
+    case 19:case 21:*value=0;return 1;
+    case 24:return chorus_param_set((void *)args[0],id,(s32)args[2])==0;
+    case 31:return 1;
     default:return 0;
     }
     i=id-CHORUS_ID;
@@ -148,18 +181,21 @@ u32 chorus_reverb_draw(u8 *view,void *frame)
     if(index<2 && pages[index]==25u){PAGE_DRAW(view,frame);return 1;}
     return 0;
 }
-extern u32 chorus_install(void);
+extern u32 chorus_install(u32);
 extern u32 chorus_shared_globals;
 u32 chorus_refused DATA=0;
 int chorus_ui_init(const struct st_smz_api *api)
 {
     const struct st_machine_host_api *host;
-    const char allocator=0;u32 i,*a=(u32 *)0x41ba061cu,*b=(u32 *)0x41ba0648u;
+    const char allocator=0;u32 i,routing,*a=(u32 *)0x41ba061cu,*b=(u32 *)0x41ba0648u;
+    u32 *fx_ahd=(u32 *)0x41ba06ccu,*fx_adsr=(u32 *)0x41ba06f8u;
     static const u32 row[4]={CHORUS_SEND,78,79,80};
+    static const u32 fx_row[4]={CHORUS_FX_SEND,151,152,153};
     if(!api || !api->ui || api->ui->version<7 || !(host=api->ui->host) || host->version<12){chorus_refused=1;return 0;}
+    routing=host->version>=ST_FX_MIXER_HOST_API;
     chorus_shared_globals=host->version>=16;
     host->parameter_provider(query);                     /* the settings' codec, always */
-    chorus_refused=chorus_install();                            /* stock bytes differ: no controls */
+    chorus_refused=chorus_install(routing);                     /* stock bytes differ: no controls */
     host->native_interest((void (*)(void))chorus_native,chorus_refused?0:1u<<ST_NATIVE_PAGE_LAYOUT);
     if(chorus_refused)return 0;
     STRING(&layout[0],"CHO",&allocator);STRING(&layout[1],"Chorus",&allocator);
@@ -167,5 +203,10 @@ int chorus_ui_init(const struct st_smz_api *api)
      * the empty knob of AMP's second page in each. */
     for(i=0;i<4;i++){a[i]=row[i];b[i]=row[i];}
     *(u32 *)0x41ba0674u=81;*(u32 *)0x41ba06a0u=81;
+    if(routing){
+        for(i=0;i<4;i++){fx_ahd[i]=fx_row[i];fx_adsr[i]=fx_row[i];}
+        *(u32 *)0x41ba0724u=154; /* FX AMP 2, native VOL (including locks). */
+        *(u32 *)0x41ba07f4u=CHORUS_INPUT_SEND; /* External Mixer, B. */
+    }
     return 0;
 }

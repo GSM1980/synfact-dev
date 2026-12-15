@@ -68,6 +68,40 @@ chorus_amp_entry:
 1:      jmp 0x40041ec8
 2:      jmp 0x40041ede
 
+| PrePostRoutingMenuView, OS 1.42. Slot 12 is TRIG 13. The routing
+| getter also drives the stock arrows and LED colors.
+        .globl chorus_route_get_entry,chorus_route_draw_entry,chorus_route_key_entry
+chorus_route_get_entry:
+        moveq #12,%d0
+        cmp.l 8(%sp),%d0
+        beq.s 1f
+        lea -16(%sp),%sp
+        movem.l %d2-%d4/%a2,(%sp)
+        jmp 0x4004bf8e                  | includes the core's track-owner hook
+1:      jmp chorus_route_pre
+
+chorus_route_draw_entry:
+        move.l %d6,-(%sp)              | y
+        move.l %fp,-(%sp)              | x
+        move.l %d2,-(%sp)              | frame
+        jsr chorus_route_draw
+        lea 12(%sp),%sp
+        jmp 0x4004c2aa                  | stock routing indicator
+
+chorus_route_key_entry:
+        moveq #36,%d1
+        cmp.l %d0,%d1
+        bne.s 1f
+        move.l %d2,-(%sp)
+        jsr 0x400f9830                  | native key-down check
+        addq.l #4,%sp
+        tst.b %d0
+        beq.s 2f
+        jsr chorus_toggle_route
+        jmp 0x4004c766                  | stock redraw
+1:      jmp 0x4004c5ea
+2:      jmp 0x4004c80a
+
 | Installation: IRQ exclusion, one code word written with its D-cache line
 | pushed, then the I-cache and branch cache invalidated with the native MAIN
 | CACR value (the same sequence as LFO3's).

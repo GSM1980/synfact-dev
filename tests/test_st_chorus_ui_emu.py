@@ -29,6 +29,7 @@ from unicorn.m68k_const import *                                         # noqa:
 BASE, BANK, SP, RET = 0x40000400, 0x47000000, 0x48010000, 0x4f000000
 W, KIT, VIEW, FRAME, HEAP = 0x49000000, 0x49002000, 0x49006000, 0x49007000, 0x49008000
 CHORUS_ID, CHORUS_UI, SEND = 0x403, 0x4ea, 72
+INPUT_SEND, FX_SEND = 0x411, 0x412
 NAMES = ['DPTH', 'SPD', 'HPF', 'WDTH', 'DEL', 'REV', 'VOL']
 LONG_NAMES = ['Depth', 'Speed', 'High-pass', 'Width', 'Delay Send', 'Reverb Send', 'Mix Volume']
 SLOTS = [0x1a, 0x24, 0x27, 0x29, 0x2a, 0x37, 0x46]
@@ -88,6 +89,9 @@ class Machine:
         self.u.reg_write(UC_M68K_REG_PC, self.word(sp))
 
     def code(self, u, pc, n, _):
+        if hasattr(self, 'routing_key') and pc in (0x400f978c, 0x400f9830, 0x400ffe22):
+            self.ret({0x400f978c: 36, 0x400f9830: self.routing_key, 0x400ffe22: 0}[pc])
+            return
         if pc == 0x400148f2:  # FF1 D0, unsupported by stock Unicorn 2.1.4.
             assert self.read(pc, 2) == bytes.fromhex('04c0')
             u.reg_write(UC_M68K_REG_D0, 32 - u.reg_read(UC_M68K_REG_D0).bit_length())
@@ -336,7 +340,7 @@ def test_values(m):
     for at, cont in ((0x4000d94a, 0x4000d954), (0x4000da32, 0x4000da3a), (0x4000d870, 0x4000d878)):
         m.u.mem_write(SP, struct.pack('>4I', RET, W, 0x20, 0))
         m.u.reg_write(UC_M68K_REG_A7, SP)
-        m.u.emu_start(at, cont, count=100)
+        m.u.emu_start(at, cont, count=2000)
         assert m.u.reg_read(UC_M68K_REG_PC) == cont
     print('PASS: global value provider: defaults, set/get on the Kit\'s FX record, clamp, stock IDs pass through')
 
@@ -351,6 +355,44 @@ def test_codec(m):
     m.call(m.cs['core:core_fx_codec_notify'], 29, KIT + 0xdce, W + 0x4000, 0)              # failed decode: no change
     assert m.call(0x4000d94a, W, CHORUS_ID + 4) == 0x3000
     print('PASS: settings saved and loaded through the core\'s FX record codec notifications')
+
+
+def test_routing(m):
+    if m.word(m.cs['core:core_machine_host_api']) < 28:
+        return
+    for at in (0x41ba06cc, 0x41ba06f8):
+        assert struct.unpack('>4I', m.read(at, 16)) == (FX_SEND, 151, 152, 153)
+    assert m.word(0x41ba0724) == 154 and m.word(0x41ba07f4) == INPUT_SEND
+    assert m.half(0x4004c480) == 0x6712
+    kit(m)
+    assert m.call(0x4004bf86, VIEW, 12) == 1
+    for pressed, pre in ((0, 1), (1, 0), (0, 0)):
+        m.routing_key = pressed
+        m.call(0x4004c594, VIEW, W)
+        assert m.call(0x4004bf86, VIEW, 12) == pre
+    del m.routing_key
+    m.log.clear()
+    m.call('chorus_route_draw', FRAME, 65, 11)
+    assert [name for name, _ in m.log] == ['bitmap', 'blit']
+    assert m.log[0][1][1:3] == (13, 13) and m.log[1][1][2:4] == (65, 11)
+    for i, pid in enumerate((INPUT_SEND, FX_SEND)):
+        assert m.string(m.call(0x40012b24, 0, pid)) == 'CHO'
+        assert m.call(0x400a63e2, pid) == 0x4f8 + i
+        assert m.call(0x400a63c6, 0x4f8 + i) == pid
+        assert m.call(0x4000da32, W, pid, 0x407f + 0x100 * i, 0, 0) == 0
+    raw = W + 0x3000
+    m.u.mem_write(raw, bytes(0x9c))
+    m.call(0x400a6e0e, raw, KIT + 0xdce)
+    kit(m)
+    m.call(0x400a6da6, KIT + 0xdce, raw)
+    assert m.call(0x4004bf86, VIEW, 12) == 0
+    assert [m.call(0x4000d94a, W, p) for p in (INPUT_SEND, FX_SEND)] == [0x4000, 0x4100]
+    m.u.mem_write(raw + 0x92, b'\x00\x00')
+    kit(m)
+    m.call(0x400a6da6, KIT + 0xdce, raw)
+    assert m.call(0x4004bf86, VIEW, 12) == 1
+    assert [m.call(0x4000d94a, W, p) for p in (INPUT_SEND, FX_SEND)] == [0, 0]
+    print('PASS: TRIG 13 press/release, routing icon and LED, FX and input layouts, native FX codec round trip')
 
 
 def test_pages(m):
@@ -426,6 +468,7 @@ def main():
     test_popup_labels(m, stock)
     test_values(m)
     test_codec(m)
+    test_routing(m)
     test_pages(m)
     test_amp(m, stock)
     test_dials(m)
