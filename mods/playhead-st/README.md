@@ -1,6 +1,6 @@
 # Playhead: step order per track (playhead-st)
 
-Desktop OS 1.42 release: **1.3.1**, core **2.9 / host API 20**.
+Desktop OS 1.42 release: **1.3.2**, core **2.9 / host API 20**.
 The builder includes the internal `state-st` service automatically. Modes
 persist through native Kit mirrors without loading the third LFO or saving
 the project; the core resolves the actual application-owned KitActive and
@@ -21,10 +21,10 @@ from WALK, which has no neighbour, goes to WALK+. The header names the track
 
 **TRK + TRIG** (1.3) changes the active track as stock does while the selector
 is open: the selector stays, now for that track, with the highlight on its
-mode and nothing applied. Changing the playing kit (pattern) or the opaque
-native view dismisses the selector without applying it. Apart from TRK and
-TRK + TRIG, keys and encoders are captured while it is open, so the
-underlying page cannot be edited (a trig key without TRK does nothing).
+mode and nothing applied. With the native mute view open, the trig keys
+continue muting and unmuting tracks while the selector stays open. Changing
+the playing kit (pattern) or the opaque native view dismisses the selector
+without applying it. The selector captures other keys and encoders.
 Releases of consumed presses are also consumed after closing; a TRK press
 begun before opening keeps its native release.
 

@@ -430,6 +430,8 @@ static int arp_initialize(const struct st_smz_api *a)
        !a->ui->host->native_dispatch || !a->ui->host->storage ||
        !a->ui->host->machine_telemetry || a->ui->host->version<10)return 1;
     arp_host=a->ui->host;arp_persistence_bind(arp_host);arp_persist_init();for(i=0;i<ARP_TRACKS;i++)arp_runtime_init(&arp_voice[i],&arp_native_api);interest();
+    st_page_clipboard_register(ST_CLIPBOARD_ARP1,&arp1_clipboard);
+    st_page_clipboard_register(ST_CLIPBOARD_ARP2,&arp2_clipboard);
     /* PAGE_SYNC for the TRIG view only, as POLY declares (host API 6). */
     arp_host->native_page_view((void (*)(void))arp_native,ST_TRIG_VIEW);return 0;
 }

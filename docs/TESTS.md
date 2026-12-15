@@ -2,6 +2,11 @@
 
 # Tests
 
+Run `tests/test_st_page_clipboard_emu.py --core <main.bin> --bank <bank.smz4>`
+with ARP, POLY and COMP in the bank. It checks native page shortcuts,
+clipboard type checks, module values and Paste Undo with a fixture for
+clipboard ownership, heap allocation, model selection and popup rendering.
+
 Performance FX 0.6 / core 2.15: the [Beat Repeat notes](../mods/perffx-st/beat-repeat/README.md#integration-tests-and-build)
 lists the linked USB and physical output checks, the standalone engine bench,
 and the analog-emu comparisons for the linked mixer, USB stem scaling, stereo

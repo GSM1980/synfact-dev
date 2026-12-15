@@ -98,24 +98,51 @@ const u16 *comp_current_values(void)
 static u32 current(void){return *(volatile u32 *)0x800030b8u;}
 s32 comp_param_get(u32 id)
 {u16 v[COMP_COUNT];if(id-COMP_ID>=COMP_COUNT)return 0;read_values(current(),v);return v[id-COMP_ID];}
-s32 comp_param_set(u32 id,s32 value)
+static void comp_changed(u32 k)
 {
-    u16 v[COMP_COUNT];u32 k=index_of(current()),i=id-COMP_ID;
     u32 app=*(volatile u32 *)0x444e23f4u;
     const volatile u32 *active=app>=0x40000000u && app<0x48000000u &&
         !(app&3u) && *(volatile u32 *)app==0x401c5708u?(const volatile u32 *)(app+0x130u):0;
-    if(i>=COMP_COUNT || k>=128)return -1;
-    if(value<0)value=0;if((u32)value>comp_max(i))value=comp_max(i);
-    if(i==4 || i==COMP_SCF)value&=~255;
-    read_values(current(),v);if(v[i]==(u16)value)return 0;
-    v[i]=(u16)value;store_mask(current(),v,1u<<i);
     /* Re-encode the same native mirrors that survive MRAM power cycles. */
     if(comp_persistence)comp_persistence->kit_changed(k);
     else if(active && active[0]==0x401c3694u && active[4]==COMP_KIT_BASE &&
        ((const u32 *)0x401c3694u)[0x5c/4]==0x40172414u)
         ((void (*)(const volatile void *,u32,u32))0x40172414u)(active,k,0);
     {u8 *root=*(u8 *volatile *)0x444e2334u;if(root)root[96]=1;}
+}
+s32 comp_param_set(u32 id,s32 value)
+{
+    u16 v[COMP_COUNT];u32 kit=current(),k=index_of(kit),i=id-COMP_ID;
+    if(i>=COMP_COUNT || k>=128)return -1;
+    if(value<0)value=0;if((u32)value>comp_max(i))value=comp_max(i);
+    if(i==4 || i==COMP_SCF)value&=~255;
+    read_values(kit,v);if(v[i]==(u16)value)return 0;
+    v[i]=(u16)value;store_mask(kit,v,1u<<i);
+    comp_changed(k);
     return 0;
+}
+int comp_clip_capture(void *app,u32 *values)
+{
+    u16 v[COMP_COUNT];u32 kit=current(),i;
+    (void)app;
+    if(index_of(kit)>=128)return 0;
+    read_values(kit,v);
+    for(i=0;i<COMP_COUNT;i++)values[i]=v[i];
+    return 1;
+}
+int comp_clip_apply(void *app,const u32 *values)
+{
+    u16 v[COMP_COUNT];u32 kit=current(),k=index_of(kit),i,mask=0;
+    (void)app;
+    if(k>=128)return 0;
+    read_values(kit,v);
+    for(i=0;i<COMP_COUNT;i++){
+        if(values[i]>comp_max(i) || ((i==4 || i==COMP_SCF) && (values[i]&255u)))return 0;
+        if(v[i]!=values[i])mask|=1u<<i;
+        v[i]=(u16)values[i];
+    }
+    if(mask){store_mask(kit,v,mask);comp_changed(k);}
+    return 1;
 }
 static u16 check(const u8 *p)
 {u32 h=0x4350u,i;for(i=0;i<14;i++)h=(h*33u)^p[i];return (u16)(h^(h>>16));}

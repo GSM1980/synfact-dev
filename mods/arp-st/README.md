@@ -1,6 +1,13 @@
 # Digitone ARP → Syntakt: experimental source port
 
-Desktop OS 1.42 version **1.11.2**.
+Desktop OS 1.42 version **1.11.3**.
+
+Tap **TRIG** to navigate on release. Hold **TRIG** and press **REC** to
+copy the visible page or **STOP** to paste it on a compatible track. ARP1
+copies the arpeggiator settings and all sixteen steps. ARP2 copies the
+track's NOTE and chord defaults with SCALE. Both pages use the native LEV
+encoder. Page paste keeps the destination track's sequencer steps and locks.
+
 Core **2.9.2 / host API 22** supplies the active POLY track mask in both
 `M.MOD` and `P.MOD`. ARP's two TRIG pages are unavailable to a group's master
 and slaves. Independent audio tracks retain their ARP pages.

@@ -4,6 +4,7 @@
  */
 #include "ui.h"
 #include "length.h"
+#include <syntakt/page-clipboard.h>
 #include <syntakt/pattern.h>
 #include <syntakt/trig-pages.h>
 typedef unsigned char arp_u8;
@@ -47,11 +48,10 @@ static void arp_cancel_steps(void)
  * the chord page goes back to the first TRIG page. The TRIG view's own index
  * follows the page shown, so its indicator counts every page. */
 static unsigned int arp_page DATA=0;
-/* A TRIG press that switched to the chord page; TRIG + YES switches back and
- * randomizes the arp page. One that opened the view; TRIG + YES closes it
- * and the native randomizes the page before. One on the chord page: the view
- * leaves on its release, unless YES randomized the chord page meanwhile. */
-static unsigned int arp_trig_flipped DATA=0,arp_trig_opened DATA=0,arp_trig_leaving DATA=0;
+/* As on native pages, a standalone TRIG tap navigates on release. A
+ * shortcut uses the original page and keeps the release from navigating. */
+static arp_u8 *arp_trig_pending DATA=0;
+static unsigned int arp_trig_origin DATA=0,arp_trig_shortcut DATA=0;
 /* 1.10.8: FUNC + YES (save) or FUNC + NO (reload) presses given to native,
  * bit 0 YES and bit 1 NO, so their releases go there too. */
 static unsigned int arp_func_native DATA=0;
@@ -300,7 +300,8 @@ static int arp_encoder_active(void *app)
 static void arp_forget(void *v)
 {
     if(v==arp_view){arp_cancel_steps();arp_view=arp_manager=arp_main=0;arp_proxy=0;arp_ui_sound=0;arp_lock_mode=0;arp_length_show=0;
-        arp_steps_held=0;arp_steps_edited=0;arp_page=0;arp_trig_flipped=arp_trig_opened=arp_trig_leaving=0;}
+        arp_steps_held=0;arp_steps_edited=0;arp_page=0;
+        if(arp_trig_pending)arp_trig_shortcut=1;}
 }
 static void arp_dispose(void *v)
 {
@@ -411,15 +412,12 @@ static void arp_trig_page(unsigned int page)
 /* 1.9: the page popup the native page key shows ("Arpeggiator (4/5)",
  * "TRIG (1/5)"), for the TRIG presses that move the page here instead. */
 static void arp_trig_popup(arp_u8 *trig){if(trig){arp_trig_sync(trig);st_trig_popup(trig);}}
-/* Close the view, leaving the TRIG view on page 0 (the first TRIG page) or,
- * with before, on the page before the arp's; returns that TRIG view. */
-static arp_u8 *arp_trig_close(int before)
+/* Close the view and return to the first TRIG page. */
+static arp_u8 *arp_trig_close(void)
 {
-    arp_u8 *trig=arp_trig_view(arp_main);arp_u32 mask,first;
+    arp_u8 *trig=arp_trig_view(arp_main);
     arp_cancel_steps();
-    if(trig && ((mask=st_trig_mask(trig))&ST_TRIG_ARP) &&
-       view_word(trig,0x90)>=(first=st_trig_first(mask,ST_TRIG_ARP)))
-        arp_trig_index(trig,before?first-1:0);
+    if(trig && st_trig_owner(trig,view_word(trig,0x90))==ST_TRIG_ARP)arp_trig_index(trig,0);
     arp_view_close();
     return trig;
 }
@@ -522,10 +520,16 @@ static void arp_scale_update(void)
  * editor finds no control there (eight IDs 0): it can never edit Euclidean's
  * controls from an ARP page. Otherwise the stock page 3. */
 static const struct st_trig_title arp_title=ST_TRIG_TITLE("Arpeggiator");
+static const struct st_trig_title arp_clip_titles[]={ST_TRIG_TITLE("ARP1"),ST_TRIG_TITLE("ARP2")};
+static const arp_u32 arp_clip_layouts[2][ST_TRIG_DESCRIPTOR_WORDS]={
+    {(arp_u32)arp_clip_titles[0].text,(arp_u32)arp_title.text},
+    {(arp_u32)arp_clip_titles[1].text,(arp_u32)arp_title.text}
+};
 static arp_u32 arp_descriptor[ST_TRIG_DESCRIPTOR_WORDS] DATA={0};
 static int arp_trig_layout(const arp_u32 *a,arp_u32 *result)
 {
     arp_u8 *trig;const arp_u32 *page3;
+    if(a && a[0]-ST_CLIPBOARD_ARP1<2u){*result=(arp_u32)arp_clip_layouts[a[0]-ST_CLIPBOARD_ARP1];return 1;}
     if(!a || a[0]!=ST_TRIG_ADDED_ID || !(trig=st_trig_current()) ||
        st_trig_owner(trig,view_word(trig,0x90))!=ST_TRIG_ARP || !eligible(arp_trig_track(trig)))return 0;
     page3=(const arp_u32 *)arp_host->native_original(ST_NATIVE_PAGE_LAYOUT,a);
@@ -689,14 +693,14 @@ static int arp_sync_track(void)
 {
     if(arp_main && view_word(arp_main,0xa4)){
         arp_u32 track=UI_CALL(0x4001ff74u,arp_u32 (*)(void *))(*(void **)(arp_main+0xa4));
-        if(!eligible(track)){arp_trig_close(0);return 0;}
+        if(!eligible(track)){arp_trig_close();return 0;}
         if(track!=arp_track){
             arp_u8 *parameter=*(arp_u8 **)(arp_main+0xc0);void *proxy=0;arp_u32 sound=0;
             if(parameter && view_word(parameter,0)==0x401c9a9cu){
                 proxy=((void *(*)(void *,arp_u32,int))(*(arp_u32 **)parameter)[0xc4/4])(parameter,0x60u,-1);
                 sound=proxy_sound(proxy);
             }
-            if(!sound){arp_trig_close(0);return 0;}
+            if(!sound){arp_trig_close();return 0;}
             arp_track=track;arp_proxy=proxy;arp_ui_sound=sound;arp_cancel_steps();arp_enc_reset();
             arp_ui_read_settings(sound,track,&arp_ui_parameters);arp_length_show=0;arp_dirty();
             if(arp_lock_mode)arp_lock_read();
@@ -707,6 +711,67 @@ static int arp_sync_track(void)
     }
     return 1;
 }
+/* Read the Sound rather than an encoder's current lock preview. ARP2 owns
+ * SCALE and the track's chord defaults; sequence steps keep their locks. */
+union arp_clip_settings {struct arp_settings settings;arp_u32 words[6];};
+_Static_assert(sizeof(struct arp_settings)==6*sizeof(arp_u32),"ARP clipboard");
+static int arp_clip_ready(void *app)
+{
+    arp_u8 *trig=st_trig_current();
+    return trig && view_word(trig,0x68)==(arp_u32)app && trig==arp_trig_view(arp_main) &&
+        arp_view && !arp_view[0x30] && arp_sync_track() && arp_follow_page();
+}
+static int arp1_capture(void *app,arp_u32 *values)
+{
+    union arp_clip_settings snapshot;
+    unsigned int i;
+    if(!arp_clip_ready(app))return 0;
+    arp_ui_read_settings(arp_ui_sound,arp_track,&snapshot.settings);
+    snapshot.settings.scale=0;
+    for(i=0;i<6;i++)values[i]=snapshot.words[i];
+    return 1;
+}
+static int arp1_apply(void *app,const arp_u32 *values)
+{
+    union arp_clip_settings snapshot;
+    struct arp_settings current;
+    unsigned int i;
+    if(!arp_clip_ready(app))return 0;
+    arp_ui_read_settings(arp_ui_sound,arp_track,&current);
+    for(i=0;i<6;i++)snapshot.words[i]=values[i];
+    snapshot.settings.scale=current.scale;
+    if(!save_ui_settings(&snapshot.settings))return 0;
+    arp_lock_sync();arp_dirty();
+    return 1;
+}
+static int arp2_capture(void *app,arp_u32 *values)
+{
+    struct arp_settings p;
+    const volatile arp_u8 *data;
+    unsigned int lane;
+    if(!arp_clip_ready(app) || !(data=arp_chord_data(0)))return 0;
+    arp_ui_read_settings(arp_ui_sound,arp_track,&p);
+    for(lane=0;lane<4;lane++)values[lane]=data[ST_CHORD_DEFAULT(lane)];
+    values[4]=p.scale;
+    return 1;
+}
+static int arp2_apply(void *app,const arp_u32 *values)
+{
+    struct arp_settings p;
+    void *track;
+    unsigned int lane,limit;
+    if(!arp_clip_ready(app) || !arp_chord_data(&track))return 0;
+    arp_ui_read_settings(arp_ui_sound,arp_track,&p);
+    p.scale=values[4];
+    if(!save_ui_settings(&p))return 0;
+    limit=arp_track<8?127u:84u;
+    arp_chord_store(track,0,ST_CHORD_STEPS,values[0]>limit?limit:values[0]);
+    for(lane=1;lane<4;lane++)arp_chord_store(track,lane,ST_CHORD_STEPS,values[lane]);
+    arp_scale_update();arp_lock_sync();arp_dirty();
+    return 1;
+}
+static const struct st_page_clipboard
+    arp1_clipboard={6,arp1_capture,arp1_apply},arp2_clipboard={5,arp2_capture,arp2_apply};
 static void arp_view_tick(void *controller)
 {
     arp_u32 now=arp_host->machine_telemetry[0];int foreground;(void)controller;
@@ -748,6 +813,7 @@ static int arp_view_encoder(void *app,const void *event)
 {
     arp_u32 knob=view_word(event,12);
     int steps;
+    if(knob==9)return 0; /* LEV belongs to the native TRIG view. */
     if(!arp_encoder_active(app))return arp_trig_page_shown(app);
     if(!arp_foreground() && arp_steps_held)arp_cancel_steps();
     if(!arp_sync_track() || !arp_follow_page())return 0;
@@ -820,17 +886,42 @@ static int arp_step_key(arp_u32 key,arp_u32 flags)
 static int arp_view_key(void *app,const void *event)
 {
     arp_u32 key=view_word(event,12),flags=view_word(event,16),track=0xffffffffu;
-    arp_u8 *top=arp_top(app),*trig;int foreground,main=top && view_word(top,0)==0x401c849cu;
+    arp_u8 *top=arp_top(app),*trig=arp_trig_view(top);
+    int foreground=arp_foreground();
     arp_brain=app;
-    if(main && view_word(top,0xa4))track=UI_CALL(0x4001ff74u,arp_u32 (*)(void *))(*(void **)(top+0xa4));
-    /* TRIG on the last TRIG page before ARP's: the arp page. FUNC (2),
-     * repeats (8), other views and a failed opening keep the native TRIG. */
-    if(!arp_view && key==0x13 && (flags&1) && !(flags&10) && (trig=arp_trig_view(main?top:0)) &&
-       (st_trig_mask(trig)&ST_TRIG_ARP) &&
-       view_word(trig,0x90)+1==st_trig_first(st_trig_mask(trig),ST_TRIG_ARP) && arp_open(app,track,0,0)){
-        arp_trig_opened=1;arp_trig_popup(trig);return 1;
+    if(key==0x13){
+        if(arp_trig_pending){
+            if(!(flags&1)){
+                int navigate=!arp_trig_shortcut && (flags&16) && trig==arp_trig_pending &&
+                    view_word(trig,0x90)==arp_trig_origin;
+                arp_trig_pending=0;
+                if(navigate){
+                    if(!arp_view){
+                        track=arp_trig_track(trig);
+                        if(!arp_open(app,track,0,0))return 0;
+                    }else if(!foreground || !arp_follow_page())return 0;
+                    else if(!arp_page){
+                        arp_trig_page(1);arp_cancel_steps();arp_enc_reset();arp_dirty();
+                    }else trig=arp_trig_close();
+                    arp_trig_popup(trig);
+                }
+            }
+            return 1;
+        }
+        if(trig && (flags&1) && !(flags&10) &&
+           (foreground || (!arp_view && arp_can_open(app,top)==1 &&
+            (st_trig_mask(trig)&ST_TRIG_ARP) &&
+            eligible(arp_trig_track(trig)) &&
+            view_word(trig,0x90)+1==st_trig_first(st_trig_mask(trig),ST_TRIG_ARP)))){
+            arp_trig_pending=trig;arp_trig_origin=view_word(trig,0x90);arp_trig_shortcut=0;
+            return 1;
+        }
+        return 0;
     }
-    foreground=arp_foreground();
+    /* REC, PLAY and STOP continue to the native COPY, CLEAR and PASTE
+     * handlers. YES/NO also use the page that was visible at press time. */
+    if(arp_trig_pending && key>=9 && key<=13 && (flags&1) && !(flags&8) &&
+       UI_CALL(0x40102f40u,arp_u32 (*)(arp_u32))(0x13))arp_trig_shortcut=1;
     /* 1.10.8: FUNC + YES (the native save) and FUNC + NO (the reload) go to
      * native on both ARP pages: never a step toggle or a close (YES and NO
      * alone still do those). Each release follows its press. */
@@ -846,33 +937,14 @@ static int arp_view_key(void *app,const void *event)
     /* Page keys may reach MainScreen beneath a transparent mute view. Close
      * ARP before native dispatch, also when that view is above us. */
     if(arp_view && !arp_view[0x30] && key>=0x14 && key<=0x17 && (flags&1) && !(flags&8)){
-        arp_trig_close(0);return 0;
+        arp_trig_close();return 0;
     }
     if(!foreground)return key>=40 && key<=47 && arp_trig_page_shown(app);
     if(!arp_follow_page())return 0;
-    /* TRIG (13h) on the open view: the chord page, then (on its release) the
-     * first TRIG page. */
-    if(key==0x13){
-        if((flags&1) && !(flags&8)){
-            if(!arp_page){
-                arp_trig_page(1);arp_cancel_steps();arp_enc_reset();arp_dirty();
-                arp_trig_flipped=1;arp_trig_popup(arp_trig_view(arp_main));
-            }else arp_trig_leaving=1;
-        }
-        if(!(flags&1)){
-            arp_trig_flipped=arp_trig_opened=0;
-            if(arp_trig_leaving){arp_trig_leaving=0;arp_trig_popup(arp_trig_close(0));}
-        }
-        return 1;
-    }
-    /* YES with TRIG held: randomize the page shown before that TRIG press. */
+    /* YES with TRIG held randomizes the visible ARP page. */
     if(key==12 && UI_CALL(0x40102f40u,arp_u32 (*)(arp_u32))(0x13)){
         if((flags&1) && !(flags&8)){
-            /* That page is the native one before ARP's: its own randomize. */
-            if(arp_trig_opened){arp_trig_opened=0;arp_trig_close(1);return 0;}
             arp_lock_sync();
-            if(arp_trig_flipped){arp_trig_page(0);arp_trig_flipped=0;arp_enc_reset();}
-            arp_trig_leaving=0;
             arp_randomize();
         }
         return 1;
@@ -882,7 +954,7 @@ static int arp_view_key(void *app,const void *event)
      * trigs select the steps A..D edit. */
     if(key>=24 && key<=39)return arp_page?0:arp_step_key(key,flags);
     arp_lock_sync();
-    if(key==13){if(flags&1)arp_trig_close(0);return 1;}
+    if(key==13){if(flags&1)arp_trig_close();return 1;}
     if(arp_page){
         if(arp_lock_mode && key>=41 && key<=43){
             if((flags&1) && !(flags&8))arp_chord_clear(key-40);

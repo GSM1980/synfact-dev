@@ -842,6 +842,12 @@ u32 poly_preview_locked(u32 *event)
         if(event[1]==0x43464731u) {
             event[5]=poly_record_write_locked(event[2],event[3],event[4]);return 1;
         }
+        if(event[1]==0x434c4950u) {
+            u32 settings=event[4],code=settings>>1;
+            if((poly_has_unison_api() || !code) && code<=POLY_UNISON_MAX)
+                event[5]=poly_record_settings_locked(track,event[3]>>8,event[3]&255u,settings&1u,code);
+            return 1;
+        }
         if(event[1]==0x43464732u) {
             if(event[2]<POLY_MODE_TRACKS && event[3]<2 && poly_seq_config.states[event[2]]>=3)
                 event[5]=poly_record_settings_locked(event[2],1,poly_seq_config.states[event[2]]-1,event[3],~0u);

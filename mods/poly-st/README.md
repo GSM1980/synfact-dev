@@ -1,6 +1,10 @@
-# POLY for Syntakt (1.11.1)
+# POLY for Syntakt (1.11.2)
 
-Desktop OS 1.42 version **1.11.1**.
+Desktop OS 1.42 version **1.11.2**. On the POLY page, **TRIG + REC**
+copies the group settings and chord defaults. **TRIG + STOP** pastes them
+on a compatible track. The destination must be able to host the copied group.
+The bank builder includes the internal state service for the page clipboard.
+
 1.11.1: M.MOD runs the stock LFOs on every track instead of POLY's copy of
 the stock LFO engine that skipped the slaves. The stock LFO stays in the
 I-cache (ICACHE LOCK holds it), and a slave's own LFO result is overwritten by

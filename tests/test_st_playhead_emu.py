@@ -792,6 +792,18 @@ def run_key(stock_path, bank_path):
     assert field(0) and field(8) == 5 and field(12) == PENDULUM and frame5 != b'\xaa' * 1024
     state['held'] = False
     send(24, 1); send(24, 0x10)
+    # A published native mute view owns the trig pads while the modal stays
+    # open. Releasing a press already captured by the selector stays local.
+    mute = FAKE + 0x1000
+    m.w32(screen + 0x230, mute)
+    m.w32(mute, 0x401c92b0)
+    send(25, 1)
+    m.w32(mute + 0x2c, controller)
+    send(25, 0x10)
+    for key in range(24, 36):
+        send(key, 1, 0); send(key, 9, 0); send(key, 0x10, 0)
+    m.w8(mute + 0x30, 1)
+    send(24, 1); send(24, 0x10)
     state['held'] = True
     assert field(0) and field(8) == 5
     press(15); press(13)

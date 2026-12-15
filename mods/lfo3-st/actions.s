@@ -7,9 +7,10 @@
 | Page ID of a view for actions 4003792c (view): 37/38 on the LFO3 page.
         .globl lfo3_actions_page_entry
 lfo3_actions_page_entry:
-        move.l 4(%sp),-(%sp)
+        move.l (%sp),-(%sp)
+        move.l 8(%sp),-(%sp)
         jsr lfo3_actions_page
-        addq.l #4,%sp
+        addq.l #8,%sp
         cmpi.l #-1,%d0
         beq.w 1f
         rts
@@ -22,15 +23,19 @@ lfo3_actions_page_entry:
 lfo3_actions_capture_entry:
         move.l 8(%sp),%d0
         subi.l #37,%d0
-        cmpi.l #2,%d0
+        cmpi.l #6,%d0
         bcc.w 1f
         move.l %a0,-(%sp)
+        move.l 4(%sp),-(%sp)
+        move.l 16(%sp),-(%sp)
+        move.l 16(%sp),-(%sp)
         move.l 12(%sp),-(%sp)
-        move.l 12(%sp),-(%sp)
-        move.l 8(%sp),-(%sp)
         jsr lfo3_actions_capture
-        lea 12(%sp),%sp
-        move.l (%sp)+,%d0
+        lea 16(%sp),%sp
+        movea.l (%sp)+,%a0
+        tst.l %d0
+        beq.s 1f
+        move.l %a0,%d0
         rts
 1:      lea -80(%sp),%sp
         movem.l %d2-%d3/%a2-%a6,(%sp)
@@ -76,6 +81,48 @@ lfo3_actions_paste_translate:
         beq.w 1f
         jmp 0x4001f6da
 1:      jmp 0x4001f6f8
+
+| Paste and Paste Undo already own validated page-tagged vectors. A module
+| applies its snapshot in one call; both native epilogues still own cleanup.
+        .globl st_page_clipboard_paste,st_page_clipboard_undo
+st_page_clipboard_paste:
+        pea -12(%a6)
+        move.l %d5,-(%sp)
+        move.l %a2,-(%sp)
+        jsr st_page_clipboard_apply
+        lea 12(%sp),%sp
+        tst.l %d0
+        bmi.s 1f
+        bne.s 2f
+        move.l %d2,-(%sp)
+        jsr 0x40175ccc
+        addq.l #4,%sp
+        jmp 0x4001f6b6
+1:      move.l -8(%a6),%d1
+        movea.l -12(%a6),%a3
+        jmp 0x4001f700
+2:      jmp 0x4001f762
+
+st_page_clipboard_undo:
+        move.l %d0,-(%sp)
+        pea -12(%a6)
+        move.l 12(%a6),-(%sp)
+        move.l %a2,-(%sp)
+        jsr st_page_clipboard_apply
+        lea 12(%sp),%sp
+        tst.l %d0
+        bmi.s 1f
+        addq.l #4,%sp
+        bne.s 2f
+        move.l %d2,-(%sp)
+        jsr 0x40175ccc
+        addq.l #4,%sp
+        jmp 0x4001c53a
+1:      move.l (%sp)+,%d0
+        move.l -8(%a6),%d4
+        lea 0x4001c422,%a4
+        jmp 0x4001c586
+2:      jmp 0x4001c5c0
 
 | Randomize metadata 400149b0 (D2 = ID): LFO3 uses its LFO2 descriptor.
         .globl lfo3_actions_random_metadata

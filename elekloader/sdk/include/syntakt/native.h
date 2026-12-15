@@ -20,7 +20,8 @@
  * per-knob navigation path sends PAGE_NAV without a second PAGE_SYNC.
  * PAGE_NAV: view,knob -> ID, ffffffff means no override.
  * PAGE_LAYOUT: page (3, 37/38 for LFO3 actions, 25 for the chorus since
- * core 1.2, 39 for COMP since core 2.4) -> borrowed layout pointer;
+ * core 1.2, 39 for COMP since core 2.4, 40..42 for POLY/ARP clipboard
+ * labels since core 2.15.1) -> borrowed layout pointer;
  * zero means no override. Core 2.4 also resolves these module page layouts
  * on SourcePageView's direct getter, without replacing its native vtable.
  * PAGE_GUARD: view,zero -> 1 consumes the native page mutation.
