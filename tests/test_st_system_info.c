@@ -68,15 +68,41 @@ int main(void)
     WIN[40]=REPLY_MAGIC;WIN[41]=generation;WIN[6]=generation<<16|1u;
     for(i=0;i<6;i++)WIN[42+i]=100+i;
     step();assert(!pending && !core_pool_query_owner[0] && audio[0]==100 && audio[4]==104 && audio[5]==105);
+    /* That first reply only primes (1.3.1: a reading needs the blocks after it). */
+    assert(audio_primed && !window[2]);
     /* Core 2.11, PK: the longest block over one block period (elapsed / blocks). */
-    audio_primed=1;audio_previous[0]=0;audio_previous[1]=0;audio_previous[2]=0;audio_age=0;
+    audio_primed=1;audio_previous[0]=0;audio_previous[1]=0;audio_previous[2]=0;audio_previous[3]=1;audio_age=0;
     audio[0]=65000;audio[1]=100000;audio[2]=0x48000000u;audio[3]=1000;audio[4]=1;audio[5]=98;
-    update();assert(values[2]==65 && values[3]==98);
-    audio_previous[0]=0;audio_previous[1]=0;audio_previous[2]=0;audio[3]=1000;audio[5]=150;audio_primed=1;
-    update();assert(values[3]==150);
+    take_reply();update();assert(values[2]==65 && values[3]==98);
+    audio_previous[0]=0;audio_previous[1]=0;audio_previous[2]=0;audio[3]=1000;audio[5]=150;
+    take_reply();update();assert(values[3]==150);
+    /* 1.3.1: every reply in a window counts. Two replies, 500 blocks each:
+     * A is the mean over both, APK the longer of their two longest. */
+    audio[0]=65000+20000;audio[1]=100000+50000;audio[3]=1500;audio[5]=120;take_reply();
+    audio[0]=85000+40000;audio[1]=150000+50000;audio[3]=2000;audio[5]=90;take_reply();
+    update();assert(values[2]==60 && values[3]==120*1000/(100000/100));
+    /* No reply in a window: the reading holds, then reads -- (AUDIO_HOLD). */
+    for(i=1;i<AUDIO_HOLD;i++){update();assert(values[2]==60);}
+    update();assert(values[2]==UNKNOWN && values[3]==UNKNOWN);
+    /* A new epoch (core 2.15: AUDIO's timing restarted) never spans the gap. */
+    audio[0]=999999;audio[1]=999999;audio[3]=9000;audio[4]=2;audio[5]=500;take_reply();
+    assert(audio_primed && !window[2]);
+    audio[0]+=30000;audio[1]+=100000;audio[3]+=1000;audio[5]=95;take_reply();
+    update();assert(values[2]==30 && values[3]==95);
+    /* An older core's reply carries on = 1 every time: it reads as one epoch. */
+    audio[4]=0;take_reply();assert(!audio_primed);audio[4]=2;
     /* A core before 2.12 (host API 23) has no clock_peak: MPK stays --. */
     peak_on=0;update();assert(values[1]==UNKNOWN && values[0]==80);peak_on=1;
     step();assert(pending && pending!=generation);
+    /* 1.3.1 (core 2.15): the sample cursors hold the mailbox; ask for the next
+     * turn, then take it as soon as they leave it. */
+    WIN[40]=REPLY_MAGIC;WIN[41]=pending;WIN[6]=pending<<16|1u;step();assert(!pending && !core_pool_query_owner[0]);
+    core_pool_query_owner[0]=1;step();assert(!pending && core_pool_query_owner[0]==(1u|OWNER_WAITING));
+    step();assert(core_pool_query_owner[0]==(1u|OWNER_WAITING));
+    core_pool_query_owner[0]=OWNER_WAITING;step();assert(pending && core_pool_query_owner[0]==2);
+    /* OFF never leaves the request behind. */
+    core_pool_query_owner[0]=1u|OWNER_WAITING;pending=0;toggle_meters();assert(core_pool_query_owner[0]==1);
+    toggle_meters();core_pool_query_owner[0]=0;step();assert(pending && core_pool_query_owner[0]==2);
     /* OFF requests one removal paint and cancels its own mailbox lease. */
     toggle_meters();assert(!enabled && !pending && !core_pool_query_owner[0]);
     assert(step());before=snapshots;
@@ -98,5 +124,5 @@ int main(void)
     assert(key(KEY_NO,1)==1 && !list_open);assert(key(KEY_NO,0)==1);assert(key(KEY_YES,0)==0);
     assert(enc(1,1)==0);
     }
-    puts("PASS: 1800 ticks / 60 measurement windows / 1 redraw request for steady readings; one line M% MPK% / A% APK%, MAIN and AUDIO peaks, first paint, OFF cleanup, 100%/999%, AUDIO polling and native redraws retained");
+    puts("PASS: 1800 ticks / 60 measurement windows / 1 redraw request for steady readings; one line M% MPK% / A% APK%, MAIN and AUDIO peaks, first paint, OFF cleanup, 100%/999%, AUDIO polling and native redraws retained; 1.3.1: every reply counts, held readings, epochs, the cursors' turn");
 }

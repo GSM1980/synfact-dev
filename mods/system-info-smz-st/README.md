@@ -1,6 +1,8 @@
 # System info in the Syntakt SMZ
 
-Desktop OS 1.42 release: **1.3.0**: one line that never alternates,
+Desktop OS 1.42 release: **1.3.1**: A and APK no longer drop to `--%` when
+a reading window gets no AUDIO reply ([System info](../system-info-st/README.md#131-a-always-measures)).
+1.3.0: one line that never alternates,
 `M% MPK% / A% APK%`, with MAIN's worst audio interrupt (needs core 2.12, host
 API 24; an older core shows `MPK--%`); RAM removed
 ([System info](../system-info-st/README.md)). 1.2.0 added PK, the worst AUDIO

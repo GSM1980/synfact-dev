@@ -1,7 +1,8 @@
 # System info for Syntakt OS 1.41
 
-Desktop OS 1.42 release: **1.3.0** (core 2.12): one line, MAIN's worst
-interrupt, no RAM. Previous: 1.1.2, based on remote main `f48f3ab`.
+Desktop OS 1.42 release: **1.3.1** (core 2.15 for all of it): A and APK
+always measure ([below](#131-a-always-measures)). 1.3.0 (core 2.12): one line,
+MAIN's worst interrupt, no RAM. Previous: 1.1.2, based on remote main `f48f3ab`.
 Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).
 
 Current desktop target: **Syntakt OS 1.42 / core 2.0**. Rebuild this mod in a
@@ -22,7 +23,43 @@ since the last reading. It fits in the title area in a 3x5 font, with
 2-pixel spaces: the widest line, `M100% MPK999% / A100% APK999%`, ends at the
 screen's last column. Values update about once per second; `--%` means
 unavailable, warming up, or rejected by the collector's checks (MPK reads
-`--%` on a core before 2.12). The left track/level area is retained.
+`--%` on a core before 2.12). A and APK hold their last reading for six
+windows without a new AUDIO reply before they read `--%`. The left
+track/level area is retained.
+
+## 1.3.1: A always measures
+
+Until 1.3.0, A and APK read `--%` for at least two windows whenever one
+window got no AUDIO reply, and they read low while the SP and SP GRAIN
+waveform pages were open. The causes:
+
+- The sample cursors of those pages (query 6) and System info share one
+  mailbox. While the cursors' query was there, System info waited, and its
+  reading window could pass with no reply.
+- A reading was the difference between the last reply of a window and the
+  last reply of the window before. One window without a reply invalidated
+  the next one too.
+- AUDIO timed a block only while System info's query was in the mailbox:
+  blocks under the cursors' query were not counted, but their time was.
+
+What changed:
+
+- **AUDIO meter (core 2.15):** a valid query arms the timing for 16,384 blocks
+  (about 11 s), so every block is timed while a cursor query or a PCM write
+  holds the mailbox. Reply word 46, which was always 1, is now the arming
+  epoch: it changes when timing starts again after a lapse.
+- **The mailbox's turn (core 2.15):** when System info finds the cursors'
+  query there, it sets bit 8 of the owner word (`CORE_POOL_QUERY_WAITING`,
+  sample-pool.h); the cursors then post no new query until System info has
+  posted its own. Both turns alternate.
+- **System info 1.3.1:** every reply adds its blocks, busy and elapsed ticks
+  and its longest block to the window, so one reply per window is enough,
+  and APK is the longest of all of them. Replies are differenced only within
+  one epoch. A window without a reply keeps the last reading (six windows at
+  most).
+
+With an older core System info 1.3.1 still works: its replies all carry
+epoch 1, the cursors ignore bit 8, and the readings hold as above.
 
 ## Current placement (core 0.12)
 
@@ -82,6 +119,9 @@ the sequence last and has a bounded timeout. AUDIO validates the magic,
 command, zero destination/length and checksum, publishes a generation-tagged
 snapshot and acknowledges it. It implements no DATA, POKE or RETIRE command.
 There is no wait loop in the UI thread. OFF stops queries/publication.
+
+Core 2.15: each valid query arms the timing for 16,384 blocks; the reply's
+word 46 is the arming epoch (see 1.3.1 above).
 
 On the first enabled query, AUDIO enables only the DTIM0 counter clock:
 native mode `00c1` becomes `00c3`; capture/IRQ settings, timer period and

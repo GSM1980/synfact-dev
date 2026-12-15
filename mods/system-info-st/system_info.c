@@ -18,6 +18,13 @@ typedef unsigned char u8;
 #define KEY_NO 13
 #define KEY_UP 14
 #define KEY_DOWN 15
+/* The mailbox owner word: 1 the sample cursors, 2 us; 1.3.1 (core 2.15): bit 8
+ * asks the cursors to leave us the next turn (sample-pool.h). */
+#define OWNER_CURSORS 1u
+#define OWNER_WAITING 0x100u
+/* A and APK hold their last reading this many updates (30 ticks each) when
+ * no new AUDIO reply came in between; then they read --. */
+#define AUDIO_HOLD 6u
 
 #ifndef ST_SYSTEM_INFO_MODULE
 extern void core_clock_snapshot(u32 *);
@@ -38,12 +45,15 @@ extern const unsigned char *core_bank_info;
 #define SI_BANK_INFO core_bank_info
 #endif
 static u32 enabled,ticks,primed,header_dirty;
-static u32 previous[3],peak_previous[2],audio_previous[3],audio_primed;
-/* audio: busy ticks, last exit, stack, blocks, on, and (core 2.11) the longest
- * block since the last reply. values: CPU M, MAIN's worst audio interrupt
- * (core 2.12), CPU A, AUDIO's worst block; a worst is a share of one period
- * (PK: above 100 it was late). */
+static u32 previous[3],peak_previous[2],audio_previous[4],audio_primed;
+/* audio: busy ticks, last exit, stack, blocks, on (core 2.15: the arming
+ * epoch), and (core 2.11) the longest block since the last reply. values: CPU
+ * M, MAIN's worst audio interrupt (core 2.12), CPU A, AUDIO's worst block; a
+ * worst is a share of one period (PK: above 100 it was late).
+ * 1.3.1: every reply adds to the window's sums (busy, elapsed, blocks, the
+ * longest), so a reading needs only one reply per window, not two. */
 static u32 audio[6],audio_age,seq,pending;
+static u32 window[4],audio_stale;
 static u32 values[4]={UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN};
 static char line[32]="M--% MPK--% / A--% APK--%";
 static u32 list_open,cursor,top,list_dirty,swallowed;
@@ -55,10 +65,11 @@ static void set_enabled(u32 on)
     u32 i;
     enabled=on;ticks=primed=audio_primed=0;
     header_dirty=1;
-    audio_age=0;pending=0;
-    for(i=0;i<4;i++)values[i]=UNKNOWN;
+    audio_age=0;pending=0;audio_stale=0;
+    for(i=0;i<4;i++){values[i]=UNKNOWN;window[i]=0;}
     /* Stop publication when OFF; leave the native timer mode untouched. */
     if(core_pool_query_owner[0]==2){WIN[0]=0;core_pool_query_owner[0]=0;}
+    core_pool_query_owner[0]&=~OWNER_WAITING;
 }
 static void si_select(const struct capture *fn)
 {
@@ -82,13 +93,28 @@ void si_settings(void *menu)
     static const void *row[]={si_label,si_select,si_icon,si_change};
     core_additem(menu,row);
 }
+/* One reply: add the blocks since the previous one to the window. A new epoch
+ * (core 2.15: AUDIO's timing restarted) or the first reply only primes. */
+static void take_reply(void)
+{
+    u32 blocks=audio[3]-audio_previous[2];
+    if(!audio[4]){audio_primed=0;return;}
+    if(audio_primed && audio[4]==audio_previous[3] && blocks) {
+        window[0]+=audio[0]-audio_previous[0];window[1]+=audio[1]-audio_previous[1];
+        window[2]+=blocks;if(audio[5]>window[3])window[3]=audio[5];
+    }
+    audio_previous[0]=audio[0];audio_previous[1]=audio[1];
+    audio_previous[2]=audio[3];audio_previous[3]=audio[4];
+    audio_primed=1;
+}
 /* The dedicated AUDIO companion accepts only this read-only CMD4 query.
  * Single outstanding request, a new sequence and cleared extension per query.
  * Sequence is committed last by both CPUs. No waiting in the UI thread. */
 static void query_audio(void)
 {
     if(core_pool_busy[0])return;
-    if(core_pool_query_owner[0]==1)return;
+    /* The cursors' query: ask for the next turn (an older core ignores it). */
+    if((core_pool_query_owner[0]&255u)==OWNER_CURSORS){core_pool_query_owner[0]|=OWNER_WAITING;return;}
     if(pending && core_pool_query_owner[0]!=2)pending=0;
     u32 i,copy[6],generation;
     if(pending) {
@@ -98,18 +124,18 @@ static void query_audio(void)
             __asm__ volatile("":::"memory");
             if(WIN[41]==generation && WIN[40]==REPLY_MAGIC) {
                 for(i=0;i<6;i++)audio[i]=copy[i];
+                take_reply();
                 audio_age=0;pending=0;core_pool_query_owner[0]=0;return;
             }
         }
         if(pending) {
             if(++audio_age<90)return;
-            for(i=0;i<6;i++)audio[i]=0;
             /* A new sequence also recovers an invalid or timed-out reply. */
             pending=0;audio_primed=0;
             core_pool_query_owner[0]=0;
         }
     }
-    if(core_pool_query_owner[0])return;
+    if(core_pool_query_owner[0]&255u)return;
     core_pool_query_owner[0]=2;
     seq=(seq+1u)&65535u;if(!seq)seq=1;
     WIN[0]=0;WIN[40]=0;WIN[41]=0;WIN[6]=0;
@@ -149,16 +175,15 @@ static void update(void)
     }
     for(i=0;i<3;i++)previous[i]=now[i];
     if(has_peak){peak_previous[0]=worst[0];peak_previous[1]=worst[1];}
-    primed=1;values[2]=values[3]=UNKNOWN;
-    if(audio[4] && audio_age<90 && audio[3]!=audio_previous[2]) {
-        if(audio_primed){
-            u32 elapsed_a=audio[1]-audio_previous[1];
-            values[2]=percent(audio[0]-audio_previous[0],elapsed_a);
-            values[3]=peak(audio[5],audio[3]-audio_previous[2],elapsed_a);
-        }
-        audio_previous[0]=audio[0];audio_previous[1]=audio[1];audio_previous[2]=audio[3];
-        audio_primed=1;
-    } else audio_primed=0;
+    primed=1;
+    /* 1.3.1: the replies since the last update; none, and the last reading
+     * holds for AUDIO_HOLD updates before it reads --. */
+    if(window[2]) {
+        values[2]=percent(window[0],window[1]);
+        values[3]=peak(window[3],window[2],window[1]);
+        audio_stale=0;
+    } else if(++audio_stale>=AUDIO_HOLD){values[2]=values[3]=UNKNOWN;audio_stale=AUDIO_HOLD;}
+    for(i=0;i<4;i++)window[i]=0;
 }
 static char *number(char *p,u32 n)
 {
@@ -259,6 +284,7 @@ void si_tick(void *ctrl)
     if(list_dirty){list_dirty=0;((u8 *)ctrl)[0x20]=1;}
     if(!enabled){
         if(core_pool_query_owner[0]==2){core_pool_query_owner[0]=0;pending=0;}
+        core_pool_query_owner[0]&=~OWNER_WAITING;
         if(force){header_dirty=0;((u8 *)ctrl)[0x20]=1;}
         return;
     }
