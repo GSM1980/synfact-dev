@@ -210,7 +210,15 @@ void mu_arrow(br_u32 a,int down)
     }
     ui_arrows|=1u<<a;
     ui_edit=(br_s32)a;              /* shown when no effect is on */
-    if((ui_phys|ui_latch) && ui_set!=(br_s32)a){use_set((br_s32)a,1);ui_publish();}   /* during an effect: it plays with this set */
+    if(!(ui_phys|ui_latch))return;
+    if(ui_set!=(br_s32)a)use_set((br_s32)a,1);      /* during an effect: it plays with this set */
+    else{                           /* its arrow again: the set is let go, the knobs neutral (blended) */
+        br_u32 i;
+        ui_set=-1;ui_set_at=0;
+        for(i=0;i<MU_KNOBS;i++)kn[i]=kn_def[i];
+        ui_gen++;
+    }
+    ui_publish();
 }
 br_s32 mu_set(void){return (ui_phys|ui_latch)?ui_set:ui_edit;}
 br_u32 mu_arrows(void){return ui_arrows;}

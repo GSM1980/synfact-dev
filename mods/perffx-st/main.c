@@ -16,7 +16,8 @@
  * history ring. While one is on (on either page) the screen shows its knob
  * page and encoders A-F are its knobs. On page 2 the arrows (lit white)
  * hold MASHUP's knob sets (mu_arrow): alone, one shows and edits its set;
- * with an effect, the effect plays with it. The sets are saved with the
+ * with an effect, the effect plays with it (lit red; the same arrow again
+ * lets it go). The sets are saved with the
  * pattern's Kit (mashup/kitsets.c).
  *
  * Two engines, each enabled only while one of its effects is active:
@@ -290,9 +291,10 @@ static void pf_view_leds(void *handler, void *claimed, void *offered)
         palette = pf_palette(k, &mode);
         UI_CALL(0x40008220u, void (*)(void *, unsigned int, unsigned int, unsigned int))(mgr, k + 1, mode, palette);
     }
-    if (pf_bank == PF_BANK_MASHUP && !pf_trk_down)    /* page 2: the four arrows are the knob sets, white */
-        for (k = 0; k < MU_ARROWS; k++)
-            UI_CALL(0x40008220u, void (*)(void *, unsigned int, unsigned int, unsigned int))(mgr, pf_arrow_led[k], 2, 20u);
+    if (pf_bank == PF_BANK_MASHUP && !pf_trk_down)    /* page 2: the four arrows are the knob sets, white; */
+        for (k = 0; k < MU_ARROWS; k++)               /* red: the set the effect plays with */
+            UI_CALL(0x40008220u, void (*)(void *, unsigned int, unsigned int, unsigned int))(mgr, pf_arrow_led[k], 2,
+                mu_on() && mu_set() == (int)k ? 3u : 20u);
 }
 static const unsigned int pf_led_vtable[5] = {(unsigned int)-(int)PF_VIEW_BYTES, (unsigned int)pf_type,
     (unsigned int)pf_led_nothing, (unsigned int)pf_led_nothing, (unsigned int)pf_view_leds};

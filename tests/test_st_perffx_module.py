@@ -625,13 +625,18 @@ def check_arrows(image, sym, offs):
         u.draw()
         return blits() > b and u.fills == f
     arrow = lambda name, flags: u.key(KEY_ARROW[name], flags)
+    tap = lambda name: (arrow(name, DOWN), arrow(name, UP))
+    WHITE, RED = (2, 20), (2, 3)
+    ARROW_LEDS = (29, 31, 30, 32)                                                        # UP DOWN LEFT RIGHT
+    lit = lambda: tuple(leds(u)[l] for l in ARROW_LEDS)
     NEUTRAL = (0, 0, 1, 100, 0, 100)                                                     # FILTER CRUSH STEP GATE REV MIX
     pack = lambda fx, held, length, other: fx | held << 8 | (length + 1) << 16 | (other + 1) << 20
     u.u.mem_write(KIT_PLAYING, struct.pack('>I', kit(3)))                               # pattern 4 plays Kit 4
     assert arrow('UP', DOWN) == 0 and arrow('UP', UP) == 0                               # page 1: the arrows stay native
     assert all(sets(a, k) == NEUTRAL for a in range(4) for k in range(129))
     switch_page(u, 1)
-    assert arrow('UP', DOWN) == 1 and page()                                             # UP alone: its set, on the knob page
+    assert lit() == (WHITE,) * 4                                                         # page 2: the four arrows white
+    assert arrow('UP', DOWN) == 1 and page() and lit() == (WHITE,) * 4                   # UP alone: its set, on the knob page
     assert arrow('UP', REPEAT) == 1
     assert enc(u, 1, 16) == 1 and enc(u, 1, 16) == 1 and enc(u, 4, 16) == 1              # FILTER +8, STEP 2 on D (shown: the whole set)
     assert sets(0) == (8, 0, 2, 100, 0, 100) and knobs()[0] == 96 | 100 << 8 | 1 << 24 and keys() == 0   # nothing plays
@@ -648,14 +653,22 @@ def check_arrows(image, sym, offs):
     g = gen()
     arrow('UP', DOWN); hold(u, 13)                                                       # UP held, then 1/16: it starts with UP's set
     assert keys() == pack(0, 1 << 3, 3, -1) and knobs()[0] == 96 | 108 << 8 | 2 << 24 and gen() == g + 1
+    assert lit() == (RED, WHITE, WHITE, WHITE)                                           # the set that plays: red
     arrow('UP', UP)
-    assert knobs()[0] >> 8 & 255 == 108 and page()                                       # the set stays while the effect does
+    assert knobs()[0] >> 8 & 255 == 108 and page() and lit()[0] == RED                   # the set stays while the effect does
     assert enc(u, 2, 16) == 1 and sets(0)[1] == 4 and knobs()[0] >> 16 & 255 == 4         # CRUSH turned now: kept in UP's set
     arrow('LEFT', DOWN)                                                                  # LEFT during the effect: its set, blended
     assert knobs()[0] == 96 | 100 << 8 | 4 << 16 | 1 << 24 and gen() == g + 2 and keys() == pack(0, 1 << 3, 3, -1)
     arrow('LEFT', UP)
+    assert lit() == (WHITE, WHITE, RED, WHITE)                                           # LEFT red, UP back to white
+    tap('LEFT')                                                                          # LEFT again: its set let go,
+    assert knobs()[0] == 96 | 100 << 8 | 1 << 24 and gen() == g + 3 and lit() == (WHITE,) * 4   # the knobs neutral, blended
+    assert enc(u, 2, 16) == 1 and sets(2)[1] == 4                                        # a free knob: no set takes it
+    tap('LEFT')                                                                          # and again: back on
+    assert knobs()[0] == 96 | 100 << 8 | 4 << 16 | 1 << 24 and gen() == g + 4 and lit()[2] == RED
     rel(u, 13)
     assert keys() == 0 and knobs()[0] == 96 | 100 << 8 | 4 << 16 | 1 << 24               # the tail ends with the set it had
+    assert lit() == (WHITE,) * 4                                                         # no effect: all white again
     hold(u, 13)                                                                          # no arrow: the free knobs, from neutral
     assert knobs()[0] == 96 | 100 << 8 | 1 << 24 and knobs()[1] & 0xffffff == 100 | 100 << 16
     hold(u, 4); arrow('DOWN', DOWN)                                                      # PITCH DOWN on, then DOWN: its (neutral) set
@@ -684,7 +697,8 @@ def check_arrows(image, sym, offs):
     assert u.meta(SOUND_NEW, kit(3), 0, KIT_BYTES) == 0 and sets(0) == NEUTRAL           # the Kit codec's events reach the sets
     assert [a for a, _ in u.os[before:]] == [MUTEX_ENTER, MUTEX_LEAVE]                   # under the native mutex
     print('arrows: page 2 only; held alone they show and edit their set; held with an effect it plays with that set to the end,')
-    print('        a press during one switches set (blended), knobs turned then are kept; the free knobs still reset; NO keeps')
+    print('        a press during one switches set (blended) and lights it red, the same arrow again lets the set go (white);')
+    print('        knobs turned then are kept; the free knobs still reset; NO keeps')
     print("        the sets; each pattern's Kit has its own, re-encoded once an edit ends; SOUND_META reaches them")
 
 

@@ -132,11 +132,14 @@ knobs. Each pattern has its own four sets (all neutral in a new pattern):
 - **Play.** Hold an arrow and press a MASHUP effect, with or without its
   modifiers, or press the arrow while the effect plays: the effect plays
   with that set until it ends, held or latched, even once the arrow is let
-  go. The footer names the arrow (`PAGE 2  UP`). Knobs turned then go into
-  the set. Another arrow switches to its set; the output blends into it over
-  64 frames, as after a knob reset.
+  go, and the arrow lights red. The footer names the arrow (`PAGE 2  UP`).
+  Knobs turned then go into the set. Another arrow switches to its set (it
+  turns red, the other white again); the output blends into it over 64
+  frames, as after a knob reset. The red arrow pressed again lets the set
+  go: it turns white and the knobs go back to neutral, blended the same
+  way, as free knobs that no set keeps.
 - **Kept.** When the effect ends, the free knobs go back to neutral as before,
-  but the sets keep their values.
+  but the sets keep their values; the arrows are all white again.
 
 With TRK held the arrows are taken and do nothing. NO and closing Perf FX
 keep the sets.
