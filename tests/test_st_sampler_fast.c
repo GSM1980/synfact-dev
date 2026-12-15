@@ -50,6 +50,12 @@ int main(void)
         }
         sp_window(&s,start,end,loop,play,1);
         if(rnd(2))s.frame=start+rnd(end-start);
+        /* samplers 1.6.3: often inside a loop crossfade (span / 10 at most) */
+        if(rnd(2) && (play==1 || play==2) && end>loop+1){
+            unsigned near=rnd((end-loop)/10+2);
+            s.frame=play==2?(end-1>near?end-1-near:start):loop+near;
+            if(s.frame<start)s.frame=start;if(s.frame>=end)s.frame=end-1;
+        }
         s.fraction=rnd(4096);
         r=s;
         for(block=0;block<12;block++){

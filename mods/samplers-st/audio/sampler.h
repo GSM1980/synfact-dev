@@ -13,10 +13,15 @@ struct sp_state {
     sp_u32 position,segment,phase,running,heard;
     sp_u32 old_start,old_end,old_loop,old_play;
     unsigned short control[8];
+    /* samplers 1.6.3: sp_snap's points 1..255 (value + 1; 0 not known yet)
+     * for the sample named by snap_pcm, snap_frames, snap_channels */
+    sp_u32 snap_pcm,snap_frames,snap_channels;
+    sp_u32 snap[255];
 };
 sp_u32 sp_min(sp_u32,sp_u32);
 sp_u32 sp_scale(sp_u32 frames,sp_u32 raw);
 sp_u32 sp_point(const struct sp_sample *,sp_u32 point);
+sp_u32 sp_snap(struct sp_state *,sp_u32 point);
 void sp_window(struct sp_state *,sp_u32 start,sp_u32 end,sp_u32 loop,sp_u32 play,int restart);
 void sp_one_window(struct sp_state *,sp_u32 pitch,sp_u32 tempo,int trigger);
 void sp_werp_window(struct sp_state *,sp_u32 pitch,sp_u32 tempo,int trigger);

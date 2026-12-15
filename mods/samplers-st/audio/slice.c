@@ -8,7 +8,7 @@ void sp_slice_window(struct sp_state *s,sp_u32 pitch,sp_u32 tempo,int trigger)
     which=which?sp_min(which,count)-1:((pitch>>16)-12)&(count-1);
     first=which<<(6-grid);last=sp_min(first+(length<<(6-grid)),256);
     if(trigger || first!=s->old_start || last!=s->old_end){
-        start=sp_point(&s->source,first);end=sp_point(&s->source,last);
+        start=sp_snap(s,first);end=sp_snap(s,last);
         sp_window(s,start,end,start,s->control[1]>>8,trigger);
         s->old_start=first;s->old_end=last;
     }

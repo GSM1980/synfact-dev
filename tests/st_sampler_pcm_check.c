@@ -49,6 +49,12 @@ unsigned check_pcm(unsigned cases,unsigned start)
         }
         sp_window(&s,start,end,loop,play,1);
         if(rnd(2))s.frame=start+rnd(end-start);
+        /* samplers 1.6.3: often inside a loop crossfade (span / 10 at most) */
+        if(rnd(2) && (play==1 || play==2) && end>loop+1){
+            unsigned near=rnd((end-loop)/10+2);
+            s.frame=play==2?(end-1>near?end-1-near:start):loop+near;
+            if(s.frame<start)s.frame=start;if(s.frame>=end)s.frame=end-1;
+        }
         /* a whole fraction often: whole-frame steps take their own loops */
         s.fraction=rnd(3)==0?0:rnd(4096);
         r=s;
@@ -74,4 +80,74 @@ void bench_pcm_setup(unsigned channels)
     s->step=off?4096+333:4096;s->control[1]=3<<8;
     sp_window(s,0,s->source.frames,0,3,1);s->frame=1000;
 }
+/* samplers 1.6.3: one block inside a forward loop's crossfade (PLAY 2, a
+ * pitch off unity: 270 frames of crossfade), channels 1 or 2 */
+void bench_xfade_setup(unsigned channels)
+{
+    unsigned i;struct sp_state *s=&bench_state;
+    for(i=0;i<sizeof(*s);i++)((unsigned char *)s)[i]=0;
+    s->source.pcm=pcm;s->source.channels=channels;s->source.frames=channels==2?6000:12000;
+    s->step=4096+333;s->control[1]=2<<8;
+    sp_window(s,0,s->source.frames,0,2,1);s->frame=s->source.frames-200;
+}
+void bench_xfade_reference(void){sp_pcm_reference(&bench_state,bout,bench_state.source.channels==2?bright:0);}
 void bench_pcm(void){sp_pcm(&bench_state,bout,bench_state.source.channels==2?bright:0);}
+/* samplers 1.6.3: the zero-crossing search (its target loop) against
+ * 1.6.2's per-frame tests, on random signals with long runs of one sign,
+ * zeros and full scale, mono and stereo. (differing points << 16) | points
+ * compared / 16. */
+static unsigned ref_search(const struct sp_sample *s,unsigned at,int direction)
+{
+    unsigned radius=s->frames>>9<2040?s->frames>>9:2040,j=at,n=0,c=s->channels==2?2:1;
+    if(!at && direction<0)return 0;
+    if(at>=s->frames)return 0;
+    if(at==s->frames-1 && direction>0)return at;
+    do {
+        j=direction<0?j-1:j+1;
+        if(j>=s->frames)return at;
+        if(!s->pcm[c*j] || (j+1<s->frames && (!s->pcm[c*j+c] || ((s->pcm[c*j]<0)!=(s->pcm[c*j+c]<0)))))return j;
+        n++;
+    }while(n<=radius);
+    return at;
+}
+static unsigned ref_point(const struct sp_sample *s,unsigned point)
+{
+    unsigned at,down,up,dd,du;
+    if(!point)return 0;if(point>=256)return s->frames;
+    at=(point*s->frames+128)>>8;down=ref_search(s,at,-1);up=ref_search(s,at,1);
+    dd=at>down?at-down:down-at;du=at>up?at-up:up-at;
+    return dd<du?down:up;
+}
+#define WALK_FRAMES 1100000u
+#define WALK ((short *)0x44100000u)       /* AUDIO DDR, outside the image */
+unsigned check_search(unsigned cases,unsigned start)
+{
+    unsigned k,i,bad=0,compared=0;
+    seed=start;
+    for(k=0;k<cases;k++){
+        struct sp_sample src;unsigned frames=k+1<cases?1+rnd(k<20?40:20000):1044480u+rnd(50000),c=1+rnd(2),run=0;int sign=1;
+        for(i=0;i<c*frames;i++){
+            if(!run){run=1+rnd(rnd(4)?3000:20);sign=-sign;}
+            run--;
+            switch(rnd(9)){
+            case 0:WALK[i]=0;break;
+            case 1:WALK[i]=(short)(sign>0?32767:-32768);break;
+            default:WALK[i]=(short)(sign*(1+(int)rnd(30000)));break;
+            }
+        }
+        src.frames=frames;src.pcm=WALK;src.channels=c;
+        for(i=0;i<=256;i++){bad+=sp_point(&src,i)!=ref_point(&src,i);compared++;}
+    }
+    return bad<<16|((compared/16)&0xffffu);
+}
+/* One point's search where neither direction finds a crossing within the
+ * radius (2040 at 1,044,480 frames and more): the worst case. */
+static struct sp_sample bench_source;
+void bench_search_setup(unsigned channels)
+{
+    unsigned i;
+    for(i=0;i<channels*WALK_FRAMES;i++)WALK[i]=1000;
+    bench_source.frames=WALK_FRAMES;bench_source.pcm=WALK;bench_source.channels=channels;
+}
+unsigned bench_search(void){return sp_point(&bench_source,128);}
+unsigned bench_search_reference(void){return ref_point(&bench_source,128);}

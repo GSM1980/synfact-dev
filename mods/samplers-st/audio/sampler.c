@@ -18,19 +18,64 @@ sp_u32 sp_scale(sp_u32 n,sp_u32 raw)
 {raw=sp_min(raw,30720);return (n/30720)*raw+((n%30720)*raw)/30720;}
 static sp_u32 distance(sp_u32 a,sp_u32 b){return a>b?a-b:b-a;}
 static sp_u32 width_of(const struct sp_sample *s){return s->channels==2?2:1;}
-/* Zero crossings are searched on the first channel (L of a stereo sample). */
+/* Zero crossings are searched on the first channel (L of a stereo sample):
+ * from at, the nearest frame j (radius + 1 frames at most, frames / 512 up to
+ * 2040) where L is 0 or changes sign toward frame j + 1, else at.
+ * Samplers 1.6.3: one pointer walk per direction, each sample read once;
+ * "0, or a change of sign" between a and b is a x b <= 0 (16-bit values, the
+ * product fits). The same answers as 1.6.2's per-frame tests
+ * (tests/test_st_samplers.c keeps them as the reference). */
+/* From the sample at p, `count` pairs (each sample and the one `bytes`
+ * further): the index of the first pair that holds a 0 or changes sign, or
+ * count. The target loop takes two pairs an iteration, each value loaded
+ * once, the test a 16 x 16 multiply's sign. */
+static sp_u32 walk(const short *p,sp_s32 bytes,sp_u32 count)
+{
+#ifdef __mcoldfire__
+    sp_u32 n=count;int a,b,t;
+    if(!count)return 0;
+    __asm__ volatile(
+        "move.w (%[p]),%[a]\n"
+        "1:\n\tadda.l %[by],%[p]\n\tmove.w (%[p]),%[b]\n\tmove.w %[b],%[t]\n\tmuls.w %[a],%[t]\n\tble.s 3f\n\t"
+        "subq.l #1,%[n]\n\tbeq.s 3f\n\t"
+        "adda.l %[by],%[p]\n\tmove.w (%[p]),%[a]\n\tmove.w %[a],%[t]\n\tmuls.w %[b],%[t]\n\tble.s 3f\n\t"
+        "subq.l #1,%[n]\n\tbne.s 1b\n"
+        "3:"
+        :[p]"+a"(p),[n]"+d"(n),[a]"=&d"(a),[b]"=&d"(b),[t]"=&d"(t)
+        :[by]"r"(bytes):"cc","memory");
+    return count-n;
+#else
+    sp_u32 k;int a=*p,b;
+    for(k=0;k<count;k++){
+        p=(const short *)((const char *)p+bytes);b=*p;
+        if(a*b<=0)return k;
+        a=b;
+    }
+    return count;
+#endif
+}
 static sp_u32 search(const struct sp_sample *s,sp_u32 at,int direction)
 {
-    sp_u32 radius=sp_min(s->frames>>9,2040),j=at,n=0,c=width_of(s);
+    sp_u32 frames=s->frames,radius=sp_min(frames>>9,2040),c=width_of(s),last,k;
     if(!at && direction<0)return 0;
-    if(at>=s->frames)return 0;
-    if(at==s->frames-1 && direction>0)return at;
-    do {
-        j=direction<0?j-1:j+1;
-        if(j>=s->frames)return at;
-        if(!s->pcm[c*j] || (j+1<s->frames && (!s->pcm[c*j+c] || ((s->pcm[c*j]<0)!=(s->pcm[c*j+c]<0)))))return j;
-        n++;
-    }while(n<=radius);
+    if(at>=frames)return 0;
+    if(at==frames-1 && direction>0)return at;
+    if(direction<0){
+        /* j = at - 1 down to at - 1 - radius, not below frame 0: pair k is
+         * frames at - 1 - k and at - k */
+        last=at>radius?at-1-radius:0;
+        k=walk(s->pcm+c*at,-2*(sp_s32)c,at-last);
+        return k<at-last?at-1-k:at;
+    }
+    /* j = at + 1 up to at + 1 + radius: pair k is frames at + 1 + k and
+     * at + 2 + k, up to frames - 2; then the last frame alone (its next
+     * frame is past the end) */
+    last=sp_min(at+1+radius,frames-2);
+    if(last>at){
+        k=walk(s->pcm+c*(at+1),2*(sp_s32)c,last-at);
+        if(k<last-at)return at+1+k;
+    }
+    if(at+1+radius>=frames-1 && !s->pcm[c*(frames-1)])return frames-1;
     return at;
 }
 sp_u32 sp_point(const struct sp_sample *s,sp_u32 point)
@@ -41,6 +86,25 @@ sp_u32 sp_point(const struct sp_sample *s,sp_u32 point)
     at=(point*s->frames+128)>>8;down=search(s,at,-1);up=search(s,at,1);
     return distance(at,down)<distance(at,up)?down:up;
 }
+/* sp_point for the voice's sample, each point searched once (samplers
+ * 1.6.3): WERP asks for two points at every segment and SLICE for two at
+ * every slice, mostly the same ones again, and a search reads up to 4082
+ * frames. The points are kept for one sample (pointer, frames, channels);
+ * sp_update forgets them whenever the voice's sample is replaced or gone,
+ * so a new sample at the same place is searched again. */
+sp_u32 sp_snap(struct sp_state *s,sp_u32 point)
+{
+    sp_u32 i,v;
+    if(!point)return 0;if(point>=256)return s->source.frames;
+    if(s->snap_pcm!=(sp_u32)s->source.pcm || s->snap_frames!=s->source.frames ||
+       s->snap_channels!=s->source.channels){
+        for(i=0;i<255;i++)s->snap[i]=0;
+        s->snap_pcm=(sp_u32)s->source.pcm;s->snap_frames=s->source.frames;s->snap_channels=s->source.channels;
+    }
+    v=s->snap[point-1];if(v)return v-1;
+    v=sp_point(&s->source,point);s->snap[point-1]=v+1;return v;
+}
+static void snap_forget(struct sp_state *s){s->snap_channels=0xffffffffu;}
 void sp_window(struct sp_state *s,sp_u32 start,sp_u32 end,sp_u32 loop,sp_u32 play,int restart)
 {
     sp_u32 low;end=sp_min(end,s->source.frames);start=sp_min(start,end);
@@ -299,6 +363,58 @@ ran:
 #undef SP_RUN_SAMPLE
     s->frame=f+(sp_u32)(at>>12);s->fraction=(sp_u32)at&4095;return k;
 }
+/* A run inside the loop crossfade (samplers 1.6.3): what pcm_one computes
+ * there, sample for sample, without its per-sample tests and division. In a
+ * forward loop (PLAY 2) the last `width` frames before the end blend toward
+ * the frames as far past the loop start; in a reverse loop (PLAY 1) the
+ * first `width` frames after the loop start blend toward the frames as far
+ * before the end. sp_value's weight, (distance x 8) / width with distance in
+ * 1/4096 frame, grows by step every sample, so it is kept as a quotient and
+ * a remainder instead of divided again. The run stops where pcm_one has a
+ * case of its own: a wrap or the end in the advance, the window's last
+ * frame, and in reverse the crossfade's first frame (its partner is the
+ * window's last). Returns how many it rendered (0: not in such a run). */
+static __inline__ __attribute__((always_inline)) sp_u32 xfade_run(struct sp_state *s,sp_s32 *out,sp_s32 *right,sp_u32 n,
+    sp_u32 width,sp_u32 removed,sp_u32 gain,const int stride,const int both,const int shaped,const int forward)
+{
+    const short *base,*other,*p,*o;
+    sp_u32 f=s->frame,step=s->step,whole=step>>12,reach,limit,k,count,q,r,dq,dr,dist;
+    sp_s32 at=(sp_s32)s->fraction,bound;int a,b,v,w;
+    if(!width)return 0;
+    reach=n*(whole+1);
+    if(forward){
+        if(s->play!=2 || s->end-f>width || s->end<=whole+1)return 0;
+        limit=s->end-whole-1;if(f>=limit)return 0;
+        /* partner of frame F: loop + F - (end - width), inside the loop */
+        other=s->source.pcm+stride*(s->loop+width-s->end+f);
+        dist=((f-(s->end-width))<<12)+(sp_u32)at;
+        bound=(sp_s32)(sp_min(limit-f,reach+1)<<12);
+        count=step?((sp_u32)(bound-at)-1)/step+1:n;
+    }else{
+        if(s->play!=1 || f+1>=s->end || f-s->loop>=width-1)return 0;
+        limit=s->loop+whole+1;if(f<limit)return 0;
+        /* partner of frame F: end - width + F - loop, before the end */
+        other=s->source.pcm+stride*(s->end-width+f-s->loop);
+        dist=((s->loop+width-f)<<12)-(sp_u32)at;
+        bound=-(sp_s32)(sp_min(f-limit,reach)<<12);
+        count=step?(sp_u32)(at-bound)/step+1:n;
+    }
+    if(count>n)count=n;
+    base=s->source.pcm+stride*f;
+    q=(dist*8)/width;r=(dist*8)%width;dq=(step*8)/width;dr=(step*8)%width;
+#define SP_XF_SAMPLE(to,ch) do{a=p[ch];b=p[stride+(ch)];v=a+(((b-a)*(int)(at&4095))>>12); \
+        a=o[ch];b=o[stride+(ch)];w=a+(((b-a)*(int)(at&4095))>>12); \
+        v+=((w-v)*(int)q)>>15; \
+        (to)[k]=shaped?(sp_s32)overdrive(reduce_bits(v,removed),gain)*65536:(sp_s32)v*65536;}while(0)
+    for(k=0;k<count;k++){
+        p=base+stride*(at>>12);o=other+stride*(at>>12);
+        SP_XF_SAMPLE(out,0);if(both)SP_XF_SAMPLE(right,1);
+        if(forward)at+=(sp_s32)step;else at-=(sp_s32)step;
+        q+=dq;r+=dr;if(r>=width){r-=width;q++;}
+    }
+#undef SP_XF_SAMPLE
+    s->frame=f+(sp_u32)(at>>12);s->fraction=(sp_u32)at&4095;return k;
+}
 /* right: R, the second channel of a stereo sample; for a mono sample R = L
  * (or, in a transport test build, its Haas copy). Null renders L only.
  * The output is the per-sample model's (pcm_one) for every sample: runs
@@ -320,7 +436,7 @@ static void pcm_block(struct sp_state *s,sp_s32 *out,sp_s32 *right,int fast)
     while(i<32){
         if(!s->active || !s->source.pcm || s->frame>=s->end)break;
         if(fast){
-            sp_s32 *o=out+i,*r=right?right+i:0;n=32-i;
+            sp_s32 *o=out+i,*r=right?right+i:0;sp_u32 k;n=32-i;
 #define SP_RUNS(stride,both) (forward?(shaped?pcm_run(s,o,r,n,width,removed,gain,stride,both,1,1):pcm_run(s,o,r,n,width,removed,gain,stride,both,0,1)): \
                                       (shaped?pcm_run(s,o,r,n,width,removed,gain,stride,both,1,0):pcm_run(s,o,r,n,width,removed,gain,stride,both,0,0)))
             n=!stereo?SP_RUNS(1,0):both?SP_RUNS(2,1):SP_RUNS(2,0);
@@ -328,6 +444,15 @@ static void pcm_block(struct sp_state *s,sp_s32 *out,sp_s32 *right,int fast)
             if(right && !stereo)for(;n;n--,i++)right[i]=out[i];
             else i+=n;
             if(i==32)break;
+            o=out+i;r=right?right+i:0;n=32-i;
+#define SP_XRUNS(stride,both) (forward?(shaped?xfade_run(s,o,r,n,width,removed,gain,stride,both,1,1):xfade_run(s,o,r,n,width,removed,gain,stride,both,0,1)): \
+                                       (shaped?xfade_run(s,o,r,n,width,removed,gain,stride,both,1,0):xfade_run(s,o,r,n,width,removed,gain,stride,both,0,0)))
+            k=!stereo?SP_XRUNS(1,0):both?SP_XRUNS(2,1):SP_XRUNS(2,0);
+#undef SP_XRUNS
+            if(right && !stereo)for(n=k;n;n--,i++)right[i]=out[i];
+            else i+=k;
+            if(i==32)break;
+            if(k)continue;
         }
         pcm_one(s,out+i,right?right+i:0,width,removed,gain,stereo);i++;
     }
@@ -360,10 +485,19 @@ void sp_update(sp_u32 kind,sp_u32 pitch,void *voice,const unsigned short *params
         sample=st_machine_sample(s->slot);
         if(!sample || sample->frames!=s->source.frames || sample->pcm!=s->source.pcm ||
            st_machine_sample_channels(s->slot)!=width_of(&s->source)){
-            s->active=0;s->source.frames=0;s->source.pcm=0;
+            s->active=0;s->source.frames=0;s->source.pcm=0;snap_forget(s);
         }
     }
     for(i=0;i<71;i++)native[i]=params[i];
+    /* params is the track's native parameter row (+1Ch); its word 1a, where
+     * control 6 (LOOP, BARS, GRID) is stored, is row word 28: the native
+     * drive's dry/wet mix, which the track's chain reads after the render.
+     * Control 6 is read above; the row word is kept at 0 (dry) every block,
+     * as SP GRAIN does, so that the sample never goes through the native
+     * clipper and a stereo track's R takes the stereo engine's dry path
+     * instead of the native drive on all eight R buffers (about 12,000
+     * instructions a block with WERP's and REPITCH's default BARS). */
+    ((unsigned short *)params)[0x1a]=0;
     native[0x12]=s->control[0];native[0x13]=0x4000;native[0x14]=0x4000;
     native[0x15]=0;native[0x16]=0x4000;native[0x17]=0x4000;native[0x18]=0;
     /* The common AUDIO word +50 is output gain. Keep it at unity; OVER is
@@ -405,8 +539,8 @@ void sp_render(void *out,void *voice)
     sp_u32 i,*v=voice;int locals[2]={0,1},t=track(voice);if(t<0)return;
     {const struct st_pool_sample *sample=st_machine_sample(voices[t].slot);
      if(!sample || sample->pcm!=voices[t].source.pcm || sample->frames!=voices[t].source.frames ||
-        st_machine_sample_channels(voices[t].slot)!=(voices[t].source.channels==2?2u:1u))
-         voices[t].active=0;}
+        st_machine_sample_channels(voices[t].slot)!=(voices[t].source.channels==2?2u:1u)){
+         voices[t].active=0;snap_forget(voices+t);}}
     sp_s32 *ra=0,*rout=0;sp_u32 *rf=0,ramp,start[2],clock=0;
     /* The track is stereo while its output can sound, judged on the signal:
      * out and ST_STEREO_R(t) still hold the previous block after the chain

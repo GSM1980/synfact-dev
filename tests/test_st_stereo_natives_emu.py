@@ -178,6 +178,25 @@ def main():
               'mono %s, stereo %s; off unity: mono %s, stereo %s instructions'
               % (blocks, bad, costs[0], costs[1], costs[2], costs[3]))
         failed |= bad != 0 or blocks == 0
+        xfade = []
+        for channels in (1, 2):
+            xfade.append(cfbench(a.cfbench, image, '%x:%x' % (syms['bench_xfade_setup'], channels), '%x' % syms['bench_pcm'])[1][1])
+            xfade.append(cfbench(a.cfbench, image, '%x:%x' % (syms['bench_xfade_setup'], channels),
+                                 '%x' % syms['bench_xfade_reference'])[1][1])
+        print('sampler PCM in a loop crossfade, one block: mono %s (per sample: %s), stereo %s (per sample: %s) '
+              'instructions' % tuple(xfade))
+        # samplers 1.6.3: the zero-crossing search's target loop against 1.6.2's tests
+        result = cfbench(a.cfbench, image, '%x:%x,%x' % (syms['check_search'], 60, 4242))
+        word = int(result[0][0], 16)
+        bad, points = word >> 16, (word & 0xffff) * 16
+        costs = []
+        for channels in (1, 2):
+            run = cfbench(a.cfbench, image, '%x:%x' % (syms['bench_search_setup'], channels),
+                          '%x' % syms['bench_search'], '%x' % syms['bench_search_reference'])
+            costs += [run[1][1], run[2][1]]
+        print('zero-crossing search: %d points, %d differing from 1.6.2; one point with no crossing in reach: '
+              'mono %s (1.6.2: %s), stereo %s (1.6.2: %s) instructions' % (points, bad, *costs))
+        failed |= bad != 0 or points == 0
     if failed:
         print('FAIL')
         sys.exit(1)

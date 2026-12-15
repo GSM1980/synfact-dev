@@ -1,8 +1,52 @@
 # SP sample machines 1.6
 
-Desktop OS 1.42 release: **1.6.2**.
+Desktop OS 1.42 release: **1.6.3**.
 Use core 2.5 or later and the matching bank (SMZ4 contract `0x53594606`).
 On an older core (chain directory version 1) every track stays mono.
+
+## Lighter WERP, SLICE and REPITCH loops (1.6.3)
+
+Less AUDIO CPU in three places. The first two give the same sound, word for
+word; the third takes away the native drive that control 6 switched on:
+
+- **The zero-crossing search** (WERP at every segment, SLICE at every slice):
+  `sp_point` looks up to frames / 512 frames (at most 2040) each way from a
+  point for a frame where L is 0 or changes sign. A sample with no crossing
+  in reach (a long, low or sustained sound) cost 1.6.2 about 70,000
+  instructions for one point, and WERP asks for two at every segment. Now
+  one loop walks the PCM once, two pairs an iteration with the sign test as
+  a 16 x 16 multiply: 28,660 instructions at most for a point, mono or
+  stereo. And each voice keeps the points it has found for its sample
+  (`sp_snap`, 255 points), so a point is searched once per sample, not at
+  every segment: WERP's later segments and SLICE's later slices cost nothing.
+  The points are forgotten when the voice's sample is replaced or gone.
+- **The loop crossfade** (REPITCH and any PLAY loop with a crossfade): the
+  per-sample model did every sample inside it, with a division for the
+  weight. A run now does them, the weight kept as a quotient and a remainder
+  that grow by the step: a block inside a stereo crossfade costs 2,428
+  instructions instead of 6,909 (mono 1,573 instead of 3,869).
+
+- **No native drive on R** (control 6): a machine's control 6 is stored in
+  Sound word `1a`, which the stock AUDIO interrupt copies into row word `28`,
+  the native drive's dry/wet mix (docs/MACHINE-REFERENCE.md, control 6).
+  WERP's and REPITCH's BARS (2 by default), ONE SHOT's LOOP and SLICE's GRID
+  are control 6, so any value above 0 sent the sample through the native
+  drive's clipper, and on a stereo track made the stereo engine run the
+  native drive on all eight R buffers instead of its dry path: about 12,000
+  instructions a block (analog-emu: a stereo REPITCH track, 147,214 against
+  134,643 with BARS 0). The update now reads control 6 and writes the row
+  word back to 0 every block, as SP GRAIN does: the drive stays dry. This
+  one changes the sound where control 6 is above 0: the sample is no longer
+  mixed with the native clipper's output.
+
+What a stereo track still costs is its R pass while it sounds: a looping
+REPITCH or WERP track sounds all the time, so it pays it all the time.
+
+`tests/test_st_samplers.c` compares the search with 1.6.2's on random
+signals (and `sp_snap` with it), `tests/test_st_sampler_fast.c` the crossfade
+runs with the per-sample model on the host, and
+`tests/test_st_stereo_natives_emu.py` both on the target in analog-emu, with
+the instruction counts above.
 
 ## The playhead shows again (1.6.2)
 
@@ -184,8 +228,9 @@ docs/MACHINE-REFERENCE.md, "Stereo tracks"):
   EMAC operations.
 - The engine's chain end exchanges the control state once and copies it back
   once (1.3: three copies), four words at a time, packs D with fewer
-  instructions, and with OVERDRIVE off on every claimed track runs the drive's
-  dry MAC itself instead of the native drive on all eight R buffers.
+  instructions, and with the native drive dry on every claimed track (row
+  word `28` at 0, control 6; since 1.6.3 always for the SP machines) runs the
+  drive's dry MAC itself instead of the native drive on all eight R buffers.
 - The R multimode skips its coefficient part (R's targets are L's) and
   enters the native routine where its filter part starts.
 - A track is stereo on the signal, not while its sample plays: the block a

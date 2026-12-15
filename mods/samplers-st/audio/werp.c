@@ -32,7 +32,7 @@ void sp_werp_window(struct sp_state *s,sp_u32 pitch,sp_u32 tempo,int trigger)
     if(!fresh)return;
     s->phase=(2*q31(s->position))&0x7ffffffeu;
     point=sp_min((s->phase+0x400000u)>>23,255);end=sp_min(point+(1u<<exponent),256);
-    point=sp_point(&s->source,point);end=sp_point(&s->source,end);
+    point=sp_snap(s,point);end=sp_snap(s,end);
     sp_window(s,point,end,point,mode,1);
 }
 void sp_werp_update(sp_u32 pitch,void *voice,const unsigned short *p){sp_update(SP_WERP,pitch,voice,p);}
