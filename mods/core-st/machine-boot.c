@@ -36,21 +36,6 @@ void core_machine_audio_release(void)
 {u8 *p=core_machine_transfer;core_machine_transfer=0;if(p){core_machine_audio=0;fw_free(p);}}
 /* Host API 12: the loaded bank's mod-info directory, null when none is published. */
 const unsigned char *core_bank_info;
-struct disk_reader {u32 base,sector,valid;u8 cache[4096] __attribute__((aligned(16)));};
-static int disk_read(void *context,u32 at,void *out,u32 n)
-{
-    struct disk_reader *s=context;u8 *q=out;u32 i,base,count;
-    while(n){
-        base=at&~4095u;
-        if(!s->valid || s->sector!=base){
-            if(fw_mmc_read((s->base+base)>>9,4096,s->cache))return -1;
-            s->sector=base;s->valid=1;
-        }
-        i=at-base;count=4096-i;if(count>n)count=n;
-        while(count--){*q++=s->cache[i++];at++;n--;}
-    }
-    return 0;
-}
 /* The first native UI message changes the title; subsequent messages update
  * the original bar. Report percentage changes even for batches <128 pages. */
 #ifndef CORE_SAMPLE_NOTIFY
@@ -66,8 +51,8 @@ void core_sample_progress(u32 page,u32 total)
 }
 void core_machine_load(void)
 {
-    struct disk_reader disk;struct core_smz_reader reader;
-    struct core_smz_view view,again;
+    struct core_smz_reader reader;
+    struct core_smz_view again;
     struct core_mods_slot chosen,backup;u32 size,at,n,allocated,base,trial=0;
     int selection;u8 *file;void *guard;
     /* This is a once-per-boot operation. A repeated native state load must
@@ -90,25 +75,22 @@ void core_machine_load(void)
 preflight:
     core_machine_file_bytes=size;core_machine_status=6;
     if(core_machine_audio_abi[0]!=CORE_SMZ_ABI)return;
-    disk.base=base;disk.valid=0;reader.context=&disk;reader.read=disk_read;reader.bytes=size;
+    /* 2.16: one cheap look at the header before any allocation, then the whole
+     * file is read in 64 KiB pieces and validated once, in RAM: the copy that
+     * runs. Until 2.15 a complete validation also ran from the eMMC first,
+     * through a 4 KiB cache that the parser's jumps between the relocation
+     * table and the image emptied ~29,000 times for a full bank (~120 MB read
+     * for a 2.6 MB file): most of the time between the Elektron logo and the
+     * animated one. The RAM validation, the one that guards execution, is
+     * unchanged; a bank it refuses is freed before the next one is tried. */
     core_machine_status=2;
-    {u8 header[80];if(!disk_read(&disk,0,header,80)){
-        core_machine_file_magic=core_smz_be(header);
-        if(core_smz_be(header)==0x53414645u && core_smz_be(header+4)==2u &&
-           (!(core_smz_be(header+24)&16u) ||
-            core_smz_be(header+64)!=CORE_SMZ_CONTRACT)){
-            core_machine_status=10;goto next_bank;
-        }
-    }}
-    /* Loading is silent throughout. Missing/incompatible or corrupt files
-     * never run machine code. The native sample progress remains separate. */
-    if(!core_smz_validate(&reader,&view))goto next_bank;
-    /* Legacy banks have no resident contract. They may validate structurally
-     * but must not execute against this core's changed APIs/hooks. */
-    if(view.contract!=CORE_SMZ_CONTRACT){core_machine_status=10;goto next_bank;}
-    {u8 feature[4];
-     if(disk_read(&disk,24,feature,4))goto next_bank;
-     if(core_smz_be(feature)&1u && !core_pool_available()){core_machine_status=7;goto next_bank;}}
+    {u8 header[512] __attribute__((aligned(16)));u32 feature;
+     if(size<80 || fw_mmc_read(base>>9,512,header))goto next_bank;
+     core_machine_file_magic=core_smz_be(header);feature=core_smz_be(header+24);
+     if(core_smz_be(header)!=0x53414645u || core_smz_be(header+4)!=2u)goto next_bank;
+     if(!(feature&16u) || core_smz_be(header+64)!=CORE_SMZ_CONTRACT){core_machine_status=10;goto next_bank;}
+     if(core_smz_be(header+8)!=CORE_SMZ_ABI || core_smz_be(header+12)!=size || size>CORE_MODS_MAX)goto next_bank;
+     if(feature&1u && !core_pool_available()){core_machine_status=7;goto next_bank;}}
     allocated=(size+511)&~511u;core_machine_status=4;
     /* Keep the native sample builder's unchecked 512 KiB scratch allocation
      * available. The file cannot consume this reservation. */
@@ -120,9 +102,9 @@ preflight:
         n=size-at;if(n>0x10000u)n=0x10000u;
         if(fw_mmc_read((base+at)>>9,(n+511)&~511u,file+at))goto reject;
     }
-    /* Recheck the actual RAM bytes before changing ANY pointer or publishing
-     * anything, even when the preflight copy was valid. */
-    reader.context=file;reader.read=core_smz_memory_read;
+    /* Check the actual RAM bytes before changing ANY pointer or publishing
+     * anything. */
+    reader.context=file;reader.read=core_smz_memory_read;reader.bytes=size;
     core_machine_status=2;if(!core_smz_validate(&reader,&again))goto reject;
     if(again.contract!=CORE_SMZ_CONTRACT){core_machine_status=10;goto reject;}
     if(again.nmods &&

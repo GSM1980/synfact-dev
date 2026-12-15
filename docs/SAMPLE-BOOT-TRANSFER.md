@@ -1,6 +1,6 @@
 [elekloader docs](README.md) › Transferencia de samples a AUDIO en el arranque
 
-# Transferencia de samples a AUDIO en el arranque (core 2.16)
+# Transferencia de samples a AUDIO y carga del banco en el arranque (core 2.16)
 
 Cómo llegan los samples (stock 1..64, el pool HZFS 65..128, las páginas del
 banco y el servicio del pool) de la eMMC a la RAM de la CPU de AUDIO al
@@ -100,9 +100,52 @@ copia de arranque empieza a cero. Margen de 2.16.0: **4622 bytes**.
   todos los bytes, una preparación por kick, la ventana liberada una vez.
 - `tests/test_st_common_hooks.py`: el sitio `4008302e` y el cuerpo del gancho.
 
-No hay medida en el aparato. Para comparar: cronometrar desde que aparece la
-barra de samples hasta que termina, con el mismo proyecto, con 2.15.0 y con
-2.16.0.
+Medida en el aparato (mismo proyecto): la barra de samples pasa de **15 s con
+2.15.0 a 11 s con 2.16.0**.
+
+## Antes del logo animado: la carga del banco SMZ4
+
+Entre el logo de Elektron y el logo animado, el core trabaja en el sitio de
+arranque `4008271e` (`core_storage_boot`): monta HZFS (`core_hzfs_startup`:
+dos copias del catálogo, unos pocos KiB) y carga el banco
+(`core_machine_load`). El banco completo de prueba ocupa 2.620.912 bytes
+(833.340 de MAIN, 1.742.656 de AUDIO, 11.161 reubicaciones).
+
+Hasta 2.15 la carga hacía, en este orden:
+
+1. **Validación completa desde la eMMC** (`core_smz_validate` con `disk_read`,
+   una caché de una sola ventana de 4 KiB). El analizador salta sin parar entre
+   la tabla de reubicaciones (búsquedas binarias de `relocated()` e
+   `immutable()`) y los textos de la imagen, leídos byte a byte: cada salto
+   vacía la caché. Ejecutado en Unicorn sobre el banco real:
+   **29.458 lecturas de 4 KiB (~120 MB) y 103 millones de instrucciones**.
+   Con el coste por orden que dejó ver la barra de samples (unos 0,28 ms) y
+   ~25 MB/s, son del orden de **10 s**.
+2. Lectura del fichero entero a RAM en trozos de 64 KiB (41 órdenes, ~0,1 s).
+3. **Segunda validación completa**, ahora en RAM: 95 millones de
+   instrucciones (dos Adler-32 que reducían en cada byte, sobre 4,4 MB, y
+   copias de 512 bytes a través del puntero a función del lector).
+
+La primera validación no protegía nada que no proteja la segunda: lo que se
+ejecuta es la copia en RAM, y es esa la que se valida antes de tocar ningún
+puntero. Core 2.16.0:
+
+- Antes de reservar memoria solo mira la cabecera de 80 bytes (magia, versión,
+  contrato, ABI, tamaño igual al registrado, función de pool); lo que falle ahí
+  no reserva nada, como antes.
+- Lee el fichero en trozos de 64 KiB y lo valida **una vez, en RAM**, con
+  todas las comprobaciones de siempre. Si falla, libera el fichero y la reserva
+  de 512 KiB y prueba el banco de respaldo, como antes.
+- `core_smz_validate` suma en el sitio un fichero en RAM (sin copias), y
+  `core_smz_adler` reduce cada 5552 bytes como zlib (idéntico bit a bit; se
+  comprueba contra la versión anterior en `tests/test_core_st_smz.c`, también
+  en el límite de desbordamiento). La validación baja de 95 a 28 millones de
+  instrucciones.
+
+Resultado: de ~29.500 órdenes eMMC a **42** (cabecera + 41 trozos) y de ~200 a
+~28 millones de instrucciones. El resto de lo que se ve entre los dos logos es
+del sistema nativo (el bootloader descomprime MAIN, arranque de AUDIO y del
+FPGA) y no cambia.
 
 ## Siguientes pasos posibles
 

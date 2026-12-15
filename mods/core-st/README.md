@@ -10,6 +10,18 @@ AUDIO pool service's code ends with, which keeps the MAIN in-place
 decompression margin above 4096 bytes (4,622). See
 [SAMPLE-BOOT-TRANSFER.md](../../docs/SAMPLE-BOOT-TRANSFER.md).
 
+**Shorter wait between the Elektron logo and the animated one.** The bank
+loader no longer validates the SMZ4 file from the eMMC before reading it: that
+pass went through a 4 KiB cache that the parser's jumps between the relocation
+table and the image emptied about 29,000 times for a full bank (about 120 MB
+read for a 2.6 MB file, plus ~103 million instructions). It now checks the
+80-byte header (magic, version, contract, ABI, size, pool feature) before any
+allocation, reads the file in 64 KiB pieces and validates it once, in RAM: the
+copy that runs, with every check as before. A bank that fails is freed before
+the next slot is tried. The parser sums a file in RAM in place, and
+`core_smz_adler` reduces every 5,552 bytes as zlib does (bit-exact); that
+validation goes from ~95 to ~28 million instructions.
+
 ## Core 2.15.0
 
 
@@ -718,12 +730,12 @@ See [HZFS.md](HZFS.md) for the disk format, native API and transfer commands.
 At the application startup site `4008271e`, eMMC is ready and neither the
 saved project nor stock PCM has been loaded:
 
-1. Ensure/mount the high-zone sample filesystem, then read `/mods` metadata and silently validate the complete SMZ4 bank.
+1. Ensure/mount the high-zone sample filesystem, then read `/mods` metadata and check the SMZ4 header (core 2.16; earlier cores validated the complete bank from the eMMC here).
 2. Missing, incompatible, corrupt or unsupported bank: skip all machine
    activation, then continue the original project/sample startup.
-3. Valid bank: allocate private native heap memory and silently read the bank
-   in chunks. No display or LCD buffer changes occur during bank loading.
-4. Revalidate the RAM copy, relocate MAIN, initialize private machine state
+3. Plausible header: allocate private native heap memory and silently read the bank
+   in 64 KiB chunks. No display or LCD buffer changes occur during bank loading.
+4. Validate the complete RAM copy (a refused bank is freed), relocate MAIN, initialize private machine state
    and publish the generic machine registry.
 5. Continue the original project load and original 64-sample loading path.
 

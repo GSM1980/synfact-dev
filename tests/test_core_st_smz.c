@@ -86,6 +86,28 @@ static void unchanged(void)
     for(i=0;i<1024;i++){assert(pixels_a[i]==0x55);assert(pixels_b[i]==0xaa);}
 }
 static void write32(u8 *p,u32 n){p[0]=n>>24;p[1]=n>>16;p[2]=n>>8;p[3]=n;}
+/* Adler-32 reduced after every byte, as core_smz_adler did until 2.16. */
+static u32 adler_reference(u32 sum,const u8 *p,u32 n)
+{
+    u32 a=sum&65535u,b=sum>>16;
+    while(n--){a+=*p++;if(a>=65521u)a-=65521u;b+=a;if(b>=65521u)b-=65521u;}
+    return b<<16|a;
+}
+static void adler_cases(void)
+{
+    static u8 data[3*5552+37];u32 i,n,seed=12345,sum;
+    const u32 lengths[]={0,1,3,4,5,5551,5552,5553,2*5552,2*5552+3,sizeof(data)};
+    for(i=0;i<sizeof(data);i++){seed=seed*1103515245u+12345u;data[i]=(u8)(seed>>16);}
+    for(i=0;i<sizeof(lengths)/sizeof(lengths[0]);i++){
+        n=lengths[i];assert(core_smz_adler(1,data,n)==adler_reference(1,data,n));
+        /* A running sum carried between pieces, as the chunked reader does. */
+        sum=adler_reference(1,data,n/3);
+        assert(core_smz_adler(sum,data+n/3,n-n/3)==adler_reference(sum,data+n/3,n-n/3));
+    }
+    /* The overflow bound: all 0xff from the largest reduced sum. */
+    memset(data,0xff,sizeof(data));
+    assert(core_smz_adler(0xfff0fff0u,data,sizeof(data))==adler_reference(0xfff0fff0u,data,sizeof(data)));
+}
 static void checksums(u8 *file,const struct core_smz_view *v)
 {
     u32 i,sum=0;
@@ -96,6 +118,7 @@ int main(int argc,char **argv)
 {
     FILE *f;struct core_smz_reader r;struct core_smz_view v;u8 *bad;u32 at;
     assert(argc==2);f=fopen(argv[1],"rb");assert(f);fseek(f,0,SEEK_END);bytes=(u32)ftell(f);rewind(f);
+    adler_cases();
     for(at=0;at<6;at++)core_sample_progress(at,6);
     assert(notification_count==7 && notifications[0]==0 && notifications[1]==16 && notifications[6]==100);
     notification_count=0;core_sample_progress(0,0);assert(!notification_count);
@@ -149,6 +172,17 @@ int main(int argc,char **argv)
     core_machine_load();assert(core_machine_status==0 && core_machine_active && !core_machine_trial &&
                                core_machine_rollback && transitions==1 && slot_state==CORE_MODS_TRYING);unchanged();
     reset();core_machine_load();assert(core_machine_status==0 && core_machine_active && core_machine_pages && !paints && !core_machine_paints);unchanged();
-    at=allocs;core_machine_load();assert(allocs==at);reset();free(bad);free(disk);
+    /* 2.16: the header, then the file in 64 KiB pieces, once. No validation
+     * reads from the eMMC (until 2.15: ~29,000 4 KiB reads for a full bank). */
+    assert(reads==1+(bytes+0xffffu)/0x10000u);
+    at=allocs;core_machine_load();assert(allocs==at);
+    /* A checksum failure is found in RAM: the file and the guard go back. */
+    reset();disk[bytes/2]^=0x5a;core_machine_load();disk[bytes/2]^=0x5a;
+    assert(core_machine_status==2 && !core_machine_active && !core_machine_pages && !retained &&
+           allocs==2 && reads==1+(bytes+0xffffu)/0x10000u);unchanged();
+    /* Header refusals allocate nothing: wrong size, wrong magic. */
+    reset();bytes+=16;core_machine_load();bytes-=16;assert(core_machine_status==2 && !allocs && reads==1);unchanged();
+    reset();disk[0]^=1;core_machine_load();disk[0]^=1;assert(core_machine_status==2 && !allocs && reads==1);unchanged();
+    reset();free(bad);free(disk);
     puts("PASS: SMZ validation, absent/invalid skips, memory/IO/init failures, silent load, native sample progress, activation and once-only load");return 0;
 }
