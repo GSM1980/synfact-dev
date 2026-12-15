@@ -7,11 +7,18 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.16.0.
 - Core 2.16.0: faster sample loading at boot (64 KiB read-ahead, next page prepared after each kick) (`13e1e9d`, 2026-12-15)
 - Changelogs: core 2.16.0 (`803da05`, 2026-12-15)
 - Core 2.16.0: the SMZ4 bank is validated once, in RAM (`821cd4a`, 2026-12-15)
+- Changelogs: core 2.16.0 bank load (`b91844d`, 2026-12-15)
+- Core 2.16.0: boot sender timing in /mod-status words 29..31 (`db82d2e`, 2026-12-15)
+
+## 2.15.1 (2026-12-15)
+
+- Fix module page clipboard and native panel input (`d6085fa`, 2026-12-15)
 
 ## 2.15.0 (2026-12-15)
 
 - Core 2.15.0: MAIN output replacement, the USB SRAM lent to hot audio code in USB MIDI and USB AUDIO/MIDI, the AUDIO meter always measures (`78efca1`, 2026-12-15)
 - Changelogs: core 2.15.0, Performance FX 0.8.0, Samplers 1.6.3, System info 1.3.1, ICACHE LOCK 0.2.0, Chorus 1.2.4, MD 0.4.1, SY MnM 0.9.1, SP WAVETBL 0.1.1 (`16a5f6f`, 2026-12-15)
+- Changelogs: Performance FX 0.8.1 (`c7a79a3`, 2026-12-15)
 
 ## 2.14.0 (2026-12-09)
 

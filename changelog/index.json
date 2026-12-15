@@ -5,7 +5,7 @@
       "slug": "arp-st",
       "id": "arp-st",
       "title": "ARP experiment",
-      "latest": "1.11.2",
+      "latest": "1.11.3",
       "path": "mods/arp-st"
     },
     {
@@ -19,7 +19,7 @@
       "slug": "comp-st",
       "id": "comp-st",
       "title": "Compressor",
-      "latest": "1.1.3",
+      "latest": "1.1.4",
       "path": "mods/comp-st"
     },
     {
@@ -124,14 +124,14 @@
       "slug": "playhead-st",
       "id": "playhead-st",
       "title": "Playhead: reverse, pendulum, random, walk, anchor, stutter, fold, walk+",
-      "latest": "1.3.1",
+      "latest": "1.3.2",
       "path": "mods/playhead-st"
     },
     {
       "slug": "poly-st",
       "id": "poly-st",
       "title": "POLY",
-      "latest": "1.11.1",
+      "latest": "1.11.2",
       "path": "mods/poly-st"
     },
     {
@@ -159,7 +159,7 @@
       "slug": "state-st",
       "id": "state-st",
       "title": "Core parameter storage",
-      "latest": "1.0.0",
+      "latest": "1.0.1",
       "path": "mods/state-st"
     },
     {
