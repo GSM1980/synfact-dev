@@ -22,7 +22,8 @@
  *   key IDs and flags          core-st/README.md ("The key ID is a 32-bit word")
  *   held keys 40102f40         playhead-st, arp-st
  *   app 4016e9c8, track 4001ff74(app + 30h)   playhead-st
- *   UI root 4016e044, redraw 40100966(root + 40h), manager tail +18h,
+ *   UI root 4016e044, manager tail +18h, frame request controller + 20h
+ *                              (perffx-st, system-info-st, lfo3-st),
  *   native close 400ffec6      arp-st, recorder-st, sample-manager-st (1.42;
  *                              400ffd02 in MACHINE-REFERENCE.md is 1.41)
  *   application 444e23f4 (vtable 401c5708), KitActive +130h (vtable 401c3694)
@@ -80,7 +81,6 @@
 #define APP ((u8 *(*)(void))0x4016e9c8u)
 #define TRACK_INDEX ((u32 (*)(void *))0x4001ff74u)
 #define UI ((u8 *(*)(void))0x4016e044u)
-#define COMPOSE ((void (*)(void *))0x40100966u)
 #define VIEW_CLOSE ((void (*)(void *))0x400ffec6u)
 /* The manager's deferred cleanup (recorder-st, the same double press): it
  * removes the closed view now, not at the next key the native manager
@@ -129,7 +129,14 @@ static int enc_rest[ENC_FIELDS] DATA;
 static u32 based[MACROS_COUNT] DATA={0};     /* bit d: bases[m][d] is current */
 
 static u32 word(const void *p,u32 at){return *(const u32 *)((const u8 *)p+at);}
-static void redraw(void){u8 *root=UI();macros_ui.dirty=1;if(root)COMPOSE(root+0x40);}
+/* A redraw only marks the page: the next TICK asks the frame controller for
+ * a frame (controller + 20h, as perffx-st, system-info-st and lfo3-st), and
+ * the native frame calls DRAW. 0.2.0 composed and sent the whole screen
+ * (40100966) from inside every key, encoder and tick event: each knob step
+ * cost a full native compose and LCD transfer, and a compose from TICK could
+ * run inside the native one. */
+static u32 frame DATA=0;
+static void redraw(void){macros_ui.dirty=1;frame=1;}
 static void forget_bases(void){u32 m;for(m=0;m<MACROS_COUNT;m++)based[m]=0;}
 static void enc_reset(void)
 {
@@ -513,17 +520,18 @@ u32 macros_mutes(void)
 }
 #endif
 static u32 drawn_mutes DATA=0;
+static void request_frame(void *ctrl){if(frame && ctrl){frame=0;((u8 *)ctrl)[0x20]=1;}}
 static void macros_tick(void *ctrl)
 {
     u32 k,mutes;
-    (void)ctrl;
     ticks++;
     apply_moves();
     macros_persist_tick();
     if(tap.pending && ticks-tap.tick>DOUBLE_TAP)tap.pending=0;
-    if(!macros_ui.open)return;
+    if(!macros_ui.open){request_frame(ctrl);return;}
     if((k=macros_active_kit())!=macros_ui.kit){macros_ui.kit=k;forget_bases();enc_reset();redraw();}
     if(macros_ui.page==MACROS_PAGE_PERF && (mutes=macros_mutes())!=drawn_mutes){drawn_mutes=mutes;redraw();}
+    request_frame(ctrl);
 }
 /* Global DRAW: after the native frame and its overlays. */
 static void macros_draw(void *bitmap,void *ctrl)

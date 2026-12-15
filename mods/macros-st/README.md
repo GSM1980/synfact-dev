@@ -1,6 +1,6 @@
 # Performance Macros (macros-st)
 
-Version **0.2.0**, Syntakt OS 1.42, core 2.9 or later (host API 20).
+Version **0.2.1**, Syntakt OS 1.42, core 2.9 or later (host API 20).
 A bank module: no firmware site is patched, no AUDIO code.
 
 The Analog Four MKII's PERFORMANCE mode (its manual, section 9.3) on the
@@ -13,8 +13,10 @@ to the pattern (its Kit) and are saved with it, as the A4 saves them with
 its kit.
 
 > **Status: tested on one unit up to 0.1.3** (the page opened and the
-> knobs worked). 0.2.0's pages and controls are new and have run only in the
-> host tests below.
+> knobs worked). 0.2.0 lagged badly on the unit and then hard-crashed: every
+> key, encoder and tick event composed and sent the whole screen itself
+> (40100966). 0.2.1 only asks the frame controller for the next frame, as
+> perffx-st and system-info-st do. 0.2.1 has run only in the host tests below.
 
 ## Compared with the A4
 

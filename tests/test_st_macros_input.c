@@ -24,7 +24,6 @@ static u32_t held_fn(u32_t k){return k<64?held[k]:0;}
 static unsigned char *app_fn(void){return app_dummy;}
 static u32_t track_fn(void *p){(void)p;return track_now;}
 static unsigned char *ui_fn(void){return root;}
-static void compose_fn(void *c){assert(c==root+0x40);composes++;}
 static void close_fn(void *v){closed_view=v;closes++;}
 static u32_t cleanups;static void *cleanup_manager;
 static void cleanup_fn(void *m){cleanup_manager=m;cleanups++;}
@@ -65,7 +64,6 @@ static void range_fn(u32_t id,int *r)
 #define APP app_fn
 #define TRACK_INDEX track_fn
 #define UI ui_fn
-#define COMPOSE compose_fn
 #define VIEW_CLOSE close_fn
 #define TRACK_MODEL model_fn
 #define SET_PARAM set_fn
@@ -114,7 +112,10 @@ static unsigned char brain[0x100];
 static int key(u32_t k,u32_t flags){u32_t e[5]={0,0,0,k,flags};return cb(ST_EV_KEY)(brain,e);}
 static int press(u32_t k,u32_t func){return key(k,1u|(func?2u:0u));}
 static int release(u32_t k){return key(k,0x10u);}
-static void tick(u32_t n){while(n--)((void (*)(void *))cb(ST_EV_TICK))(0);}
+/* The frame controller: TICK sets +20h to ask for a frame; the native
+ * frame clears it. Never a compose from inside an event. */
+static unsigned char ctrl[0x40];
+static void tick(u32_t n){while(n--){ctrl[0x20]=0;((void (*)(void *))cb(ST_EV_TICK))(ctrl);if(ctrl[0x20])composes++;}}
 /* A turn, then the tick that writes its targets. */
 static int enc_raw(u32_t e,int d){u32_t ev[5]={0,0,0,e,(u32_t)d};return cb(ST_EV_ENC)(brain,ev);}
 static int enc(u32_t e,int d){int r=enc_raw(e,d);tick(1);return r;}
@@ -167,6 +168,13 @@ int main(void)
     assert(!release(1));                       /* FUNC stays native */
     set_top(main_view);
     composes=0;draw();assert(blits==1);
+    /* A fast turn between two frames: no frame from inside the events,
+     * one frame request at the next tick, none after that. */
+    {u32_t v=macros_live[0].value[0],last=macros_ui.last;tick(1);composes=0;
+     for(t=0;t<20;t++)assert(enc_raw(1,1)==1);
+     for(t=0;t<20;t++)assert(enc_raw(1,-1)==1);
+     assert(composes==0);tick(1);assert(composes==1);tick(1);assert(composes==1);
+     assert(macros_live[0].value[0]==v);macros_ui.last=last;}
 
     /* While open: TRK, trigs, transport and LEVEL stay native on the
      * PERFORMANCE page; arrows, YES and plain pushes are ours. */

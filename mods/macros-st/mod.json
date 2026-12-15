@@ -1,6 +1,6 @@
 {
   "id": "macros-st",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "title": "Performance Macros",
   "description": "Eight performance macros on a page of their own (hold FUNC, tap FX twice). Each macro moves up to four LFO-destination parameters on any audio track, with its own depth; FUNC + an encoder push sets it up. Positions and destinations are saved with each pattern.",
   "category": "performance",
