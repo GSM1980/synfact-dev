@@ -108,9 +108,34 @@ Lo que obliga ese intercambio:
   sea cual sea el buffer que la tenga. state-st ya engancha esos codecs para
   los carriles de LFO3/ARP (`lfo3_pattern_encode/compress/decode/copy`): es el
   sitio natural.
-- **El bloque de pasos de 499h B no está mapeado**: se sabe dónde está la
-  longitud, no dónde empiezan y acaban los arrays de pasos. Hay que leerlo del
-  firmware antes de implementar (no se adivina).
+- **Lo que se intercambia** (mapa abajo): por pista, los arrays por paso del
+  bloque de pista (1 KiB) y las 64 filas de locks (9.216 B). Los ajustes de
+  pista y la cabecera del patrón no se mueven.
+
+**Mapa del bloque de pista (499h B, OS 1.42).** Leído de los accesores de
+`40027000..40029300`, que recortan el paso a 0..63 y suman la base que da el
+vtable `+28h` del modelo de pista:
+
+| bytes | qué |
+|---|---|
+| `000..07F` | banderas del paso, u16 × 64 (bit 0 trig; `0x800`, `0x80` y otros, `400272c4`) |
+| `080..3BF` | 14 arrays de un byte × 64 (`+080`, `+0C0`, … `+380`; `+200` acotado a 0..99) |
+| `3C0..3D7` | ajustes de pista (`+3C2` banderas, `+3C9` longitud, `+3CB`, `+3CC`) |
+| `3D8..417` | un array más de un byte × 64 (`40029192`) |
+| `418..498` | ajustes de pista (`+458` byte que el avance usa como segunda longitud) |
+
+Por paso son 16 bytes: `[000,3C0)` y `[3D8,418)`. Qué es cada array (nota,
+velocidad, longitud, microtiming, condición…) no hace falta para el
+intercambio; sí para mostrar o editar pasos desde un módulo.
+
+**Ganchos que ya existen.** state-st (fuentes en `mods/lfo3-st/locks/`) ya
+engancha casi todo lo que la mitad B tiene que seguir: decodificar, comprimir,
+codificar y actualizar el patrón (`400a80c8`, `400a819a`, `400a826c`,
+`400a82fc`), borrarlo (`400b37bc`), copiar patrón (`4001e2b0`), copiar y pegar
+página (`4002a81e`, `4002bb2e`), copiar, pegar y borrar pista (`4002a96e`,
+`4002bfbe`, `4002c1b2`) y el getter/setter de locks (`40017232`,
+`4001760a`). El trabajo es añadir la mitad B a esos mismos puntos, no buscar
+puntos nuevos.
 
 ### Interfaz propuesta
 
@@ -124,10 +149,22 @@ Lo que obliga ese intercambio:
   página que suena.
 - **Manteniendo PAGE**, los trigs 1–8 muestran las 8 páginas en color
   (disponibles tenues, editada brillante, la que suena parpadeando, las del
-  bucle en otro color), como en la Digitakt II. Pulsar un trig 1–8 salta a esa
-  página.
-- **Bucle de páginas**: la misma combinación que Elektron (PAGE + NO y luego
-  TRIG), ampliada a TRIG 1–8.
+  bucle en otro color). La OS 1.30 ya añadió "mantener PAGE + TRIG" para
+  elegir la página en GRID RECORDING (notas de la 1.30, Elektronauts): se
+  amplía esa vista de 4 a 8 trigs en vez de inventar otra.
+- **Bucle de páginas**: el Page Loop nativo (también de la OS 1.30), ampliado
+  a TRIG 1–8.
+
+**Page Loop nativo: sin localizar.** No hay cadenas de texto ni una máscara
+de páginas en el avance de paso (`4008d16c..4008d198`), que solo compara con
+la longitud. Candidato: la petición de salto por pista del secuenciador
+(`43bd84ac`, un bit por pista, leído en `4008d10c`: al avanzar, la pista toma
+su siguiente paso de una tabla en `43bd83bc + 0xD7 + 2t` en vez de sumar 1).
+Un bucle de páginas podría aplicarse así. Un usuario de Elektronauts cuenta
+que "reload" borra la selección, lo que apunta a que vive en el patrón. Lo más
+rápido es una medida en la unidad: volcar con `tools/probes/memory-probe-st`
+la cabecera del patrón (`+21360..+213A8`) y el estado del secuenciador
+(`43bd83bc..43bd8540`) antes y después de activar un bucle.
 
 ### Doble de p-locks
 
@@ -143,26 +180,99 @@ Lo que obliga ese intercambio:
   debe registrar la matriz sombra (hoy hay 8 huecos `temporary`) para que
   funcionen en 65–128.
 
-### Fichero extra por proyecto
+### Fichero extra por proyecto: el hueco bajo de la eMMC
 
 El contenedor nativo (3E6604h B) está lleno de patrones y kits: no cabe una
-segunda mitad. Propuesta:
+segunda mitad. Va en el **hueco bajo de la +Drive**, no en la zona de
+muestras (HZFS, desde `30000000`).
 
-- Un fichero por proyecto en **HZFS** (`hzfs.c`, ventanas de 512 KiB, ~1 GiB
-  libre): cabecera, identificador del proyecto, y por patrón usado: mitad B
-  codificada, bloque de desbordamiento, registro de longitudes y máscara, CRC.
-  Peor caso 9 ventanas; lo normal, una.
-- Enlace: un registro pequeño en el contenedor del proyecto (como el del pool
-  de muestras) con un id aleatorio y el CRC del fichero. Al cargar, si falta o
-  no cuadra, el proyecto abre con 64 pasos (degradación limpia, igual que en
-  una OS stock).
-- Escritura atómica como el resto de HZFS (escribir, releer, publicar el
-  catálogo). Guardar como otro proyecto copia el fichero.
-- **Sin guardar el proyecto**: el stock escribe espejos de cada patrón editado
-  en el área temporal. Haría falta un fichero de trabajo en HZFS, escrito con
-  retardo (p. ej. 2 s después de la última edición) para no gastar la eMMC.
-- **Transfer no lo exporta**: una copia `.stprj` llevaría solo 1–64. La web
-  tendría que ofrecer la copia del fichero extra.
+**El hueco.** `02400000..0f400000` (208 MiB), entre los 64 slots de muestra
+y la imagen de estado "MRAM" de `0f400000`. `/mods` ocupa
+`02400000..03400200` (dos slots de 8 MiB y su metadato). Queda
+**`03400200..0f400000`: 201.326.080 B (192 MiB menos un sector, ~201 MB)**.
+
+| bytes | dueño |
+|---|---|
+| `00400000..02400000` | 64 slots de muestra stock |
+| `02400000..03400200` | `/mods` (slots A/B, preferencias, metadato) |
+| **`03400200..0f400000`** | **libre: aquí** |
+| `0f400000`, `0f800000` | imagen de estado A y B del stock |
+| `0fc00000..30000000` | proyecto temporal y 128 proyectos de 4 MiB |
+| `30000000..` | HZFS (muestras largas) |
+
+Por qué está libre en la OS 1.42 (estático): el estudio de la 1.41
+(`emmc-storage-1-41.md`, archivado) no encontró ningún acceso al hueco. En la
+1.42 las primitivas de bloque se movieron (lectura `4010f612`, escritura
+`4010f7f8`, borrado `4010f52a`), pero tienen el mismo número de llamadas que
+en la 1.41 (7, 4 y 3) y las constantes del mapa aparecen las mismas veces
+(`0fc00000`, `00380000`, `0007a000`, `0017ffff`…). "Format +Drive" tampoco
+lo borra. No se ha leído la eMMC del aparato.
+
+**Cuidado con datos viejos.** Los firmwares experimentales de octubre
+("estudio") escribían ahí slots extendidos `/samples/65..448` y un fichero de
+máquinas en `0e400000`. La unidad puede tener restos. El formato no puede
+exigir que la zona esté en blanco (como hace HZFS): necesita una
+inicialización explícita, la primera vez, con confirmación en pantalla o
+desde la web, y nunca tocar nada sin su cabecera y CRC. El borrado de
+fábrica (core 2.10) debe incluirla como una parte más.
+
+**Cuánto ocupa** (por patrón que use más de 64 pasos):
+
+| parte | máximo |
+|---|---|
+| mitad B codificada con el códec nativo (lo usado, hasta `31EFh`) | 12.783 B |
+| carriles dispersos de LFO3/ARP de la mitad B | lo que usen, hasta 10.769 B |
+| desbordamiento de carriles de 1–64 (opcional, 79 × 130 B) | 10.270 B |
+| cabecera: longitudes, máscara de 8 páginas, CRC | 64 B |
+
+Un patrón normal de 128 pasos: ~13 KB. El peor caso real (todos los
+carriles en las dos mitades): ~23 KB. El peor caso teórico: ~34 KB. Un
+proyecto con los 128 patrones a 128 pasos: ~1,6 MB normal, ~3 MB con todos
+los carriles, 4,3 MB el máximo teórico.
+
+**¿Cabe?** Sí, de sobra para el uso real, y hay dos maneras de repartirlo:
+
+1. **Slot fijo por proyecto**: 192 MiB / 128 = 1,5 MiB por proyecto. Caben
+   los 128 patrones a 128 pasos con la mitad B guardada compacta (solo los
+   carriles usados, 130 B cada uno): ~75 carriles por patrón de media. Sin
+   asignador. Pero guardar de forma atómica (que un corte no deje el proyecto
+   a medias) obliga a dos copias por proyecto, y entonces son 0,75 MiB.
+2. **Espacio compartido** con un catálogo A/B y extensiones (el diseño de
+   HZFS, con bloques de 64 KiB en lugar de 512 KiB): cada proyecto ocupa lo
+   que usa. 192 MiB dan para ~60 proyectos en el peor caso real, y para todos
+   con un uso normal. Guardado atómico gratis: se escribe lo nuevo, se
+   relee y se publica el catálogo; lo viejo sigue válido hasta entonces.
+
+**Recomendación: la 2**, reutilizando el código de `hzfs.c` con otra base y
+otro tamaño de bloque (en el core, para que sirva a cualquier otro módulo
+que quiera guardar datos por proyecto). Si un guardado no cabe, el aviso es
+el de un patrón: "sin espacio", y el proyecto nativo se guarda igual.
+
+**Enlace con el proyecto**: un registro pequeño en el contenedor (como el
+del pool de muestras, en el primer sector) con un id aleatorio y el CRC del
+fichero. Al cargar, si falta o no cuadra, el proyecto abre con 64 pasos, como
+en una OS stock. "Guardar como" copia el fichero con un id nuevo.
+
+**Transfer no lo exporta**: una copia `.stprj` lleva solo 1–64. La web
+tendría que ofrecer la copia del fichero extra.
+
+### Fichero de trabajo (por decidir)
+
+Lo que el stock hace con 1–64: cada edición acaba en una copia de trabajo
+(espejos del patrón y la imagen de estado en `0f400000`/`0f800000`), así que
+un apagado sin guardar no pierde nada. Para 65–128 hay cuatro opciones:
+
+| opción | qué hace | escrituras | riesgo |
+|---|---|---|---|
+| A. Solo al guardar el proyecto | nada entre guardados | ninguna | un apagado pierde lo editado en 5–8, a diferencia de 1–4 |
+| B. Copia con retardo | escribir el patrón editado unos segundos después de la última edición o al cambiar de patrón, en una zona fija del hueco (A/B) | ~13–35 KB por ráfaga de edición | apagar dentro del retardo pierde esa ráfaga |
+| C. Con el espejo nativo | cuando el stock escribe el espejo de un patrón editado, escribir también su mitad B | mismo ritmo que el stock | ninguno nuevo; hay que localizar el trabajo de espejo de patrón (el de kit, `4001082e`, sí está) |
+| D. En el apagado | el stock guarda su imagen de estado al cortar la alimentación (`400bcf02`); añadir ahí los patrones cambiados | mínimas | el tiempo disponible al cortar no se conoce |
+
+Mi preferencia es C (coherente con 1–64 y sin temporizadores), con B como
+alternativa si el trabajo de espejo resulta difícil de seguir. Reservar
+~10 MiB del hueco para la copia de trabajo (dos copias del peor caso
+real de un proyecto) deja 182 MiB para los proyectos.
 
 ## Coste en MAIN
 
@@ -185,35 +295,45 @@ System info (MAIN y pico) en un proyecto con 12 pistas a 128 pasos.
    `444e2370`): si suena la mitad que no está cargada en la UI, escribiría en la
    mitad equivocada. Hay que redirigirla o forzar que la vista siga a la mitad
    que suena mientras se graba.
-2. **Cambio de patrón y longitud de patrón** (`+21374h`, contador maestro
-   `43bd83c0`): el cambio al final del patrón debe esperar al final virtual.
-   Sitio sin localizar.
+2. **Cambio de patrón y longitud de patrón**: el contador maestro
+   (`43bd83c0`) avanza en `4008d53c..4008d584` y vuelve a empezar con la
+   longitud del patrón (`+21374h`), o con `43bd8528` si es mayor que 1 (una
+   longitud que fija el modo canción en `4008c45e`/`4008d6ca`). El punto de
+   cambio de patrón es `43bd8450` (`4008d4ac..4008d4d8`). Para 128 pasos el
+   gancho va en esas dos comparaciones. Localizado, sin probar.
 3. **Condiciones por vuelta** (A:B, 1ST): si el contador de vueltas avanza en
    el envoltorio nativo, contaría dos vueltas por cada 128. El segundo
-   contador del avance (`a5`, comparado con el byte `+1112`) puede ser este;
-   sin confirmar.
-4. **Modo canción** ("LOOPING ROW", "END: LOOP" en la imagen): las filas
-   cuentan pasos de patrón.
-5. **Bucle de páginas nativo**: no se ha encontrado dónde guarda su máscara.
-6. **Mapa del bloque de pista de 499h B**: necesario para el intercambio.
-7. **Límite de creación de carriles** (79): sitio sin localizar (solo para
-   doblar locks en 1–64).
+   contador del avance (`a5`, comparado con el byte `+458h` de la pista)
+   puede ser este; sin confirmar.
+4. **Modo canción**: usa `43bd8524/8528` (arriba); las filas cuentan pasos
+   de patrón.
+5. **Page Loop nativo**: sin localizar (ver "Interfaz"); se resuelve con un
+   volcado en la unidad.
+6. **Mapa del bloque de pista**: hecho (arriba).
+7. **Límite de creación de carriles** (79): sigue sin localizar. No está en
+   el setter de locks (`4001760a`, que solo marca la bandera de carril en
+   `+2400h`); estará en el camino de la UI que crea un lock. Solo hace falta
+   para doblar los locks dentro de 1–64.
 8. **Copias de patrón, borrar, recargar (FUNC + NO), deshacer, SysEx de
    patrón**: cada uno debe llevar o limpiar la mitad B. state-st ya ve copia,
    borrado y decodificación; el SysEx no la llevará.
 9. **Memoria alta**: las ventanas libres nunca se han llenado en la unidad.
+11. **Hueco de la eMMC**: libre por lectura estática de 1.41 y 1.42; puede
+    tener restos de los firmwares de octubre; una OS futura de Elektron podría
+    usarlo.
 10. **Compatibilidad**: sin el mod o en una OS stock el proyecto abre con
     1–64; las pistas > 64 se ven con 64.
 
 ## Orden de trabajo sugerido
 
-1. Investigación en firmware (sin código): mapa del bloque de pista, bucle de
-   páginas nativo, cambio de patrón, contador de vueltas, límite de carriles,
+1. Lo que falta del firmware: Page Loop nativo (volcado en la unidad),
+   contador de vueltas, trabajo de espejo de patrón, límite de 79 carriles,
    LEDs de página (ids 40..44 sin nombre en la tabla de LEDs).
 2. Prototipo de reproducción: longitud virtual fija a 128 en una pista, mitad
    B rellena con un patrón de prueba, sin edición ni guardado. Medir MAIN.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
-4. Fichero HZFS, registro en el proyecto, fichero de trabajo.
+4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,
+   copia de trabajo según la opción elegida.
 5. Bucle de 8 páginas, condiciones, cambio de patrón, canción, grabación en
    vivo.
 6. Doble de carriles en 1–64 (opcional).
