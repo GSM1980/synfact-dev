@@ -861,6 +861,14 @@ void md_update(uint32_t pitch, void *voice, const unsigned short *params)
      * sample; its reader stays off (md_render writes the PCM). As the sample
      * machines do (mods/samplers-st/audio/sampler.c). */
     MD_TWINSHOT_UPDATE(60u << 16, voice, native);
+    /* params is the track's native parameter row (+1Ch); its word 1a, where
+     * control 6 is stored, is row word 28: the native drive's dry/wet mix,
+     * which the track's chain reads after the render. Control 6 is read
+     * above; the row word is kept at 0 (dry) every block, as SP GRAIN and the
+     * SP samplers do, so that the voice never goes through the native
+     * clipper (docs/MACHINE-REFERENCE.md, control 6). The stock IRQ copies
+     * it from MAIN's frame again at the next block's start. */
+    ((unsigned short *)params)[0x1a] = 0;
     v[2] = 0x3fffffffu; v[3] = 0; v[0x6e8 / 4] = 0;
     if (trigger) { v[6] = 0x3fffffffu; v[7] = 0; }
     v[0x6d4 / 4] = 0; v[0x6d8 / 4] = 0;

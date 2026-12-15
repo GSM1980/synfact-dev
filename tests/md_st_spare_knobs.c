@@ -7,6 +7,7 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <stdint.h>
 
 #define MD_STOCK 1
@@ -39,7 +40,12 @@ static void play(unsigned type, unsigned t, unsigned spare, unsigned turn, int32
     for (b = 0; b < BLOCKS; ++b) {
         if (b == 100) for (i = n; i < 8; ++i) params[slot_of[i]] = (unsigned short)(turn << 8);
         blocks[t][0x38 / 4] = b == 0 || b == 200;
-        md_update(60u << 16, blocks[t], params);
+        {
+            const unsigned short frame6 = params[0x1a];
+            md_update(60u << 16, blocks[t], params);
+            if (params[0x1a]) { printf("FAIL control 6's row word left at %u\n", params[0x1a]); exit(1); }
+            params[0x1a] = frame6;   /* the stock IRQ copies it from MAIN's frame again */
+        }
         md_render(out + 32 * b, blocks[t]);
     }
 }

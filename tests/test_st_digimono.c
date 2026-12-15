@@ -67,6 +67,10 @@ static void block(unsigned t,unsigned trig,unsigned note,int32_t *out)
     unsigned short saved[71];memcpy(saved,input[t],sizeof saved);
     fixture[t][0x38/4]=trig;
     dm_update(note<<16,fixture[t],input[t]);dm_render(out,fixture[t]);
+    /* 0.9.1: the update keeps row word 28 (params[0x1a], control 6: the
+     * native drive's mix) at 0 and writes nothing else; the stock IRQ copies
+     * the word from MAIN's frame again at the next block's start. */
+    assert(input[t][0x1a]==0);input[t][0x1a]=saved[0x1a];
     assert(!memcmp(saved,input[t],sizeof saved));
     assert(fixture[t][0x56c/4]==0x12345678);
     assert(!fixture[t][0x6e8/4] && !fixture[t][0x6d4/4] && !fixture[t][0x6d8/4]);

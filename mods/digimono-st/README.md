@@ -1,4 +1,15 @@
-# SY MnM 0.9.0
+# SY MnM 0.9.1
+
+## The native drive stays dry (0.9.1)
+
+A machine's control 6 is stored in Sound word `1a`, which the stock AUDIO
+interrupt copies every block into row word `28`, the native drive's dry/wet
+mix (docs/MACHINE-REFERENCE.md, control 6). A TYPE whose sixth parameter (control 6)
+was above 0 was mixed with the native drive's clipper. The update now reads
+the controls and then writes the row word back to 0 every block, as SP GRAIN
+and the SP samplers do: those TYPEs sound without that clipper now.
+`tests/test_st_digimono.c` checks that the update writes that word and no
+other.
 
 ## Eight tracks of any TYPE (0.9.0)
 

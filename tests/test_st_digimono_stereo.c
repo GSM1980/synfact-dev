@@ -36,6 +36,7 @@ int main(void){
         voices[0][0x38/4]=b==0 || b==128;
         if(voices[0][0x38/4])dm_ens_trig(&ref);
         dm_update(60<<16,voices[0],p);
+        assert(p[0x1a]==0);p[0x1a]=(unsigned short)(knobs[6]<<8);  /* the drive's mix kept dry; the stock IRQ copies it again */
         assert(dm_tracks[0].m2p[5]==0 && dm_tracks[0].m2p[6]==0);
         dm_render(out,voices[0]);assert(stage==0);
         /* the chorus model with CHRL 0: both channels are the dry mid */

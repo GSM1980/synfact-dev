@@ -38,8 +38,13 @@ static int bad;
 /* one Syntakt block on track t; trigger sets the voice's +0x38 as the scheduler does */
 static void block(unsigned t, int trigger, int32_t out[32])
 {
+    const unsigned short frame6 = params[0x1a];
     blocks[t][0x38 / 4] = trigger ? 1 : 0;
     md_update(60u << 16, blocks[t], params);
+    /* 0.4.1: row word 28 (control 6, the native drive's mix) is kept at 0;
+     * the stock IRQ copies it from MAIN's frame again before the next block */
+    CHECK(params[0x1a] == 0, "control 6's row word left at %u", params[0x1a]);
+    params[0x1a] = frame6;
     md_render(out, blocks[t]);
 }
 

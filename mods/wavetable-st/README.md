@@ -1,12 +1,22 @@
 # SP WAVETBL (Syntakt)
 
-Version **0.1.0**, machine type **72**. Requires **core 2.8** (wavetables in
+Version **0.1.1**, machine type **72**. Requires **core 2.8** (wavetables in
 the pool, the tempo control); an older core refuses a bank with it.
 
 Two wavetable oscillators, each with its own ANIM modulator on position and
 level, mixed on one track. It does what the Tonverk's Wavefinder SRC machine
 does; the design, the decisions and the open points are in
 [docs/SP-WAVETBL.md](../../docs/SP-WAVETBL.md).
+
+## The native drive stays dry (0.1.1)
+
+A machine's control 6 is stored in Sound word `1a`, which the stock AUDIO
+interrupt copies every block into row word `28`, the native drive's dry/wet
+mix (docs/MACHINE-REFERENCE.md, control 6). Osc 1's A.POS is control 6, so
+any A.POS but 0 (the stored word is 0x4000 at the centre, the default) mixed
+the track with the native drive's clipper. The update now reads A.POS and
+then writes the row word back to 0 every block, as SP GRAIN and the SP
+samplers do: SP WAVETBL sounds without that clipper now.
 
 ## Pages
 

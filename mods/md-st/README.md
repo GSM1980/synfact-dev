@@ -1,5 +1,15 @@
 # MD MACHINEDRUM for Syntakt (prototype)
 
+## The native drive stays dry (0.4.1)
+
+A machine's control 6 is stored in Sound word `1a`, which the stock AUDIO
+interrupt copies every block into row word `28`, the native drive's dry/wet
+mix (docs/MACHINE-REFERENCE.md, control 6). A voice whose seventh control was
+above 0 was mixed with the native drive's clipper. The update now reads the
+controls and then writes the row word back to 0 every block, as SP GRAIN and
+the SP samplers do. Voices with a seventh control sound without that clipper
+now; the others do not change.
+
 ## Eight-track playback (0.4)
 
 This version removes MD's estimated admission limit and renders every loaded

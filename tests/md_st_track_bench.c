@@ -25,7 +25,11 @@ void bench_track_block(void)
 {
     ext_words[0] = (unsigned short)(bench_type << 8);
     track_blocks[0][0x38 / 4] = bench_trigger; bench_trigger = 0;
-    md_update(60u << 16, track_blocks[0], bench_params);
+    {
+        const unsigned short frame6 = bench_params[0x1a];
+        md_update(60u << 16, track_blocks[0], bench_params);
+        bench_params[0x1a] = frame6;   /* the stock IRQ copies control 6's row word again each block */
+    }
     md_render(bench_track_out, track_blocks[0]);
 }
 /* n blocks; the FNV-1a hash of their output (for analog-emu's cfbench) */

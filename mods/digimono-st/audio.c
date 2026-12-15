@@ -107,6 +107,14 @@ void dm_update(unsigned pitch,void *voice,const unsigned short *params)
     /* 142 bytes as 35 longs and a word: params is the mirror's even row */
     for(i=0;i<35;i++)((uint32_t *)native)[i]=((const uint32_t *)params)[i];
     native[70]=params[70];
+    /* params is the track's native parameter row (+1Ch); its word 1a, where
+     * control 6 is stored, is row word 28: the native drive's dry/wet mix,
+     * which the track's chain reads after the render. Control 6 is read
+     * above; the row word is kept at 0 (dry) every block, as SP GRAIN and the
+     * SP samplers do, so that the voice never goes through the native
+     * clipper (docs/MACHINE-REFERENCE.md, control 6). The stock IRQ copies
+     * it from MAIN's frame again at the next block's start. */
+    ((unsigned short *)params)[0x1a]=0;
     native[0x12]=native[0x13]=native[0x14]=0x4000;
     native[0x15]=0;native[0x16]=native[0x17]=0x4000;
     native[0x18]=0;native[0x19]=0x7f00;
