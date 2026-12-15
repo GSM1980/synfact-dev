@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.11.2.
 ## 1.11.2 (2026-12-09)
 
 - ARP 1.11.2: steady blocks skip the full pass (`0dcec4b`, 2026-12-09)
+- Changelogs: ARP 1.11.2 (`fce9487`, 2026-12-09)
 
 ## 1.11.1 (2026-11-28)
 

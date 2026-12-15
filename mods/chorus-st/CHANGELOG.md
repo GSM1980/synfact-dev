@@ -1,10 +1,16 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.2.3.
+Generated from git history by `tools/changelog.py`. Latest version: 1.2.4.
+
+## 1.2.4 (2026-12-15)
+
+- Chorus 1.2.4: no VOL return while the whole MAIN mix is replaced (`96c38af`, 2026-12-15)
 
 ## 1.2.3 (2026-12-03)
 
 - Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1 (`e030722`, 2026-12-09)
+- Changelogs: ARP 1.11.2 (`fce9487`, 2026-12-09)
+- Snapshot Beat Repeat worktree for integration (`ae9f021`, 2026-12-07)
 - Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)
 - Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 - Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)

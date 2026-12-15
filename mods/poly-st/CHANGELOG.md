@@ -6,6 +6,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.11.1.
 
 - Core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1: no click on a POLY mode switch, stock LFO in M.MOD (`d4798d2`, 2026-12-09)
 - Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1 (`e030722`, 2026-12-09)
+- Changelogs: ARP 1.11.2 (`fce9487`, 2026-12-09)
 
 ## 1.11.0 (2026-12-01)
 

@@ -1,8 +1,19 @@
 {
   "id": "chorus-st",
   "title": "Chorus",
-  "latest": "1.2.3",
+  "latest": "1.2.4",
   "entries": [
+    {
+      "version": "1.2.4",
+      "date": "2026-12-15",
+      "commits": [
+        {
+          "sha": "96c38af",
+          "date": "2026-12-15",
+          "subject": "Chorus 1.2.4: no VOL return while the whole MAIN mix is replaced"
+        }
+      ]
+    },
     {
       "version": "1.2.3",
       "date": "2026-12-03",
@@ -11,6 +22,16 @@
           "sha": "e030722",
           "date": "2026-12-09",
           "subject": "Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1"
+        },
+        {
+          "sha": "fce9487",
+          "date": "2026-12-09",
+          "subject": "Changelogs: ARP 1.11.2"
+        },
+        {
+          "sha": "ae9f021",
+          "date": "2026-12-07",
+          "subject": "Snapshot Beat Repeat worktree for integration"
         },
         {
           "sha": "4f21356",

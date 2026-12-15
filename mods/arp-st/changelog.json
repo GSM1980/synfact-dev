@@ -11,6 +11,11 @@
           "sha": "0dcec4b",
           "date": "2026-12-09",
           "subject": "ARP 1.11.2: steady blocks skip the full pass"
+        },
+        {
+          "sha": "fce9487",
+          "date": "2026-12-09",
+          "subject": "Changelogs: ARP 1.11.2"
         }
       ]
     },

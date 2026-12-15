@@ -1,10 +1,16 @@
 # Changelog: SP sample machines
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.6.2.
+Generated from git history by `tools/changelog.py`. Latest version: 1.6.3.
+
+## 1.6.3 (2026-12-07)
+
+- Samplers 1.6.3: WERP and SLICE find each point once, the search in assembly, the loop crossfade in runs; control 6 keeps the stock drive dry (`c199260`, 2026-12-15)
+- Snapshot Beat Repeat worktree for integration (`ae9f021`, 2026-12-07)
 
 ## 1.6.2 (2026-11-24)
 
 - Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1 (`e030722`, 2026-12-09)
+- Changelogs: ARP 1.11.2 (`fce9487`, 2026-12-09)
 - Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)
 - Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 - Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)

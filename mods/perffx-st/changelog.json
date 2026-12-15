@@ -1,0 +1,178 @@
+{
+  "id": "perffx-st",
+  "title": "Performance FX",
+  "latest": "0.8.0",
+  "entries": [
+    {
+      "version": "0.8.0",
+      "date": "2026-12-15",
+      "commits": [
+        {
+          "sha": "c6103b8",
+          "date": "2026-12-15",
+          "subject": "Performance FX 0.8.0: two pages, MASHUP on page 2 with arrow knob sets saved per Kit, recording only while open, steady blocks in assembly"
+        }
+      ]
+    },
+    {
+      "version": "0.5.3",
+      "date": "2026-11-27",
+      "commits": [
+        {
+          "sha": "1305bf9",
+          "date": "2026-11-27",
+          "subject": "perffx-st 0.5.3: TRK + trig 16 hides the bar so SYSTEM INFO's CPU shows; CPU estimate in the README"
+        },
+        {
+          "sha": "73eb5a6",
+          "date": "2026-11-27",
+          "subject": "perffx-st: CPU readings measured on the unit"
+        }
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "6ff1280",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.5.2: bank 2 key 6 is STUTTER, an audio-kind effect for the engine"
+        }
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "850fa44",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.5.1: slower tape stop, dive, rise; bank 2 long stop 12 s, tritone, slower rise, no mutes"
+        }
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "7cde029",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.5.0: pf_state hand-off (perffx.h) for an audio engine, audio effect kind; live parameter research note"
+        }
+      ]
+    },
+    {
+      "version": "0.4.4",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "5983bd4",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.4.4: TRK held + trig 1-12 picks tracks (FUNC + trig is the OS's quick mute)"
+        }
+      ]
+    },
+    {
+      "version": "0.4.3",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "148d342",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.4.3: FUNC + PAGE stays native; closing the mode puts every track back in"
+        }
+      ]
+    },
+    {
+      "version": "0.4.2",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "8a63aeb",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.4.2: FUNC + PAGE includes all tracks (FUNC + 13-16 are OS shortcuts)"
+        }
+      ]
+    },
+    {
+      "version": "0.4.1",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "6c23004",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.4.1: press a latched key to unlatch, bar follows held effects over latches, key 13 cyan"
+        }
+      ]
+    },
+    {
+      "version": "0.4.0",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "f247d4d",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.4.0: colored trig LEDs through a LedHandler view"
+        }
+      ]
+    },
+    {
+      "version": "0.3.2",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "6dcb48a",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.3.2: effect + FUNC toggles the latch, on and off"
+        }
+      ]
+    },
+    {
+      "version": "0.3.1",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "6ceab4a",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.3.1: FUNC while effects are held latches them"
+        }
+      ]
+    },
+    {
+      "version": "0.2.1",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "6e3533e",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.2.1: latch is a mode (FUNC + trig 14), not a tap"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "b3974f3",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.2.0: tap to latch, two banks, per-track include, slower ramps"
+        }
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-11-26",
+      "commits": [
+        {
+          "sha": "4635ef0",
+          "date": "2026-11-26",
+          "subject": "perffx-st 0.1.0: prototype performance effects on the trig keys"
+        }
+      ]
+    }
+  ],
+  "slug": "perffx-st"
+}

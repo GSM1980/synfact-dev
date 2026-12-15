@@ -1,12 +1,17 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.14.0.
+Generated from git history by `tools/changelog.py`. Latest version: 2.15.0.
+
+## 2.15.0 (2026-12-15)
+
+- Core 2.15.0: MAIN output replacement, the USB SRAM lent to hot audio code in USB MIDI and USB AUDIO/MIDI, the AUDIO meter always measures (`78efca1`, 2026-12-15)
 
 ## 2.14.0 (2026-12-09)
 
 - Core 2.14.0: pool samples named by content (`137b74f`, 2026-12-09)
 - Core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1: no click on a POLY mode switch, stock LFO in M.MOD (`d4798d2`, 2026-12-09)
 - Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1 (`e030722`, 2026-12-09)
+- Changelogs: ARP 1.11.2 (`fce9487`, 2026-12-09)
 
 ## 2.13.0 (2026-12-03)
 
@@ -35,6 +40,10 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.14.0.
 - Add isolated MAIN pitch service and POLY-aware Microtune (`8c9a17d`, 2026-12-03)
 - Record Microtune 0.4.0 and core 2.12.0 changelogs (`406250c`, 2026-12-03)
 
+## 2.11.2 (2026-12-07)
+
+- Snapshot Beat Repeat worktree for integration (`ae9f021`, 2026-12-07)
+
 ## 2.11.1 (2026-12-03)
 
 - Initialize Chorus after other bank modules accept (`3d6c0ac`, 2026-12-03)
@@ -50,11 +59,12 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.14.0.
 - Core 2.10.1: a missing library sample no longer blocks the pool (`727f607`, 2026-12-01)
 - Changelogs: core 2.10.1 (`19d807f`, 2026-12-01)
 
-## 2.10.0 (2026-11-30)
+## 2.10.0 (2026-11-26)
 
 - Changelogs: POLY 1.11.0 (`b15dd37`, 2026-12-01)
 - Core 2.10.0: factory erase of the banks and the sample library (`ffaa122`, 2026-11-30)
 - Changelogs: core 2.10.0 (`86d99b6`, 2026-11-30)
+- Port Beat Repeat to Syntakt OS 1.42 (`462e695`, 2026-11-26)
 
 ## 2.9.3 (2026-11-28)
 

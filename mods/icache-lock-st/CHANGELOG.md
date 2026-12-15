@@ -1,10 +1,15 @@
 # Changelog: I-cache lock: stock audio code kept in MAIN's instruction cache
 
-Generated from git history by `tools/changelog.py`. Latest version: 0.1.1.
+Generated from git history by `tools/changelog.py`. Latest version: 0.2.0.
+
+## 0.2.0 (2026-12-15)
+
+- ICACHE LOCK 0.2.0: its own lock lists while the USB SRAM is lent (`5ef0baf`, 2026-12-15)
 
 ## 0.1.1 (2026-11-26)
 
 - Changelogs: core 2.14.0, Modulation Skip 1.2.8, POLY 1.11.1 (`e030722`, 2026-12-09)
+- Changelogs: ARP 1.11.2 (`fce9487`, 2026-12-09)
 - Changelogs: mix-fast 0.2 (`4f21356`, 2026-12-07)
 - Changelogs: core 2.12.2, modulation-skip 1.2.7 (`99911cf`, 2026-12-06)
 - Changelogs: core 2.12.3 (`37f969e`, 2026-12-06)
