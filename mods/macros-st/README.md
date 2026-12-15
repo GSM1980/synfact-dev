@@ -1,6 +1,6 @@
 # Performance Macros (macros-st)
 
-Version **0.2.1**, Syntakt OS 1.42, core 2.9 or later (host API 20).
+Version **0.2.2**, Syntakt OS 1.42, core 2.9 or later (host API 20).
 A bank module: no firmware site is patched, no AUDIO code.
 
 The Analog Four MKII's PERFORMANCE mode (its manual, section 9.3) on the
@@ -16,7 +16,13 @@ its kit.
 > knobs worked). 0.2.0 lagged badly on the unit and then hard-crashed: every
 > key, encoder and tick event composed and sent the whole screen itself
 > (40100966). 0.2.1 only asks the frame controller for the next frame, as
-> perffx-st and system-info-st do. 0.2.1 has run only in the host tests below.
+> perffx-st and system-info-st do. 0.2.1 ran without lag but crashed on
+> FUNC + an encoder push (MODULATION SETUP): it was built with m68k-linux GCC,
+> which reads a returned pointer from A0, and the firmware returns pointers in
+> D0 (the parameter label 40012b24, and through core-st's hook A0 is stale).
+> 0.2.2 declares every pointer-returning native as returning a u32, which both
+> m68k-elf and m68k-linux GCC read from D0; in the built module no firmware
+> call is followed by a read of A0. 0.2.2 has run only in the host tests below.
 
 ## Compared with the A4
 

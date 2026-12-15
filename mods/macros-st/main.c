@@ -76,11 +76,18 @@
 #define DOUBLE_TAP 12u                   /* ticks (30 a second): 400 ms */
 #define UNKNOWN 0xffffffffu
 /* Host tests (tests/test_st_macros_input.c) replace these native calls. */
+/* The firmware returns pointers in D0 (40012b24 leaves A0 at its table;
+ * through core-st's hook A0 is the caller's own). m68k-elf GCC reads a
+ * returned pointer from D0, m68k-linux GCC from A0: 0.2.0 was built with
+ * the latter, and MODULATION SETUP read its parameter labels through a stale
+ * A0 and crashed. Every native that returns a pointer is declared to return
+ * a u32, which both compilers take from D0. */
+#define NATIVE(at,type) ((type)(at))
 #ifndef MACROS_NATIVES
 #define HELD ((u32 (*)(u32))0x40102f40u)
-#define APP ((u8 *(*)(void))0x4016e9c8u)
+#define APP() ((u8 *)NATIVE(0x4016e9c8u,u32 (*)(void))())
 #define TRACK_INDEX ((u32 (*)(void *))0x4001ff74u)
-#define UI ((u8 *(*)(void))0x4016e044u)
+#define UI() ((u8 *)NATIVE(0x4016e044u,u32 (*)(void))())
 #define VIEW_CLOSE ((void (*)(void *))0x400ffec6u)
 /* The manager's deferred cleanup (recorder-st, the same double press): it
  * removes the closed view now, not at the next key the native manager
@@ -91,11 +98,11 @@
 #define ENC_TICKS ((int (*)(const void *,u32,u32))0x400f6866u)
 #define ENC_PRESSED ((u32 (*)(const void *))0x400f6884u)
 #define ENC_TRAVEL ((int (*)(void *,u32,int,u32,u32))0x400f6a96u)
-#define TRACK_MODEL ((u8 *(*)(void *,u32))0x4000f04cu)
+#define TRACK_MODEL(a,t) ((u8 *)NATIVE(0x4000f04cu,u32 (*)(void *,u32))(a,t))
 #define SET_PARAM ((void (*)(void *,u32,u32,u32,u32,u32))0x40013304u)
 #define SLOT_ID ((u32 (*)(u32,u32))0x400a6464u)
 #define PARAM_FLAGS ((u32 (*)(u32))0x400a66e2u)
-#define SHORT_LABEL ((const char *(*)(void *,u32))0x40012b24u)
+#define SHORT_LABEL(o,id) ((const char *)NATIVE(0x40012b24u,u32 (*)(void *,u32))(o,id))
 #define RANGE macros_native_range
 /* {min, max, initial} of an engine ID: the native range copy returns its
  * 12-byte result through A0 (400a6340: 4011613c copies the record's +8). */
@@ -202,7 +209,7 @@ static u8 *track_model(u32 t,const volatile u8 **sound)
 {
     u8 *a=kit_active(),*model,*s;
     if(!a || t>=MACROS_TRACKS || !(model=TRACK_MODEL(a,t)))return 0;
-    s=((u8 *(*)(void *))(*(u32 **)model)[0x28/4])(model);
+    s=(u8 *)((u32 (*)(void *))(*(u32 **)model)[0x28/4])(model);   /* in D0: see NATIVE */
     if(!s || s!=(const u8 *)st_kit_sound(t))return 0;
     *sound=s;return model;
 }
