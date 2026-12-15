@@ -11,6 +11,16 @@
           "sha": "13e1e9d",
           "date": "2026-12-15",
           "subject": "Core 2.16.0: faster sample loading at boot (64 KiB read-ahead, next page prepared after each kick)"
+        },
+        {
+          "sha": "803da05",
+          "date": "2026-12-15",
+          "subject": "Changelogs: core 2.16.0"
+        },
+        {
+          "sha": "821cd4a",
+          "date": "2026-12-15",
+          "subject": "Core 2.16.0: the SMZ4 bank is validated once, in RAM"
         }
       ]
     },

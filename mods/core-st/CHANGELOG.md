@@ -5,6 +5,8 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.16.0.
 ## 2.16.0 (2026-12-15)
 
 - Core 2.16.0: faster sample loading at boot (64 KiB read-ahead, next page prepared after each kick) (`13e1e9d`, 2026-12-15)
+- Changelogs: core 2.16.0 (`803da05`, 2026-12-15)
+- Core 2.16.0: the SMZ4 bank is validated once, in RAM (`821cd4a`, 2026-12-15)
 
 ## 2.15.0 (2026-12-15)
 
