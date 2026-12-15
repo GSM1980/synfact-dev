@@ -1,8 +1,10 @@
 {
-  "id": "perffx-st", "version": "0.5.3", "title": "Performance FX (prototype)",
-  "description": "Prototype: double-tap TRK to turn the 16 trig keys into hold-to-apply performance effects (octave and fifth jumps, tape stop, dive, rise, mutes), FUNC to latch, two banks, per-track include, colored trig LEDs. NO closes it. Needs a core with ST_NATIVE_PITCH (host API 21; prototype 2.9.0-mt1). Test build, not for a pull request.",
+  "id": "perffx-st", "version": "0.8.0", "title": "Performance FX",
+  "description": "Double-tap TRK for two pages of performance pads: pitch jumps, pitch ramps and mutes, and a port of Robbie's MASHUP for the Digitakt on MAIN, headphones and USB MAIN. Requires Synfact core 2.15.0 or later.",
   "author": "Safie Flato (steveflato)",
   "device": "syntakt", "os": "1.42", "license": "GPL-2.0-or-later",
-  "sources": ["main.c"],
+  "sources": ["main.c", "beat-repeat/module.c", "beat-repeat/control.c",
+              "beat-repeat/engine.c", "beat-repeat/kernels.s", "beat-repeat/hot.s",
+              "mashup/mashup.c", "mashup/steady.s", "mashup/ui.c", "mashup/kitsets.c"],
   "smz_module": {"descriptor": "perffx_module"}
 }

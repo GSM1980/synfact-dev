@@ -19,7 +19,8 @@ from elekloader.devices.syntakt import DEVICE
 from elekloader.sdk.elf import Elf
 from elekloader.sdk.syntakt.audio import audit, audit_functions
 
-BASE = 0x40400000
+# cfbench's stack starts at 0x407f0000. Place both PCM buffers above it.
+BASE = 0x41000000
 
 
 def main():
@@ -41,7 +42,7 @@ def main():
     def tool(name):
         return sgdk / (prefix + name + ('.exe' if os.name == 'nt' else ''))
 
-    sources = ['mods/beat-repeat-st/engine.c', 'mods/beat-repeat-st/control.c', 'tests/test_st_beat_repeat.c']
+    sources = ['mods/perffx-st/beat-repeat/engine.c', 'mods/perffx-st/beat-repeat/control.c', 'tests/test_st_beat_repeat.c']
     host = a.out / 'host.exe'
     run([a.cc, '-O2', '-Wall', '-Wextra', '-Werror', '-DBR_HOST', '-DBR_PORTABLE',
          '-DBR_CAPACITY=256', *sources, '-o', host])
@@ -57,12 +58,12 @@ def main():
             run([tool('gcc'), *DEVICE.toolchain['cflags'], '-fno-jump-tables',
                  f'-DBR_CAPACITY={capacity}', '-c', source, '-o', obj])
             objects.append(obj)
-        for i, source in enumerate(('mods/beat-repeat-st/kernels.s', 'tests/st_stereo_cfbench.s')):
+        for i, source in enumerate(('mods/perffx-st/beat-repeat/kernels.s', 'tests/st_stereo_cfbench.s')):
             obj = folder / f's{i}.o'
             run([tool('as'), '-mcpu=54415', '--defsym', f'BR_CAPACITY={capacity}', source, '-o', obj])
             objects.append(obj)
         script = folder / 'image.ld'
-        script.write_text('SECTIONS { .image 0x40400000 : { *(.text*) *(.rodata*) *(.data*) '
+        script.write_text(f'SECTIONS {{ .image {BASE:#x} : ' + '{ *(.text*) *(.rodata*) *(.data*) '
                           'BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) } }\n')
         exe, binary = folder / 'image.elf', folder / 'image.bin'
         run([tool('ld'), '--emit-relocs', '-T', script, '-o', exe, *objects])
@@ -95,7 +96,7 @@ def main():
     bad.write_bytes(data)
     assert calls(bad, [f"{symbols['br_test_engine']:x}"])[0][0] != 0
 
-    binary, symbols, functions = build('production', 131072)
+    binary, symbols, functions = build('production', 1310720)
     counts = {}
     modes = ['capture', 'steady_repeat', 'snapshot_evacuation', 'loop_seam', 'new_gesture', 'release']
     for mode, label in enumerate(modes):
@@ -108,7 +109,7 @@ def main():
         counts[label] = dict(optimized_entry=fast, c_worker_entry=reference)
         print('COUNTS', label, counts[label], flush=True)
     effects = {}
-    for effect, name in enumerate(('scatter','brake','crush_gate','spinback'),1):
+    for effect, name in enumerate(('scatter','brake','crush_gate','spinback','stutter'),1):
         effects[name]={}
         for case, label in enumerate(('steady','edge')):
             prepare=f"{symbols['br_probe_prepare_fx']:x}:{effect:x},{case:x}"
@@ -116,7 +117,7 @@ def main():
             effects[name][label]=calls(binary,[prepare,replay])[1][1]
         print('PUNCH-IN',name,effects[name],flush=True)
     source_sha256 = {name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
-                     for name in sources+['mods/beat-repeat-st/kernels.s', 'tests/st_stereo_cfbench.s']}
+                     for name in sources+['mods/perffx-st/beat-repeat/kernels.s', 'tests/st_stereo_cfbench.s']}
     result = dict(ok=True, host=host_result, exact_checks=checks, production_counts=counts,punch_in_counts=effects,
                   source_sha256=source_sha256, instruction_audit=functions, device_access=False,
                   limits=['Instructions exclude callback/core dispatch and are not cycles or physical CPU percentages.',

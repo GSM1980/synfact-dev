@@ -3,7 +3,7 @@
 | Fixed block: 8 paired MOVEMs, 32 frames. Full spans avoid a sample loop.
 .text
 .ifndef BR_CAPACITY
-.set BR_CAPACITY,131072
+.set BR_CAPACITY,1310720
 .endif
 .balignw 4,0x4e71
 .globl br_engine_process
@@ -35,7 +35,10 @@ br_engine_process:
  move.l %d7,60(%a0)
  move.l 24(%a0),%d0
  addi.l #32,%d0
- andi.l #BR_CAPACITY-1,%d0
+ cmpi.l #BR_CAPACITY,%d0
+ bne.s 2f
+ clr.l %d0
+2:
  move.l %d0,24(%a0)
  move.l 28(%a0),%d0
  cmpi.l #BR_CAPACITY,%d0
@@ -92,13 +95,13 @@ br_copy_frames:
 .balignw 4,0x4e71
 .globl br_sink32
 .type br_sink32,@function
-br_sink32:
+br_sink32:                              | two frames a turn: few cache lines
  move.l %d2,-(%sp)
  movea.l 8(%sp),%a1
  movea.l 12(%sp),%a0
- moveq #4,%d2
+ moveq #16,%d2
 1:
- .irp offset,0,32,64,96,128,160,192,224
+ .irp offset,0,32
   move.l (%a0)+,%d0
   neg.l %d0
   sats.l %d0
@@ -110,9 +113,9 @@ br_sink32:
   asr.l #8,%d1
   move.l %d1,\offset+12(%a1)
  .endr
- lea 256(%a1),%a1
+ lea 64(%a1),%a1
  subq.l #1,%d2
- bne.w 1b
+ bne.s 1b
  move.l (%sp)+,%d2
  rts
 .size br_sink32,.-br_sink32
@@ -122,16 +125,16 @@ br_sink32:
 .balignw 4,0x4e71
 .globl br_publish32
 .type br_publish32,@function
-br_publish32:
+br_publish32:                           | two frames a turn
  lea -8(%sp),%sp
  movem.l %d2/%a2,(%sp)
  movea.l 12(%sp),%a1
  movea.l 16(%sp),%a0
  lea 0x80004760,%a2
- moveq #4,%d2
+ moveq #16,%d2
 1:
  .set frame,0
- .rept 8
+ .rept 2
   move.l (%a0)+,%d0
   move.l %d0,frame*80(%a2)
   neg.l %d0
@@ -146,10 +149,10 @@ br_publish32:
   move.l %d1,frame*32+12(%a1)
   .set frame,frame+1
  .endr
- lea 256(%a1),%a1
- lea 640(%a2),%a2
+ lea 64(%a1),%a1
+ lea 160(%a2),%a2
  subq.l #1,%d2
- bne.w 1b
+ bne.s 1b
  movem.l (%sp),%d2/%a2
  lea 8(%sp),%sp
  rts

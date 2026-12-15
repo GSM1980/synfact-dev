@@ -1,45 +1,54 @@
-# Beat Repeat 0.6.0
+# Beat Repeat in Performance FX
 
-Stereo beat repeat for Syntakt OS 1.42 with **core 2.14** and a
+The [Performance FX module](../README.md) includes stereo beat repeat for
+Syntakt OS 1.42 with **core 2.15** and a
 contract-`53594606` bank. It targets MAIN OUT, headphones and USB MAIN. The
 physical effect works without a USB audio connection. The previous OS 1.41
 implementation is available at commit `a35db77`.
 
-| Hold TRACK and press | Punch-in effect | Window at 120 BPM |
-|---|---|---|
-| TRIG 13 | **Scatter**. Play slices 1, 3, 2 in reverse, then 4. | Quarter note, 500 ms |
-| TRIG 14 | **Brake**. Slow the tape to a stop once, fade to silence and hold there. | Eighth note, 250 ms |
-| TRIG 15 | **Crush Gate**. Two gated bursts of 12-bit audio with four-frame sample holds. | Sixteenth note, 125 ms |
-| TRIG 16 | **Spinback**. Repeat short backward sweeps accelerating from half speed. | Thirty-second note, 62.5 ms |
+**Its pads are no longer on the Performance FX pages (0.8.0).** The
+engine stays: its history ring is what MASHUP (page 2) plays from, and its
+MAIN routing and idle entries below carry MASHUP's output. Nothing starts a
+Beat Repeat gesture now, so the effects in the table are not reachable on
+the unit; they stay in the engine, with their host tests, as a record. Up to
+0.7, a magenta pad on page 2 or 3 played them, and trigs 13–16 chose 1/4,
+1/8, 1/16 or 1/32.
 
-Press the chord once and release both keys. The effect stays active and its
-four knobs appear on screen. Turn physical encoders A–D to edit the knobs.
-Press NO to return to the running pattern. Each effect retains its settings
-until the bank reloads. Another TRACK + TRIG switches or restarts the effect
-on the same captured audio. Start again after NO to capture fresh audio.
+While transport runs, the engine uses the previous complete grid segment
+and enters at the current phase of the selected division. New presets use
+the same frozen take and tempo. With transport stopped or with a short
+capture, the engine uses the available tail of the history. Entry, parameter
+changes, loop seams and exit use a 32-frame blend. Synthesis and sequencing
+keep running throughout. Brake holds silence at the end of its ramp. Replay
+returns to live when its take ends.
 
-| Effect | A | B | C | D |
-|---|---|---|---|---|
-| Scatter | SIZE, 1/4 to 1/64 | CUTS, 2 / 4 / 8 | ORDER, original / swap adjacent inner cuts / rotate inner cuts | FLIP, off / one / alternate / all |
-| Brake | TIME, 1/4 to 1/64 | PACE, 50–150% starting speed | DUST, off / 16 / 12 / 8 bits | TAIL, 16 / 32 / 64 / 128 frames |
-| Crush Gate | BITS, 4–24 | HOLD, 1 / 2 / 4 / 8 / 16 frames | DUTY, 25–100% open | HITS, 1–4 per sixteenth |
-| Spinback | SIZE, 1/4 to 1/64 | RATE, 50 / 75 / 100% | RAMP, flat / soft / medium / hard | DIR, reverse / alternate / forward |
+| Effect | Playback |
+|---|---|
+| Stutter | Repeats one grid division. |
+| Scatter | Swaps or rotates cuts and reverses selected cuts. |
+| Brake | Slows the read head to zero. Presets vary speed, dust and tail. |
+| Crush Gate | Bit reduction, sample holds and increasingly short gates. |
+| Spinback | Accelerating playback with reverse, alternate and forward variants. |
+| Roll Decay | Repeats one division and reduces its level on each pass. |
+| Ramp Fill | Halves the loop length on successive repeats. |
+| Ramp Down | Doubles the loop length every other pass, up to 1/4. |
+| Loop Trim | Loops the previous bar. Encoder A removes one division at a time from the end. |
+| Replay | Plays from the previous complete bar, with the current division phase. Encoder A selects one or two bars. |
+| Shuffle | Reorders cells from the previous complete bar, one cell per division. |
+| Beat Mask | Alternates open and masked slices. Every other pass replays audio in the masked slices. |
+| Reverse | Reverses the selected division. |
+| Reverse In | Fades up the reverse signal towards the next grid boundary. |
+| Tape Start | Accelerates from a standstill to approximately normal speed over a division. |
+| Half Speed | Plays at half speed and resets every division. |
+| Dbl Speed | Plays at double speed, repeating to fill the division. |
+| Scratch | Encoder A scrubs a short slice. The movement sets its position, rate and direction. |
+| Freeze | Sustains the end of the selected division with two crossfaded grains. |
+| Scrub | Moves the granular freeze across the previous bar with encoder A. |
+| Tonal | Repeats a tuned grain from the division. Page 3 trigs 1–8 play C4–C5 in C major while held. |
 
-The initial settings reproduce the 0.5.0 effects. Changes in window length
-restart playback. Other edits preserve the playhead and take effect in the
-next audio block. Synthesis and sequencing keep running. Edits, switches,
-loop seams and exit use a 32-frame blend from the last processed stereo
-frame. Brake remains silent once stopped until retriggered or exited.
-
-The effects work in fixed point on the existing stereo history. The input
-history remains dry and the processed block goes to both MAIN and USB MAIN.
-No additional PCM buffers are allocated.
-
-The chord and A–D editing work on the main screen and parameter pages.
-NO also exits when a native view covers the effect page. The module consumes
-the release of any press it handled. TICK and DRAW receive the controller
-directly, while KEY and ENC receive its app owner. The latch test traverses
-the real resident tick bridge for 36 ticks after both chord keys are released.
+The standalone TRK + trig 16 Spinback page it had on the main screen is gone
+too (0.8.0): the ring records only while the pages are open, so there would
+be nothing behind it to spin back.
 
 ## Physical routing
 
@@ -80,21 +89,25 @@ output build, not a claim of a completed hardware listening/timing test.
 
 ## Buffer and CPU work
 
-Two private PCM32 buffers share one **2 MiB** allocation from the native
-MAIN heap (`444e48c0` to `454e48c0`, end exclusive). The module checks that
-the entire aligned block fits in that arena before publishing either
-pointer. History is 131,072 stereo frames (2.731 s) and a quarter note at
-30 BPM is 96,000 frames. Task-side allocation runs outside IRQ exclusion.
-Until history fills, windows are bounded by recorded audio. If no suitable
-block is available, Beat Repeat stays disabled while the other bank modules
-run (`br_status`: 0 waiting, 1 capturing, 2 failed).
+The stereo PCM32 history and frozen take each reserve 10 MiB of MAIN DDR
+in the retired stock sample blob. The ranges are
+`[0x46020000, 0x46a20000)` and `[0x46a20000, 0x47420000)`, above
+the resident core and outside the native heap and Recorder window.
+Each holds 1,310,720 stereo frames (27.3 s at 48 kHz), enough for two
+complete 4/4 bars plus the current bar phase at 30 BPM (24 s at most).
+See [MAIN DDR](../../../docs/MACHINE-REFERENCE.md#main-ddr-the-native-heap-and-the-retired-sample-blob-os-142).
+
+Idle blocks are recorded only while `br_recording` is set, that is while
+Performance FX is open. Opening it starts the ring over (Beat Repeat's window
+and MASHUP's history restart from the next block); the next tick after it
+closes stops it.
 
 The module captures dry native MAIN while live and freezes the capture cursor
 after the first block of a gesture. Playback reads the frozen ring and any
 already copied prefix. A new gesture and the release fade request the full
 native mix for that block. After a gap a new capture starts with contiguous
 audio, so a fast retrigger can initially have a shorter window while capture
-refills. This is the path used when core 2.14 grants output replacement.
+refills. This is the path used when core 2.15 grants output replacement.
 No trigger copies a complete window. Only the audio IRQ
 owns cursors. The UI publishes tempo, packed knob values and the gesture
 command together under a short IRQ exclusion.
@@ -114,6 +127,31 @@ normalization, allocation, IO, floating point or EMAC save/restore. Entry, exit,
 size changes and seams ramp over 32 frames (0.667 ms), without shortening the
 period. Dry history is bit exact. The blend uses reduced precision for its
 intermediate samples and reaches the exact processed or live target.
+
+**Idle blocks.** The four per-block subscriptions (begin, USB MAIN, MAIN out,
+end) are the short assembly entries in `hot.s`, in one run of code in the
+order a block calls them. Each tells an idle block (no gesture, mode, active
+or fade, no MASHUP key, configuration, crossfade or tail, no gap) from a few
+words of `br_engine_state`, `mu_state` and the module's flags; the USB MAIN
+entry then records the block itself, with a four-frame MOVEM loop. Anything
+else jumps to the C entry in `module.c`, which does the whole work, so the
+result is the C one in every case. Run code that is called once a block is
+mostly cache misses: in the cache model (default project, PLAY, no effect,
+docs/STOCK-MAIN-CPU-PROFILE.md; the same with the pages open) the idle path went from 2,787
+modeled cycles a block (0.8 before `hot.s`; 2,046 in 0.7) to 1,614, and the
+whole of MAIN from 72.8 % to 72.0 % (70.8 % without Performance FX). What is
+left is mostly the recording's own writes: 256 new bytes of ring a block.
+
+**MASHUP's steady blocks.** When MASHUP plays a voice steadily (its
+`sready` word set, see the [MASHUP notes](../mashup/README.md)) and this
+engine is idle, the same entries do the MASHUP branch of `module.c` too:
+the begin entry mutes the native output (and, for a frozen voice whose
+`want()` is cached, starts the replacement), the USB MAIN entry works out
+the grid phase (`br_hot_grid`, `grid_phase()` in assembly) and calls
+`mu_steady`, and the MAIN out entry restores the setting and copies the
+output. A block `mu_steady` declines, and every other case, still goes to
+the C. `br_sink32` and `br_publish32` copy two frames a turn instead of
+eight, for fewer cache lines.
 
 Legacy engine path, compiled with SGDK 13.2 and measured on analog-emu with
 the repository flags:
@@ -234,16 +272,20 @@ and output-level measurements remain open.
 ## Integration tests and build
 
 - `tests/test_st_usb_main_emu.py <build>`: 200 real hook/scatter cases, real
-  module task/input/audio/publication and held repeat through compose ticks.
+  module task/input/audio/publication, and a MASHUP 1/4 repeat held through
+  controller ticks: every frame away from a seam is a dry frame of the
+  quarter before the press, in order, and the live mix returns on release.
 - `tests/test_st_beat_repeat_output.py --out <new folder>`: the user's pinned
   stock USB/DIRECT pipeline on analog-emu; 64 gain cases, full-scale endpoints,
   physical sink's exact slots, ABI and physical EMAC. Needs SYNTAKT_STOCK,
   SGDK_BIN, ELEKLOADER_CROSS/GCC_EXEC_PREFIX and CFBENCH from SETUP.md.
 - `tests/test_st_main_out_emu.py <build>`: linked begin/output hooks, zero/one/two
-  output subscribers, native mode replay, native analog VCA control gate,
-  167 physical blocks on both TX banks, all four punch-ins, exact USB and DAC
-  output, live release PCM from the last processed sample, and IRQ-exit
-  restoration. Both adapters exercise reduced mixer bypass.
+  output subscribers, native analog VCA control gate, 160 physical blocks of
+  a MASHUP 1/4 repeat on both TX banks (the quarter before the press, in
+  order; replacement blocks), exact USB and DAC output, the live mix back on
+  release, and IRQ-exit restoration. Both adapters exercise reduced mixer
+  bypass. (Up to 0.7 it drove Beat Repeat's pads, presets, 30 BPM entry and
+  two-bar Replay; the engine's host tests still cover those.)
 - `tests/test_st_project_idle_cfbench.py --build <build> --cfbench <path>
   --out <new folder> --beat-repeat` compares the linked mixer holding and
   releasing across 280 held blocks on both codec banks, and the equivalent
@@ -253,10 +295,8 @@ and output-level measurements remain open.
   callbacks with a reference bank through hold and release, using DDR, SRAM
   and Chorus coexistence.
 
-Use [SYNTAKT-BUILD.md](../../docs/SYNTAKT-BUILD.md) and **core 2.14**. Add
-`--module mods/beat-repeat-st` before Playhead. In a combined bank, list
-Performance FX before Beat Repeat so its TRK shortcuts have priority while
-its view is open.
+Use [SYNTAKT-BUILD.md](../../../docs/SYNTAKT-BUILD.md) and **core 2.15**. Add
+`--module mods/perffx-st` before other global UI modules.
 
 For the instrument check, use the jacks or headphones with a clear rhythmic
 pattern and test every size and release order. Include analog tracks and FX,

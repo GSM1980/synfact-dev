@@ -30,7 +30,7 @@ def main():
         return r.stdout
     objects=[]
     sources=['tests/st_beat_repeat_output.c','tests/st_beat_repeat_output.s',
-             'tests/st_stereo_cfbench.s','mods/beat-repeat-st/kernels.s','mods/beat-repeat-st/engine.c']
+             'tests/st_stereo_cfbench.s','mods/perffx-st/beat-repeat/kernels.s','mods/perffx-st/beat-repeat/engine.c']
     for n,source in enumerate(sources):
         obj=a.out/f'{n}.o'
         if source.endswith('.c'):run([tool('gcc'),*DEVICE.toolchain['cflags'],'-fno-jump-tables','-c',source,'-o',obj])

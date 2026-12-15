@@ -1,11 +1,11 @@
 # MAIN beat repeat: feasibility study
 
-The later [Beat Repeat 0.2](../mods/beat-repeat-st/README.md) targets MAIN OUT
+The later [Beat Repeat 0.2](../mods/perffx-st/beat-repeat/README.md) targets MAIN OUT
 and headphones as requested, using a native temporary output gate and a codec
 sink. See that implementation's tests and explicit hardware-validation limits.
 
 Implementation follow-up: the user selected **USB MAIN first** after the native
-analog/DAC route was inspected. See [Beat Repeat USB 0.1](../mods/beat-repeat-st/README.md)
+analog/DAC route was inspected. See [Beat Repeat USB 0.1](../mods/perffx-st/beat-repeat/README.md)
 for the implemented scope, verified USB tap and engine measurements. The budgets
 and physical-output questions below describe the original study.
 

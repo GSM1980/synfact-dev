@@ -2,7 +2,7 @@
  * Original native USB/main + DIRECT pipeline, rather than an assumed gain.
  * Native code is loaded privately from the user's stock OS by the runner.
  */
-#include "../mods/beat-repeat-st/engine.h"
+#include "../mods/perffx-st/beat-repeat/engine.h"
 br_s32 br_probe_zeros[64];
 br_s32 br_output_debug[8];
 br_u32 br_output_debug_value(br_u32 i){return (br_u32)br_output_debug[i&7u];}

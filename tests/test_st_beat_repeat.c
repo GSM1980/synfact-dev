@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Independent absolute-time PCM oracle. No firmware or instrument access.
  */
-#include "../mods/beat-repeat-st/engine.h"
+#include "../mods/perffx-st/beat-repeat/engine.h"
 static br_s32 history[2*BR_CAPACITY],take[2*BR_CAPACITY],bus[66];
 struct br_engine br_probe_state;
 br_s32 br_probe_bus[64];
@@ -32,24 +32,24 @@ br_u32 br_test_engine(void)
         gesture=block/60;
         rng=rng*1664525u+1013904223u;
         if(block%60==8 || block%60==41){
-            epoch+=16;quarter=1u+rng%BR_CAPACITY;
+            epoch+=BR_EPOCH_STEP;quarter=1u+rng%BR_CAPACITY;
             choice=1u+(rng>>20)%4u;command=epoch|choice;
         }else if(block%60==37 || block%60==57){choice=0;command=epoch;}
         else if(choice && block%3==0){choice=1u+(rng>>16)%4u;command=epoch|choice;}
         /* Also start a new gesture without an IRQ observing the intervening
          * release; generation must invalidate the old snapshot. */
-        if(block%60==24){epoch+=16;command=epoch|choice;}
+        if(block%60==24){epoch+=BR_EPOCH_STEP;command=epoch|choice;}
         valid=frame<BR_CAPACITY?frame:BR_CAPACITY;
         if(command!=previous_command){
             if(choice){
-                if(!(previous_command&7u) || (previous_command&BR_EPOCH_MASK)!=(command&BR_EPOCH_MASK)){
+                if(!(previous_command&BR_MODE_MASK) || (previous_command&BR_EPOCH_MASK)!=(command&BR_EPOCH_MASK)){
                     maximum=quarter<valid?quarter:valid;anchor=frame;copied=0;
                 }
                 length=quarter>>(choice-1u);if(length>maximum)length=maximum;if(!length)length=1;
                 pos=travel=0;
                 step=choice==BR_BRAKE?1048576:524288;
             }
-            if((previous_command&7u) || choice){from[0]=last[0];from[1]=last[1];fade=32;}
+            if((previous_command&BR_MODE_MASK) || choice){from[0]=last[0];from[1]=last[1];fade=32;}
             previous_command=command;
         }
         if(choice){copied+=32;if(copied>maximum)copied=maximum;}
@@ -132,45 +132,15 @@ br_u32 br_test_engine(void)
 }
 br_u32 br_test_control(void)
 {
-    struct br_control c;br_u32 first,selected;
+    /* The pads publish through br_control: a gesture starts at the current
+     * tempo's quarter, and an unknown tempo falls back to 120 BPM. */
+    struct br_control c;
+    c.command=c.quarter=0x5a5a5a5a;
     br_control_init(&c);
-    CHECK(!br_control_key(&c,36,1,1,0,14400),1);
-    CHECK(!br_control_key(&c,36,1,0,1,14400),2);
-    CHECK(!br_control_key(&c,36,3,1,1,14400),3);
-    CHECK(br_control_key(&c,36,1,1,1,14400),4);first=c.command;
-    CHECK((first&7u)==1 && c.quarter==24000,5);
-    CHECK(br_control_key(&c,39,1,1,1,3600),6);
-    selected=c.command;
-    CHECK((selected&7u)==4 && (selected&BR_EPOCH_MASK)==(first&BR_EPOCH_MASK) && c.quarter==24000,7);
-    CHECK(br_control_key(&c,39,9,0,0,3600) && c.command==selected,8);
-    CHECK(br_control_key(&c,39,16,0,0,3600) && c.command==selected,9);
-    CHECK(!br_control_key(&c,2,16,0,0,14400) && c.command==selected,10);
-    CHECK(br_control_key(&c,36,16,0,0,14400) && !c.swallowed,11);
-    CHECK(!br_control_key(&c,39,16,1,1,14400),12);
-    CHECK(br_control_key(&c,39,1,1,1,3600) && c.command==(selected^BR_RETRIGGER),13);
-    CHECK(br_control_key(&c,39,16,0,0,14400),14);
-    for(br_u32 mode=1;mode<=4;mode++){
-        CHECK(br_control_key(&c,35+mode,1,1,1,14400),15);
-        for(br_u32 knob=0;knob<4;knob++){
-            CHECK(br_control_turn(&c,knob,0x7fffffff) ||
-                  br_knob(c.settings[mode-1],knob)==br_control_limit(mode,knob),16);
-            CHECK(br_knob(c.settings[mode-1],knob)==br_control_limit(mode,knob),17);
-            CHECK(!br_control_turn(&c,knob,1),18);
-            CHECK(br_control_turn(&c,knob,-0x7fffffff) && !br_knob(c.settings[mode-1],knob),19);
-        }
-        CHECK(br_control_key(&c,35+mode,16,0,0,14400),20);
-    }
-    CHECK(br_control_key(&c,13,1,0,0,14400) && !(c.command&7u),21);
-    CHECK(!br_control_turn(&c,0,1),22);
-    CHECK(br_control_key(&c,13,9,0,0,14400) && br_control_key(&c,13,16,0,0,14400),23);
-    CHECK(!br_control_key(&c,13,1,1,0,14400) && !c.swallowed,24);
-    c.command=0xfffffff0u;CHECK(br_control_key(&c,36,1,1,1,3600),25);
-    CHECK(c.command==(BR_RETRIGGER|BR_SCATTER) && c.quarter==96000,26);
-    CHECK(!c.settings[0] && !c.settings[1] && !c.settings[2] && !c.settings[3],27);
-    CHECK(!br_control_turn(&c,0,8) && !br_knob(c.settings[0],0),28);
-    CHECK(br_control_turn(&c,0,8) && br_knob(c.settings[0],0)==1,29);
-    CHECK(!br_control_turn(&c,0,12) && !br_control_turn(&c,0,-4),30);
-    CHECK(br_control_turn(&c,0,-12) && !br_knob(c.settings[0],0),31);
+    CHECK(!c.command && c.quarter==24000,1);
+    CHECK(br_quarter_frames(14400)==24000 && br_quarter_frames(3600)==96000,2);
+    CHECK(br_quarter_frames(36000)==9600 && br_quarter_frames(3599)==24000,3);
+    CHECK(br_quarter_frames(36001)==24000 && br_quarter_frames(0)==24000,4);
     return 0;
 }
 /* Counts exclude preparation. The production-capacity engine is compiled
@@ -184,12 +154,12 @@ void br_probe_prepare(br_u32 mode)
     for(i=0;i<64;i++)br_probe_bus[i]=signal(i/2,i&1);
     br_probe_state.quarter=BR_CAPACITY<24000?BR_CAPACITY:24000;
     if(mode){
-        br_probe_state.command=9;br_engine_process(&br_probe_state,br_probe_bus);
+        br_probe_state.command=BR_RETRIGGER|BR_SCATTER;br_engine_process(&br_probe_state,br_probe_bus);
         if(mode!=2)br_probe_state.copied=br_probe_state.maximum;
         br_probe_state.fade=0;
         if(mode==3)br_probe_state.position=br_probe_state.length-7;
-        if(mode==4)br_probe_state.command=17;
-        if(mode==5)br_probe_state.command=8;
+        if(mode==4)br_probe_state.command=BR_EPOCH_STEP|BR_SCATTER;
+        if(mode==5)br_probe_state.command=BR_RETRIGGER;
     }
 }
 /* Production timing starts with a mostly frozen history span, as it does
@@ -197,7 +167,7 @@ void br_probe_prepare(br_u32 mode)
 void br_probe_prepare_fx(br_u32 effect,br_u32 seam)
 {
     br_probe_prepare(0);
-    br_probe_state.command=8|effect;
+    br_probe_state.command=BR_RETRIGGER|effect;
     br_engine_process(&br_probe_state,br_probe_bus);
     if(seam){
         br_probe_state.position=effect==BR_SCATTER?br_probe_state.slice_width-7:br_probe_state.length-7;
