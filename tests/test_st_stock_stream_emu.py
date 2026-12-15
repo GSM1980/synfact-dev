@@ -36,6 +36,10 @@ def run_case(folder, frames, machine_pages=0, service=True):
     for alias in (0x40000000, 0x48000000):
         u.mem_map_ptr(alias, len(ram), 7, ctypes.addressof(ram))
     u.mem_map(0x10000000, 0x10000)
+    u.mem_map(0xfc070000, 0x1000)  # MAIN timer: 100 ticks per kick, 37 per wait for AUDIO
+
+    def tick(n):
+        u.mem_write(0xfc07000c, struct.pack('>I', (struct.unpack('>I', u.mem_read(0xfc07000c, 4))[0]+n) & 0xffffffff))
     u.mem_write(BASE, image)
     lo, hi = layout['ddr']
     u.mem_write(lo, image[layout['run_load']-BASE:layout['run_load']-BASE+hi-lo])
@@ -114,11 +118,13 @@ def run_case(folder, frames, machine_pages=0, service=True):
             if len(kicks) == total_pages:
                 u.emu_stop()
             else:
+                tick(37)
                 ret()
         elif pc == 0x40082f6a:  # native kick; receiver has its own RAM
             wire = struct.unpack('>H', u.mem_read(0x1000000c, 2))[0]
             audio.mem_write(STOCK_AUDIO+2048*wire, bytes(u.mem_read(0x10000800, 2048)))
             kicks.append(wire)
+            tick(100)
             ret()
 
     for pc in (sym['core:fw_malloc'], sym['core:fw_free'], sym['core:fw_mmc_read'], sym['core:core_pool_prefetch'],
@@ -175,6 +181,9 @@ def run_case(folder, frames, machine_pages=0, service=True):
     ahead = [at for at, n in allocations.items() if n == 65536+16]
     assert len(ahead) == 1 and freed.count(ahead[0]) == 1
     assert prefetches == list(range(1, total_pages+1)), prefetches[:8]
+    # 2.16.0: /mod-status words 29..31, the sender's ticks, its task's ticks, pages.
+    timing = struct.unpack('>3I', u.mem_read(sym['core:core_pool_boot_timing'], 12))
+    assert timing == (total_pages*100+(total_pages-1)*37, total_pages*100, total_pages), timing
     if frames == [240000]*64:
         assert reads <= 64+64*8, reads  # 64 headers, then one command per 64 KiB, not per page
     if machine_pages:  # freed once, after its last page reached the mailbox (the receiver's copy checks it)

@@ -22,6 +22,7 @@ int core_machine_present(u32 type){return type>=66 && type<=69;}
 int core_mods_audio_ready(void){return audio_ready;}
 int core_pool_available(void){return pool_available;}
 int core_pool_ready(void){return pool_ready;}
+u32 core_pool_boot_timing[3]={1100,400,15001};
 u32 fw_mmc_ready[]={1},fw_mmc_sectors[]={CORE_MODS_LBA+1},fw_empty_string[]={0};
 int core_smz_validate(const struct core_smz_reader *r,struct core_smz_view *v)
 {(void)r;v->contract=CORE_SMZ_CONTRACT;return 1;}
@@ -76,6 +77,8 @@ int main(void)
     assert(info.kind==1 && info.permissions==2 && info.bytes==128);
     assert(((u32 *)info.address)[22]==CORE_SMZ_CONTRACT && !writes);
     assert(((u32 *)info.address)[27]==CORE_FACTORY_FEATURES && ((u32 *)info.address)[28]==0);
+    /* 2.16: the boot sender's ticks, its MAIN task's ticks and its pages. */
+    assert(((u32 *)info.address)[29]==1100 && ((u32 *)info.address)[30]==400 && ((u32 *)info.address)[31]==15001);
     for(i=0;i<sizeof(others)/sizeof(*others);i++){
         path=others[i];before=reads;memset(out,0xa5,sizeof(out));
         assert(core_mods_route(0,&path,out)==0 && reads==before);

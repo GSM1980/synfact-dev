@@ -30,6 +30,7 @@ int core_machine_present(u32 type){(void)type;return 0;}
 int core_mods_audio_ready(void){return 1;}
 int core_pool_available(void){return 0;}
 int core_pool_ready(void){return 0;}
+u32 core_pool_boot_timing[3];
 u32 fw_mmc_ready[]={1},fw_mmc_sectors[]={CARD},fw_empty_string[]={0};
 static int smz_ok;
 int core_smz_validate(const struct core_smz_reader *r,struct core_smz_view *v)

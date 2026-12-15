@@ -24,6 +24,7 @@ extern volatile u32 core_machine_available_mask,core_machine_name_seen,core_mach
 extern volatile u32 core_machine_vector_mask,core_machine_vector_count,core_machine_vector_calls;
 extern int core_machine_present(u32);
 extern int core_pool_available(void),core_pool_ready(void);
+extern u32 core_pool_boot_timing[3];
 static u32 loader_status[32];
 static u32 trial_ready_ticks;
 #ifdef CORE_ST_NATIVE_TEST
@@ -154,6 +155,9 @@ int core_mods_route(void *router,const char *const *path,void *out)
             loader_status[26]=core_machine_rollback;
             loader_status[27]=CORE_FACTORY_FEATURES;
             loader_status[28]=core_factory_stored(&io,&core_hzfs_native_io);
+            loader_status[29]=core_pool_boot_timing[0];        /* 2.16: boot sender ticks */
+            loader_status[30]=core_pool_boot_timing[1];        /* its MAIN task's own ticks */
+            loader_status[31]=core_pool_boot_timing[2];        /* pages sent */
             zero(&info,sizeof(info));info.type=8;info.kind=1;info.permissions=2;
             info.address=(u32)loader_status;info.bytes=sizeof(loader_status);info.id=1;info.tag=0xffffffffu;
             zero(out,8);r[0]=1;*(void **)(r+4)=fw_empty_string;fw_info_copy(r+8,&info);return 1;

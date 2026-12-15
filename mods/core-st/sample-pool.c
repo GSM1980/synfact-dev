@@ -73,6 +73,12 @@ static const u8 *boot_read(u32 lba,u32 sectors,u32 limit)
 static u32 stock_last=0xffffffffu,boot_stock_wave;
 u32 core_pool_stock_bytes=256;
 u32 core_pool_boot_pages,core_pool_busy,core_pool_query_owner;
+/* Core 2.16: the boot sender's timing, MAIN timer ticks (fc07000c), for
+ * /mod-status words 29..31: from the first page to the last kick, the task's
+ * own time in that span (page generation, mailbox copy, kick, next page's
+ * preparation; the rest is waiting for AUDIO), and the pages sent. Written
+ * by sample-hooks.s only. */
+u32 core_pool_boot_timing[3],core_pool_boot_first,core_pool_boot_from;
 u32 core_pool_report[8]; /* available, planned files, loaded files, missing, bytes, errors, used, free */
 static u8 *saved_record;static u32 saved_valid;
 static u32 rd(const u8 *p){return (u32)p[0]<<24|(u32)p[1]<<16|(u32)p[2]<<8|p[3];}

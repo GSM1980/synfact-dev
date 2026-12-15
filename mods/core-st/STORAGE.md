@@ -227,3 +227,10 @@ native vector sorting and never modifies the vector or its entries.
 
 From core 0.7.3, bank loading is silent. Word 15 (the retained loading-mods
 paint counter) is always zero; the snapshot layout remains compatible.
+
+Core 2.16.0 fills words 29..31 (zero before) with the boot sample sender's
+timing, in MAIN timer ticks (`fc07000c`): word 29 from the first page to the
+last kick, word 30 the sender task's own time within it (page generation,
+mailbox copy, kick and the next page's preparation; the rest is waiting for
+AUDIO's copy and interrupt), word 31 the pages sent. `mods status` prints them
+as "Boot transfer". The layout and size do not change.

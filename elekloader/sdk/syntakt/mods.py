@@ -115,6 +115,11 @@ def main(argv=None):
                     stored=values[28]
                     print('Stored: '+('unreadable' if stored&ERASE_IO else
                           ', '.join(label for bit,label in ERASE_PARTS.items() if stored&bit) or 'nothing'))
+                if len(values)>31 and values[31]:
+                    # Core 2.16: the boot sample sender, in MAIN timer ticks.
+                    total,busy,pages=values[29:32]
+                    print(f'Boot transfer: {pages} pages in {total} ticks ({total//pages} per page); '
+                          f'MAIN task {busy} ({100*busy//max(total,1)}%), waiting for AUDIO {total-busy}')
     finally:transport.close()
     return 0
 

@@ -22,6 +22,9 @@ the next slot is tried. The parser sums a file in RAM in place, and
 `core_smz_adler` reduces every 5,552 bytes as zlib does (bit-exact); that
 validation goes from ~95 to ~28 million instructions.
 
+`/mod-status` words 29..31 report the boot sender's timing (total and MAIN
+task ticks, pages); see [STORAGE.md](STORAGE.md#read-only-loader-diagnostics-core-07).
+
 ## Core 2.15.0
 
 

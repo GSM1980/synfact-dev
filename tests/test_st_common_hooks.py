@@ -149,7 +149,10 @@ def verify(folder):
     # 2.16.0: after each kick the sender prepares the next page, then waits as before.
     assert read(0x4008302e,6)==jump('core_pool_kick',0x4ef9)
     assert read(address('core_pool_kick'),2)==bytes.fromhex('4e92')
-    assert read(address('core_pool_kick')+16,6)==bytes.fromhex('4ef940082fac')
+    # 2.16.0: after the next page's preparation, the timer read for /mod-status
+    # words 29..31, then the jump back to the sender's wait.
+    assert read(address('core_pool_kick')+16,6)==bytes.fromhex('2039fc07000c')
+    assert read(address('core_pool_kick')+48,6)==bytes.fromhex('4ef940082fac')
     # 2.1.1: the sender's end also returns the bank's file (its AUDIO section) to the heap.
     assert read(address('core_pool_sender_done'),22)==(
         jump('core_pool_boot_release',0x4eb9)+jump('core_machine_audio_release',0x4eb9)+

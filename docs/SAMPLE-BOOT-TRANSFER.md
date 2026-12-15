@@ -147,6 +147,42 @@ Resultado: de ~29.500 órdenes eMMC a **42** (cabecera + 41 trozos) y de ~200 a
 del sistema nativo (el bootloader descomprime MAIN, arranque de AUDIO y del
 FPGA) y no cambia.
 
+## Anatomía de una página y qué se puede tocar con seguridad
+
+Leído del desensamblado de los dos lados:
+
+| Paso | Dónde | Coste |
+|---|---|---|
+| copia de 2 KiB a `10000800` | MAIN, tarea (`memcpy` `4011613c`, bloques de 16 bytes; pasa por `core_meta_copy`, que avisa a los módulos de cada copia) | bus FlexBus de 16 bits con un ciclo de espera (`CSCR 00100780`, sin ráfagas): 1024 accesos |
+| índice, contador, barra, *kick* (GPIO `ec094018`/`ec094024`) | MAIN, tarea | pocos µs |
+| preparación de la página siguiente (2.16) | MAIN, tarea, mientras AUDIO copia | cada 32 páginas una lectura eMMC de 64 KiB (~2,6 ms a ~25 MB/s); el resto, copias y formas de onda |
+| espera del *kick*; copia de 2 KiB desde su ventana (`400010e4`, bloques de 16 bytes) | AUDIO, bucle de arranque (`40000f8e`–`40000fd4`) | otros 1024 accesos de 16 bits |
+| interrupción a MAIN (`40000b20` → `4000090e`, GPIO) y espera | AUDIO | pocos µs |
+| estado 3 de `40083034`: da el semáforo (`40001804`) | MAIN, interrupción | la latencia del planificador hasta la tarea emisora |
+
+Las dos copias ya mueven bloques de 16 bytes con origen y destino alineados, y
+no pueden solaparse porque comparten la única ventana de 2 KiB del FPGA.
+Opciones, de más a menos segura:
+
+1. **Copiar al buzón sin pasar por `core_meta_copy`** (el aviso a los módulos
+   no tiene sentido para el buzón): unos cientos de instrucciones por página.
+   Seguro, ganancia pequeña.
+2. **Una tarea lectora** que llene las ventanas de 64 KiB mientras la emisora
+   atiende a AUDIO: hoy AUDIO espera ~2,6 ms cada 32 páginas (~80 µs por
+   página de media). Segura si se hace bien (otra tarea nativa, dos
+   semáforos), más compleja.
+3. **Ráfagas o menos ciclos de espera en el FlexBus, páginas mayores o dos
+   ventanas**: dependen de la temporización y la memoria del FPGA, que no
+   conocemos. No son seguras.
+
+Para decidir sin adivinar, core 2.16.0 mide el envío: `/mod-status` palabras
+29..31 (ticks del temporizador de MAIN `fc07000c` desde la primera página
+hasta el último *kick*, ticks propios de la tarea emisora en ese tramo, y
+páginas). `python -m elekloader.sdk.syntakt.mods status` lo imprime como
+"Boot transfer". Si el tiempo propio de MAIN domina, conviene 1 y 2; si domina
+la espera por AUDIO, el límite es el bus y la vuelta de AUDIO, y lo que queda
+es la latencia de la interrupción y el planificador.
+
 ## Siguientes pasos posibles
 
 - **Lectura en paralelo con el buzón.** La eMMC trabaja por DMA y la tarea solo

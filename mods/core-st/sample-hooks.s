@@ -5,7 +5,15 @@
 core_pool_blob:
         jsr core_pool_prepare
         jmp 0x40082e9c
+| D1 holds the mailbox command (2) for after the call: D0, A0 only here.
 core_pool_count:
+        move.l 0xfc07000c,%d0
+        lea core_pool_boot_timing,%a0
+        tst.l 8(%a0)
+        bne.s 2f
+        move.l %d0,core_pool_boot_first
+2:      move.l %d0,core_pool_boot_from
+        addq.l #1,8(%a0)
         move.l core_pool_boot_pages,%d0
         add.l core_machine_pages,%d0
         beq.s 1f
@@ -71,6 +79,12 @@ core_pool_kick:
         move.l 0x41bbf424,-(%sp)
         jsr core_pool_prefetch
         addq.l #4,%sp
+        move.l 0xfc07000c,%d0
+        move.l %d0,%d1
+        sub.l core_pool_boot_from,%d0
+        add.l %d0,core_pool_boot_timing+4
+        sub.l core_pool_boot_first,%d1
+        move.l %d1,core_pool_boot_timing
         jmp 0x40082fac
 
         .globl core_pool_sender_done
