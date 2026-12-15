@@ -1,4 +1,4 @@
-# I-cache lock (`icache-lock-st`) 0.1.1
+# I-cache lock (`icache-lock-st`) 0.2.0
 
 Locks half of MAIN's 8 KiB instruction cache and preloads hot stock audio code
 to reduce instruction fetches from DDR. It runs from the UI tick and has no
@@ -65,6 +65,22 @@ Offline checks exercised all 512 aligned DMA positions, a pending render,
 invalid cursors, interrupt priorities and the tick retry after a deferral.
 The hardware CPU result is a meter observation for this pattern.
 
+## While USB SRAM is lent (0.2)
+
+With core 2.15 and USB CONFIG set to USB MIDI, the core's USB SRAM lender runs
+about 16.6 KB of the stock audio code from MAIN SRAM, where it does not miss
+([core README](../core-st/README.md)). The lines `lines.c` names are then
+partly idle, and others miss most. `lines_lent.c` names two lines per set from
+a profile taken while the USB MIDI plan is lent, `lines_lent_audio.c` while
+the smaller USB AUDIO/MIDI plan is. Host API 27 publishes the lender's state
+(`host->usb_sram_lent`: 1 or 2 for the plan); when it changes, the next UI
+tick refills with the matching table (deferred, like any refill, by an unsafe DMA phase). An older
+core leaves the pointer out and the module keeps `lines.c`.
+
+In the emulator's cache model, default project playing and lent: MAIN 51.8 %
+with `lines.c`, 49.0 % with `lines_lent.c`; the AUDIO plan lent, 58.0 % with
+`lines.c`, 56.0 % with `lines_lent_audio.c`.
+
 ## Regenerating `lines.c`
 
 `lines.c` is generated from a profile taken with
@@ -75,4 +91,7 @@ python tools/stock-profile/gen_lock_table.py prof.txt mods/icache-lock-st/lines.
 ```
 
 Regenerate it when the stock OS changes. The table is only valid for the OS
-the profile was taken on.
+the profile was taken on. `lines_lent.c` comes the same way from a profile
+of the core lending (`analog-emu-usb-sram.patch`, `XPROF_CACHE=1` without
+`XPROF_ILOCK`), with `icache_lock_tags_lent` as the fourth argument; take it
+again with each new USB SRAM plan.

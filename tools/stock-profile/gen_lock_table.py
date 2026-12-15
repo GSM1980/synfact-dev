@@ -5,7 +5,10 @@ XPROF_CACHE=1 (analog-emu-xprof.patch). For each of the I-cache's 128 sets it
 takes the two stock MAIN code lines that missed most often; those fill ways 0
 and 1, which CACR[IHLCK] then keeps.
 
-  gen_lock_table.py PROFILE OUT.c "scenario text"
+  gen_lock_table.py PROFILE OUT.c "scenario text" [SYMBOL]
+
+SYMBOL defaults to icache_lock_tags; icache_lock_tags_lent (lines_lent.c)
+comes from a profile taken while core 2.15's USB SRAM lender is lent.
 """
 import collections
 import sys
@@ -14,7 +17,7 @@ MAIN_LO, MAIN_HI = 0x40000400, 0x40348B90   # OS 1.42 MAIN image (decoded)
 SETS, WAYS = 128, 2
 
 
-def main(profile, out, scenario):
+def main(profile, out, scenario, symbol='icache_lock_tags'):
     lines, blocks = {}, 0
     for row in open(profile):
         f = row.split()
@@ -45,7 +48,7 @@ def main(profile, out, scenario):
                 f" * Profile: {scenario}; {blocks} audio blocks.\n"
                 f" * These lines missed {saved / blocks:.0f} times per block before locking.\n"
                 " * Entry 2*s+w: line = 0x40000000 + (tag << 11) + (s << 4), set s, way w. */\n"
-                "const unsigned short icache_lock_tags[256] __attribute__((aligned(4)))={\n")
+                f"const unsigned short {symbol}[256] __attribute__((aligned(4)))={{\n")
         for i in range(0, len(tags), 8):
             o.write("    " + ",".join(f"0x{t:04x}" for t in tags[i:i + 8]) + ",\n")
         o.write("};\n")
@@ -53,6 +56,6 @@ def main(profile, out, scenario):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
     main(*sys.argv[1:])
