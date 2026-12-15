@@ -52,6 +52,17 @@ a contract ID in the existing word at offset 64: `0x53594606` from core 2.2
 banks are rejected before execution. This changes compatibility, not the disk
 layout or `.elemod` format. See [SMZ4](../mods/core-st/SMZ4.md).
 
+Performance Macros (macros-st 0.2) owns encoded Kit bytes `[14e0,1594)` in
+banks without the state-st service, whose LFO3 trailer starts at the same
+offset; with state-st in the bank's mod list it writes nothing there. Record
+`PMC2` (180 bytes, big-endian): the tag, eight positions (0..127), the
+bipolar macros (bit m) and three zero bytes, 32 destinations of three bytes
+(track 0..11 or FF, Sound slot 0..70, signed depth -64..63), eight 8-byte
+names (printable ASCII, NUL-padded), then the FNV-1a of the first 176 bytes.
+0.1's `PMC1` (112 bytes: destinations at +12, hash of 108 bytes at +108)
+still decodes, as unipolar macros without names. A bad tag, hash or field
+gives empty macros; an empty Kit leaves the range zero. See [macros-st](../mods/macros-st/README.md#saving).
+
 Playhead 1.1 extends the mode IDs accepted in its existing per-kit `PLH1`
 record: 0..4 retain their meanings; 5 ANCHOR, 6 STUTTER, 7 FOLD and 8 WALK+.
 Its 24-byte layout, reserved bytes and checksum remain unchanged. Old records

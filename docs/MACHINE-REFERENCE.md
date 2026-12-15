@@ -673,6 +673,9 @@ The next pair is at `0x43bd8438` and `0x43bd8444`. Live Kits are at
 `0x41ad6134 + k × 0x1618`, k < 128. An encoded Kit slot (0x1600 bytes) uses
 [0, 0x14d2) natively, LFO3 [0x14e0, 0x15d0), COMP [0x15d0, 0x15e0), and
 Playhead [0x15e0, 0x15f8).
+macros-st takes [0x14e0, 0x1594) in banks without the state-st service
+(LFO3's trailer) and leaves the slot alone when the bank lists it
+([macros-st](../mods/macros-st/README.md#saving)).
 On OS 1.42 a native edit of a kit ends in `KitActive::kitChanged`
 (`0x40172414`, vtable `0x401c3694` +0x5c; KitActive at application `+0x130`,
 kits at its +0x10), which re-encodes the Kit into its mirror slots: what survives a
