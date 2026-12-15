@@ -29,7 +29,7 @@ static unsigned char disk[6][0x80000],sample[64+2200];
 static unsigned char project_sector[512];
 static u32 io_fail,live,id,allocations,wave_reads,wave_writes,fail_wave_write;
 static u32 stock_lengths[64],stock_reads,stock_peaks,stock_io_fail;
-static u32 fail_allocations,fail_boot;
+static u32 fail_allocations,fail_boot,fail_ahead,fail_large,large_reads;
 static void *owned[64];
 const unsigned char core_pool_image[4096]={0x45,0x4c,0x50,0x31,0,0,0x10,0};
 /* 2.1.1: only the header and code are resident (pool_audio.py); this one has a header only. */
@@ -37,7 +37,7 @@ const u32 core_pool_image_bytes=64;
 u32 fw_mmc_ready[]={1},fw_mmc_sectors[]={0x3a4000},core_machine_pages;
 void *fw_malloc(u32 n)
 {
-    if(fail_allocations || (fail_boot && n==5120))return 0;
+    if(fail_allocations || (fail_boot && n==5120) || (fail_ahead && n==(AHEAD_SECTORS<<9)+16))return 0;
     u32 i;void *p;for(i=0;i<64 && owned[i];i++){}assert(i<64);
     p=VirtualAlloc((void *)(0x47000000u+0x100000u*i),n,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
     if(p){owned[i]=p;live++;allocations++;}return p;
@@ -48,6 +48,8 @@ void *fw_memcpy(void *d,const void *s,u32 n){return memcpy(d,s,n);}
 void *fw_memset(void *d,int v,u32 n){return memset(d,v,n);}
 int fw_mmc_read(u32 lba,u32 n,void *p)
 {
+    /* Core 2.16: read-ahead windows are the only reads over 3 KiB. */
+    if(n>3072){large_reads++;assert(n<=(AHEAD_SECTORS<<9));if(fail_large)return -1;}
     if(lba==0x80000u && n==512){memcpy(p,project_sector,512);return 0;}
     if(lba>=8*1024u && lba<72*1024u){
         u32 slot=(lba>>10)-8,at=(lba&1023u)*512,k,frame;u8 *q=p,header[64]={0};
@@ -168,6 +170,10 @@ int main(void)
     for(i=0;i<64;i++)stock_lengths[i]=4;
     memset(PROJECT,0,512);core_pool_read(PROJECT,entries);entries[64]=0x8001;core_pool_write(PROJECT,entries);
     core_pool_prepare();assert(core_pool_boot_pages==4 && state && state->files==1);
+    /* 2.16: the kick after the last stock page prepares the first long page;
+     * the sender's own request then takes it as it is. */
+    assert(core_pool_stock_bytes==64*12);core_pool_prefetch(1);assert(state->last_ordinal==0);
+    {u32 before=large_reads;core_pool_prefetch(1);assert(large_reads==before);}
     page=core_pool_boot_page(0,&wire);assert(wire==0x8003 && !memcmp(page,sample+64,2048));
     assert(core_pool_boot_page(0,&wire)==page); /* sender retry */
     page=core_pool_boot_page(1,&wire);assert(wire==0x8004 && !memcmp(page,sample+64+2048,152));
@@ -262,9 +268,11 @@ int main(void)
      assert(core_pool_wave(64)->ready==2 && core_pool_wave(65)->ready==2);}
     reset_state();
     {u32 before=wave_writes;
+     /* 2.16: page 0's read-ahead holds the whole file, so the change is on
+      * disk before it; the restored envelope still waits for the CRC. */
+     disk[2][64+2048]^=1;
      core_pool_prepare();core_pool_boot_page(0,&wire);
      assert(position==1100 && !waves[work].ready);
-     disk[2][64+2048]^=1;
      for(i=1;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
      disk[2][64+2048]^=1;
      core_pool_boot_release();
@@ -418,8 +426,14 @@ int main(void)
     reset_state();
     /* Full legal stock capacity and a mixture of empty, short and rejected
      * oversize headers. Compare every byte, including page boundary splits. */
+    /* Core 2.16: mode 0 reads ahead, and prepares each page as the sender's
+     * kick does, before the sender asks for it; mode 1's window reads fail
+     * and each page falls back to its exact read; mode 2 has no window. All
+     * three send the same bytes. */
+    for(u32 mode=0;mode<3;mode++)
     for(u32 variant=0;variant<2;variant++){
-        u32 total=0,at=0,count;u8 *expected;
+        u32 total=0,at=0,count,reads;u8 *expected;
+        fail_large=mode==1;fail_ahead=mode==2;large_reads=0;
         for(i=0;i<64;i++){
             stock_lengths[i]=variant?(i%4==0?0:i%4==1?1:i%4==2?2047:240001):240000;
             total+=4+2*(stock_lengths[i]<=240000?stock_lengths[i]:0);
@@ -430,12 +444,22 @@ int main(void)
             for(u32 k=0;k<n;k++){expected[at++]=(u8)i;expected[at++]=(u8)i;}
         }
         memset(PROJECT,0,512);core_pool_prepare();assert(core_pool_stock_bytes==total);
-        count=(total+2047)/2048;
+        assert(!ahead==(mode==2));
+        count=(total+2047)/2048;reads=stock_reads;
         for(i=0;i<count;i++){
-            u32 n=total-i*2048;if(n>2048)n=2048;
+            u32 n=total-i*2048,before;if(n>2048)n=2048;
+            if(!mode && i)core_pool_prefetch(i);
+            before=stock_reads;
             page=core_pool_stock_page(i);assert(!memcmp(page,expected+i*2048,n));
+            if(!mode && i)assert(stock_reads==before);   /* prepared at the kick */
             for(u32 k=n;k<2048;k++)assert(!page[k]);
         }
+        reads=stock_reads-reads;
+        /* 480064 bytes a slot: 8 windows of 64 KiB, against 15001 pages. */
+        if(!mode && !variant)assert(reads<=64*8 && large_reads>=64*7);
+        if(mode==2)assert(!large_reads && reads>=count);
+        if(mode==1)assert(large_reads==1 && reads>=count);   /* one failed window, then pages */
+        printf("stock reads mode %u variant %u: %u for %u pages\n",mode,variant,reads,count);
         for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
         core_pool_boot_release();
         if(!variant)for(i=0;i<64;i++){
@@ -444,8 +468,9 @@ int main(void)
             core_pool_wave_idle(i,ST_MACHINE_WAVE_IDLE_FRAMES);assert(stock_reads==before);
             for(u32 k=0;k<96;k++)assert(wave->lo[k]==(short)(i*257) && wave->hi[k]==(short)(i*257));
         }
-        core_pool_boot_release();assert(!boot);core_pool_boot_release();free(expected);reset_state();
+        core_pool_boot_release();assert(!boot && !ahead);core_pool_boot_release();free(expected);reset_state();
     }
+    fail_large=fail_ahead=0;
     /* Missing disk and a failed mid-stream read retain a safe empty/silent
      * result and never publish an exact waveform for failed PCM. */
     stock_io_fail=1;core_pool_prepare();assert(core_pool_stock_bytes==256);

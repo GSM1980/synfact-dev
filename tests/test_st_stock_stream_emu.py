@@ -72,11 +72,14 @@ def run_case(folder, frames, machine_pages=0, service=True):
 
     total_pages = None
     wave_calls = 0
+    prefetches = []
 
     def boundary(uc, pc, size, user):
         nonlocal heap, reads, wave_calls
         sp = u.reg_read(UC_M68K_REG_A7)
-        if pc in (sym['core:core_pool_wave_begin'],sym['core:core_pool_wave_feed'],sym['core:core_pool_wave_finish']):
+        if pc == sym['core:core_pool_prefetch']:
+            prefetches.append(word(sp+4))
+        elif pc in (sym['core:core_pool_wave_begin'],sym['core:core_pool_wave_feed'],sym['core:core_pool_wave_finish']):
             wave_calls += 1
         elif pc == sym['core:fw_malloc']:
             n = word(sp+4)
@@ -95,7 +98,9 @@ def run_case(folder, frames, machine_pages=0, service=True):
         elif pc == sym['core:fw_mmc_read']:
             lba, n, dest = struct.unpack('>3I', u.mem_read(sp+4, 12))
             assert 8*1024 <= lba < 72*1024, hex(lba)
-            assert n <= 3072 and not n % 512
+            # 2.16.0: read-ahead windows of up to 64 KiB, within the sample.
+            assert n <= 65536 and not n % 512
+            assert (lba & 1023)*512+n <= ((64+2*frames[(lba>>10)-8]+511) & ~511), (hex(lba), n)
             assert total_pages is None or len(kicks) < total_pages, 'no lazy reads expected'
             slot, offset = (lba>>10)-8, (lba & 1023)*512
             payload = samples[slot][offset:offset+n]
@@ -116,7 +121,7 @@ def run_case(folder, frames, machine_pages=0, service=True):
             kicks.append(wire)
             ret()
 
-    for pc in (sym['core:fw_malloc'], sym['core:fw_free'], sym['core:fw_mmc_read'],
+    for pc in (sym['core:fw_malloc'], sym['core:fw_free'], sym['core:fw_mmc_read'], sym['core:core_pool_prefetch'],
                sym['core:core_pool_wave_begin'],sym['core:core_pool_wave_feed'],sym['core:core_pool_wave_finish'],
                0x400829f4, 0x4000171e, 0x40082f6a):
         u.hook_add(UC_HOOK_CODE, boundary, begin=pc, end=pc)
@@ -165,6 +170,13 @@ def run_case(folder, frames, machine_pages=0, service=True):
     assert kicks == list(range(stock_pages))+list(range(0x4000, 0x4000+machine_pages))+(
         [0x8001, 0x8002] if service else [])   # core 2.2: the service at page 8001
     assert scratch in freed and freed.count(scratch) == 1
+    # 2.16.0: the read-ahead window is freed with the scratch, and each kick
+    # prepares the next page (the last kick's call finds the sender done).
+    ahead = [at for at, n in allocations.items() if n == 65536+16]
+    assert len(ahead) == 1 and freed.count(ahead[0]) == 1
+    assert prefetches == list(range(1, total_pages+1)), prefetches[:8]
+    if frames == [240000]*64:
+        assert reads <= 64+64*8, reads  # 64 headers, then one command per 64 KiB, not per page
     if machine_pages:  # freed once, after its last page reached the mailbox (the receiver's copy checks it)
         assert freed.count(bank_file) == 1
         assert word(sym['core:core_machine_transfer']) == 0 and word(sym['core:core_machine_audio']) == 0
@@ -218,7 +230,7 @@ def run_case(folder, frames, machine_pages=0, service=True):
         native_sender_and_audio_parser=True, core_code_preserved=True,
         transient_pcm_bytes=allocations[scratch], scratch_freed=True, bank_file_freed=bool(machine_pages),
         boot_waveform_calls=wave_calls, cached_waveform_verified=service,
-        disk_reads=reads, full_boot=False, hardware_validated=False)
+        disk_reads=reads, prefetches=len(prefetches), full_boot=False, hardware_validated=False)
 
 
 if __name__ == '__main__':

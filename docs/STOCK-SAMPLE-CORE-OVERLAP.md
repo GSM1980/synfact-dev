@@ -121,7 +121,8 @@ their existing wire regions. There is no 84-second aggregate limit: all 64
 five-second samples occupy 30720256 virtual bytes and 15001 sender pages.
 
 Only 5120 bytes of MAIN PCM scratch are allocated (2048-byte output page and
-3072-byte sector-read buffer, shared by stock and HZFS). A task-only hook at
+3072-byte sector-read buffer, shared by stock and HZFS). Core 2.16 adds a
+64 KiB read-ahead window for the same pages ([SAMPLE-BOOT-TRANSFER.md](SAMPLE-BOOT-TRANSFER.md)). A task-only hook at
 `40083026` frees this allocation after the final memcpy into the FPGA mailbox,
 before the completion kick. No further MAIN buffer read is needed by AUDIO:
 the mailbox holds its own copy. Release is idempotent and clears the retained

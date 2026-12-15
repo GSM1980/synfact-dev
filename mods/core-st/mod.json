@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "2.15.0",
+  "version": "2.16.0",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -130,6 +130,12 @@
       "stock": "700423c041bb32b0",
       "op": "jsr",
       "target": "core_pool_sender_done"
+    },
+    {
+      "addr": "0x4008302e",
+      "stock": "4e926000ff7a",
+      "op": "jmp",
+      "target": "core_pool_kick"
     },
     {
       "addr": "0x401010f0",

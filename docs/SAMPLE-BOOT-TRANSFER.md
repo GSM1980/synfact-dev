@@ -1,0 +1,117 @@
+[elekloader docs](README.md) › Transferencia de samples a AUDIO en el arranque
+
+# Transferencia de samples a AUDIO en el arranque (core 2.16)
+
+Cómo llegan los samples (stock 1..64, el pool HZFS 65..128, las páginas del
+banco y el servicio del pool) de la eMMC a la RAM de la CPU de AUDIO al
+arrancar, dónde se va el tiempo y qué cambia el core 2.16.0. Todo lo de abajo
+se ha leído del desensamblado de OS 1.42 (MAIN y AUDIO) y del código del core;
+los tiempos son estimaciones a partir de la configuración del hardware, **no
+medidas en el aparato**.
+
+## El protocolo (sin cambios)
+
+Una tarea nativa de MAIN (`40082f90`) envía páginas de 2 KiB por el buzón del
+FPGA, en estricta alternancia con AUDIO:
+
+| Paso | Quién | Qué hace |
+|---|---|---|
+| 1 | MAIN, tarea | espera el semáforo `41bbf428` (`4000171e`) |
+| 2 | MAIN, tarea | `core_pool_map` (gancho en `40082fce`): genera la página `41bbf424` (stock, banco o pool) |
+| 3 | MAIN, tarea | copia 2048 bytes a `10000800` (FlexBus) y escribe el índice en `1000000c` |
+| 4 | MAIN, tarea | incrementa el contador, avisa a la barra cada 128 páginas, da el *kick* (`40082f6a`, GPIO) y vuelve a 1 |
+| 5 | AUDIO | espera el kick, copia 2048 bytes de su ventana a `4004f750 + índice × 800` (`40000fa8`–`40000fc2`) |
+| 6 | AUDIO | levanta la interrupción de MAIN (`40000b20`) y espera el kick siguiente |
+| 7 | MAIN, IRQ | `40083034`, estado 3: da el semáforo de 1 |
+
+No hay solapamiento: cada página es la suma de la preparación en MAIN, las dos
+copias por el buzón y las dos interrupciones.
+
+## Dónde se va el tiempo (antes de 2.16)
+
+- **eMMC: una orden por página.** El core 2.0.1 dejó de construir el blob de
+  MAIN y lee cada página de la eMMC cuando el emisor la pide: `fw_mmc_read`
+  (`4010f612`) de 2.5–3 KiB por página. Cada llamada toma dos mutex, selecciona
+  el bus (`40114288`), programa un CMD18 por DMA y espera **tres semáforos**
+  (orden, transferencia y DMA: tres interrupciones y sus cambios de tarea), más
+  la latencia de lectura de la propia eMMC. Como las páginas no están alineadas
+  con los sectores (la cabecera SAMP de 64 bytes, los 4 bytes de cada sample
+  stock), cada página lee entre 512 y 1024 bytes de más: un 25–50 %.
+  64 samples stock de 5 s son **15 001 páginas y unas 15 000 órdenes**; un pool
+  lleno añade hasta 32 576 páginas más, cada una con su orden.
+- **El buzón.** CS0 de FlexBus (`fc008008 = 00100780`): puerto de 16 bits, un
+  estado de espera, sin ráfagas. 2 KiB son 1024 accesos en cada lado: decenas
+  de µs por página en MAIN y otras tantas en AUDIO. Es fijo: lo marcan el
+  receptor de AUDIO y el FPGA.
+- **CPU de MAIN.** Para las páginas HZFS, CRC32 por byte (unos 8 ciclos por
+  byte, ~65 µs por página a 250 MHz), el sobre de la forma de onda la primera
+  vez y dos copias en RAM.
+- La eMMC trabaja en alta velocidad y 4 bits (CMD6 `03b90100` y `03b70100` en
+  `400bd0ea`/`400bd144`), unos 25 MB/s de datos: los datos en sí son unos 80 µs
+  por página; lo caro era el coste fijo de cada orden.
+
+## Qué cambia el core 2.16.0
+
+1. **Lectura anticipada de 64 KiB** (`boot_read` en `sample-pool.c`). Una
+   ventana de hasta 128 sectores, alineada a 16 bytes para que el DMA escriba
+   directamente en ella, que nunca pasa de los sectores del propio sample.
+   Las páginas stock y HZFS se sirven de la ventana; solo cuando una página
+   sale de ella se lee la siguiente. 64 samples de 5 s: **576 órdenes en vez de
+   unas 15 000** (64 cabeceras y 8 ventanas por sample), y sin bytes repetidos.
+   Si una lectura de ventana falla, esa página se lee como antes y el resto del
+   arranque vuelve al camino página a página; sin memoria para la ventana
+   (64 KiB del heap, solo durante el arranque) todo es como antes. La ventana
+   se libera con el resto del scratch en `40083026`.
+2. **Preparar la página siguiente tras el kick** (`core_pool_kick` en
+   `4008302e`, `core_pool_prefetch`). Justo después de dar el kick de la
+   página *n*, mientras AUDIO la copia y levanta su interrupción, la tarea ya
+   genera la página *n + 1* (lectura, CRC, forma de onda, copia). Cuando llega
+   el semáforo, `core_pool_map` encuentra la página en la caché de reintento que
+   ya existía y solo queda copiarla al buzón. Solo páginas stock y HZFS: las
+   del banco ya están en RAM y las del servicio se construyen una vez, al final.
+3. Ningún byte que recibe AUDIO cambia, ni el orden de las páginas, ni los
+   índices, ni el protocolo, ni el código de AUDIO.
+
+Estimación (no medida): por página se pasa de «orden eMMC + datos + CPU +
+buzón × 2 + IRQ» a «buzón + máx(CPU, copia de AUDIO + IRQ)», con la lectura de
+cada ventana repartida entre 32 páginas. Esperamos un arranque de samples
+**del orden de 2× a 3× más rápido**; la cifra real depende de la latencia de
+la eMMC de cada unidad.
+
+### El margen de descompresión
+
+El MAIN empaquetado se descomprime sobre sí mismo y el builder exige 4096
+bytes de margen. El core residente va al final de la imagen, donde el margen
+es ≈ base de staging + tamaño comprimido − tamaño de la imagen: cada byte de
+código nuevo lo gasta (2.15.0 tenía 4161). Quitar bytes incompresibles lo
+empeora (probado: usar la tabla CRC del firmware, `40247ef0`, lo bajaba a
+3938); quitar ceros lo mejora. `pool_audio.py` ya no guarda en el core los ceros
+con los que acaba el código del servicio del pool (su `.bss`, 604 bytes): la
+copia de arranque empieza a cero. Margen de 2.16.0: **4622 bytes**.
+
+## Comprobaciones
+
+- `tests/test_st_pool.c`: los 64 slots llenos y una mezcla de longitudes, en
+  tres modos (lectura anticipada con preparación tras el kick, ventanas que
+  fallan, sin ventana): los mismos bytes en las 15 001 páginas, 512 lecturas en
+  el primer modo; una página HZFS preparada no se vuelve a leer.
+- `tests/test_st_stock_stream_emu.py`: ejecuta en Unicorn el bucle emisor
+  nativo con el gancho nuevo, el receptor y el analizador nativo de AUDIO;
+  todos los bytes, una preparación por kick, la ventana liberada una vez.
+- `tests/test_st_common_hooks.py`: el sitio `4008302e` y el cuerpo del gancho.
+
+No hay medida en el aparato. Para comparar: cronometrar desde que aparece la
+barra de samples hasta que termina, con el mismo proyecto, con 2.15.0 y con
+2.16.0.
+
+## Siguientes pasos posibles
+
+- **Lectura en paralelo con el buzón.** La eMMC trabaja por DMA y la tarea solo
+  espera semáforos: una tarea lectora propia que llenara un anillo de ventanas
+  mientras la emisora atiende a AUDIO ocultaría también el tiempo de datos de la
+  eMMC (~80 µs por página). Más complejo (crear una tarea nativa, dos
+  semáforos); conviene medir primero cuánto queda.
+- **CRC más rápido en el arranque** (slicing-by-4 con tablas en el heap
+  durante el arranque) si las páginas HZFS siguen limitadas por CPU.
+- **El lado de AUDIO** (copia de 2 KiB por página, fija en su receptor de
+  arranque) no se ha tocado: cambiarlo exige parchear el arranque de AUDIO.

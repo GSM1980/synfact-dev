@@ -1,4 +1,17 @@
-# Syntakt core 2.15.0
+# Syntakt core 2.16.0
+
+**Faster sample loading at boot.** The boot sender reads each sample from eMMC
+in windows of up to 64 KiB instead of one command per 2 KiB page (64 five-second
+stock samples: 576 commands instead of about 15,000), and prepares the next
+page right after each kick (`4008302e`, `core_pool_kick`) while AUDIO copies
+the current one. AUDIO receives the same bytes in the same order; the protocol
+and AUDIO's code do not change. The resident core no longer keeps the zeros the
+AUDIO pool service's code ends with, which keeps the MAIN in-place
+decompression margin above 4096 bytes (4,622). See
+[SAMPLE-BOOT-TRANSFER.md](../../docs/SAMPLE-BOOT-TRANSFER.md).
+
+## Core 2.15.0
+
 
 Host API 27 adds `usb_sram_lent`, the [USB SRAM lender](#usb-sram-lender-usb-sramc-usb-srams)'s state.
 Host API 26 adds [MAIN output replacement](../../docs/ADAPTING.md#syntakt-core-215-main-output-replacement).
@@ -529,7 +542,8 @@ free** (with System info). The core's cold files (boot, USB and storage code) ar
 compiled with `-Os` through `cold.h`, the one exception to `-O3`
 ([SYNTAKT-BUILD.md](../../docs/SYNTAKT-BUILD.md), "The -Os exception"); their
 tick, UI and native-path functions keep `-O3`. And MAIN keeps only the AUDIO pool
-service's header and code (1,576 of its 4,096 bytes, and their length): the boot copy starts
+service's header and code (1,576 of its 4,096 bytes, and their length; from 2.16
+without the zeros the code ends with): the boot copy starts
 zeroed and MAIN already rewrote every channel byte, descriptor and the checksum
 before sending it, so AUDIO receives the same image
 (`tests/test_st_stock_stream_emu.py` compares it with the builder's).

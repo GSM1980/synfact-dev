@@ -60,6 +60,19 @@ core_pool_map:
 | TASK context, after the last 2048-byte memcpy into the FPGA mailbox.
 | No sender can still read MAIN scratch when it is returned to the heap: the
 | pool's page buffers, and the bank's file with its AUDIO section (2.1.1).
+| Core 2.16: replaces the sender's `jsr (a2); bra loop` at 4008302e. The
+| kick (40082f6a through A2) hands the page to AUDIO; while AUDIO copies it
+| out of the mailbox, the task prepares the next one (the counter at 41bbf424
+| already names it), then waits for AUDIO's interrupt at the loop's top as
+| before. The loop keeps D2 and A2-A5, which C preserves.
+        .globl core_pool_kick
+core_pool_kick:
+        jsr (%a2)
+        move.l 0x41bbf424,-(%sp)
+        jsr core_pool_prefetch
+        addq.l #4,%sp
+        jmp 0x40082fac
+
         .globl core_pool_sender_done
 core_pool_sender_done:
         jsr core_pool_boot_release

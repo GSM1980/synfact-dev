@@ -143,6 +143,13 @@ editing the pool. No autosave or backup is added.
    file whose AUDIO section the machine pages came from. Pool metadata and
    waveform envelopes remain in MAIN without retaining a complete PCM copy.
 
+Core 2.16: stock and long pages are served from a read-ahead window of up to
+64 KiB of the same sample (one eMMC command per window, not per page; a failed
+window read falls back to the page's own read, and the rest of the boot reads
+page by page). The sender task prepares each page right after the kick for the
+page before (`4008302e`), while AUDIO copies that one; its map call then takes
+the prepared page. See [SAMPLE-BOOT-TRANSFER.md](../../docs/SAMPLE-BOOT-TRANSFER.md).
+
 There is no separate boot progress dialog for long samples. The native page
 count includes the additional pages, so the original bar measures the whole
 transfer. An invalid/absent SMZ is skipped; stock and pool loading continue.
@@ -246,7 +253,8 @@ Replayed sequences return the same ACK without replaying writes. Runtime
 requests cannot write machine/core code, scheduler tables or native descriptors.
 
 MAIN uses heap memory for the retained pool metadata, catalogues and UI state.
-Boot PCM page/read scratch is a separate 5120-byte allocation, freed by the
+Boot PCM page/read scratch is a separate 5120-byte allocation, and from core
+2.16 a 64 KiB read-ahead window, both freed by the
 sender's task-only completion hook at `40083026`. Complete stock or long
 samples are never retained in MAIN RAM. Allocation failure sends an empty
 stock table without entering the old builder. A stock PCM read failure sends

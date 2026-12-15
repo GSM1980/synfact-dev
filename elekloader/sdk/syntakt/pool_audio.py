@@ -48,7 +48,12 @@ def build(out):
     # starts zeroed, and before the service pages are sent MAIN rewrites every
     # channel byte and descriptor and the checksum (sample-pool.c), so the rest
     # of the 4096 bytes is not needed in the 64 KiB reserve.
-    kept=(64+len(code)+3)&~3
+    # Core 2.16: nor the zeros the code ends with (the service's .bss, about
+    # 600 bytes). The resident core comes last in the packed MAIN, where each
+    # byte of zeros the image loses widens the in-place decompression margin.
+    used=len(code)
+    while used and not code[used-1]:used-=1
+    kept=(64+used+3)&~3
     rest=bytearray(image[kept:]);rest[CHANNELS-BASE-kept:CHANNELS-BASE-kept+128]=bytes(128)
     if any(rest):raise ValueError('pool image has data past its code that MAIN does not rebuild')
     resident=out/'core-pool-resident.bin';resident.write_bytes(image[:kept])

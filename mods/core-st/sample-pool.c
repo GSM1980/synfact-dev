@@ -50,6 +50,26 @@ static struct pool_state *state;
  * Released after the final native sender memcpy, before the completion kick. */
 struct boot_buffers {u8 page[2048],read[3072];};
 static struct boot_buffers *boot;
+/* Core 2.16: boot read-ahead. One eMMC command per 64 KiB of a sample instead
+ * of one per 2 KiB page (each with its mutexes, three interrupts and task
+ * switches, and up to 1 KiB read twice). The window never runs past the
+ * sample's own sectors. A failed window read falls back to the page's exact
+ * read, and the rest of the boot reads page by page, as before; so does a
+ * boot without the allocation. */
+#define AHEAD_SECTORS 128u
+static u8 *ahead;static void *ahead_block;static u32 ahead_lba,ahead_count;
+static const u8 *boot_read(u32 lba,u32 sectors,u32 limit)
+{
+    u32 n;
+    if(ahead){
+        if(lba>=ahead_lba && lba+sectors<=ahead_lba+ahead_count)return ahead+((lba-ahead_lba)<<9);
+        n=limit<AHEAD_SECTORS?limit:AHEAD_SECTORS;if(n<sectors)n=sectors;
+        ahead_count=0;
+        if(n<=AHEAD_SECTORS && !fw_mmc_read(lba,n<<9,ahead)){ahead_lba=lba;ahead_count=n;return ahead;}
+        ahead=0;   /* a window read failed: the rest of this boot reads page by page */
+    }
+    return fw_mmc_read(lba,sectors<<9,boot->read)?0:boot->read;
+}
 static u32 stock_last=0xffffffffu,boot_stock_wave;
 u32 core_pool_stock_bytes=256;
 u32 core_pool_boot_pages,core_pool_busy,core_pool_query_owner;
@@ -267,6 +287,9 @@ void core_pool_prepare(void)
     zero(state,sizeof(*state));state->last_ordinal=0xffffffffu;
     boot=fw_malloc(sizeof(*boot));
     if((u32)boot<0x40000000u){boot=0;goto invalid;}
+    ahead_count=0;ahead_block=fw_malloc((AHEAD_SECTORS<<9)+16);  /* 16-byte aligned: eMMC DMA straight in */
+    if((u32)ahead_block<0x40000000u)ahead_block=0;
+    ahead=ahead_block?(u8 *)(((u32)ahead_block+15)&~15u):0;
     /* Preserve the native AUDIO byte layout, including an empty length for
      * missing/invalid slots. Validate BEFORE planning or writing any PCM. */
     for(i=0;i<64;i++){
@@ -306,7 +329,7 @@ invalid:fw_free(state);state=0;core_pool_report[5]++;
  * Retries return the cached page without feeding the envelope twice. */
 const void *core_pool_stock_page(u32 ordinal)
 {
-    u32 at=ordinal*2048,out=0,i,start,offset,n,skip,physical,bytes;
+    u32 at=ordinal*2048,out=0,i,start,offset,n,skip,physical,bytes,first;const u8 *src;
     if(!boot){zero((void *)0x10000800u,2048);return (const void *)0x10000800u;}
     if(stock_last==ordinal)return boot->page;
     stock_last=ordinal;zero(boot->page,2048);
@@ -321,29 +344,35 @@ const void *core_pool_stock_page(u32 ordinal)
             core_pool_wave_begin(i+1,state->stock_frames[i],1);
             boot_stock_wave=i+1;
         }
-        skip=(64+offset)&511u;physical=(skip+n+511)&~511u;
-        if(fw_mmc_read(((i+8)<<10)+((64+offset)>>9),physical,boot->read)){
-            zero(boot->read+skip,n);state->stock_changed[i]=1;core_pool_report[5]++;
+        skip=(64+offset)&511u;physical=(skip+n+511)&~511u;first=(64+offset)>>9;
+        src=boot_read(((i+8)<<10)+first,physical>>9,((64+bytes+511)>>9)-first);
+        if(!src){
+            src=boot->read;zero(boot->read+skip,n);state->stock_changed[i]=1;core_pool_report[5]++;
         }
         if(boot_stock_wave==i+1){
-            if(!state->stock_changed[i])core_pool_wave_feed(boot->read+skip,n);
+            if(!state->stock_changed[i])core_pool_wave_feed(src+skip,n);
             if(state->stock_changed[i] || offset+n==bytes){
                 core_pool_wave_finish(!state->stock_changed[i]);
                 boot_stock_wave=0;
             }
         }
-        cp(boot->page+out,boot->read+skip,n);
+        cp(boot->page+out,src+skip,n);
         out+=n;at+=n;
     }
     return boot->page;
 }
 void core_pool_boot_release(void)
-{struct boot_buffers *p=boot;boot=0;if(p)fw_free(p);}
+{
+    struct boot_buffers *p=boot;void *a=ahead_block;
+    boot=0;ahead=0;ahead_block=0;ahead_count=0;
+    if(a)fw_free(a);
+    if(p)fw_free(p);
+}
 /* Sender worker task, before AUDIO voices exist. Page indices use the native
  * sample-store mapping. Metadata/code pages are sent LAST, after file CRCs. */
 const void *core_pool_boot_page(u32 ordinal,u32 *wire)
 {
-    struct file_plan *f;u32 j,at,n,skip,bytes,physical,offset,k;
+    struct file_plan *f;u32 j,at,n,skip,bytes,physical,offset,k,first;const u8 *src;
     if(!state || !boot || ordinal>=core_pool_boot_pages)return 0;
     if(ordinal>=state->data_pages){
         if(!state->boot_finished){
@@ -373,16 +402,18 @@ const void *core_pool_boot_page(u32 ordinal,u32 *wire)
         if((!offset && f->last!=0xffffffffu) || (offset && f->last!=offset-1)){f->bad=1;return boot->page;}
         f->last=offset;if(f->bad)return boot->page;
         at=offset*2048;bytes=2*f->frames-at;n=bytes<2048?bytes:2048;
-        skip=(64+at)&511u;physical=(skip+n+511)&~511u;
-        if(fw_mmc_read((f->first<<10)+((64+at)>>9),physical,boot->read)){
+        skip=(64+at)&511u;physical=(skip+n+511)&~511u;first=(64+at)>>9;
+        src=boot_read((f->first<<10)+first,physical>>9,((64+2*f->frames+511)>>9)-first);
+        if(!src){
             f->bad=1;core_pool_report[5]++;core_pool_wave_finish(0);return boot->page;
         }
         if(!offset){
-            if(rd(boot->read)!=0x53414d50u || rd(boot->read+8)!=f->frames){f->bad=1;return boot->page;}
-            f->sum=crc(0,boot->read,64);
+            if(rd(src)!=0x53414d50u || rd(src+8)!=f->frames){f->bad=1;return boot->page;}
+            f->sum=crc(0,src,64);
         }
-        f->sum=crc(f->sum,boot->read+skip,n);
-        cp(boot->page,boot->read+skip,n);
+        f->sum=crc(f->sum,src+skip,n);
+        cp(boot->page,src+skip,n);
+        /* boot->read is the wave record's scratch from here: src is consumed. */
         if(!offset){
             u32 channels=kind_count(f->channels);
             core_pool_wave_boot_begin(CORE_POOL_HZ|f->id,f->frames/channels,channels,
@@ -392,6 +423,21 @@ const void *core_pool_boot_page(u32 ordinal,u32 *wire)
         if(offset+1==f->pages)core_pool_wave_boot_finish(~f->sum==f->crc,f->crc,boot->read);
         return boot->page;
     }return boot->page;
+}
+/* Core 2.16: the sender task, right after its kick for the page before
+ * (sample-hooks.s, core_pool_kick): prepare the next page while AUDIO copies
+ * that one out of the mailbox. The sender's map call for it then takes the
+ * cached page above, so no page is read or fed twice. Stock and long-sample
+ * pages only: machine pages are already in RAM, and the service pages are
+ * built once, last. Never after the release: the sender is done. */
+void core_pool_prefetch(u32 ordinal)
+{
+    u32 stock=(core_pool_stock_bytes+2047)>>11,wire;
+    if(!boot)return;
+    if(ordinal<stock){core_pool_stock_page(ordinal);return;}
+    ordinal-=stock;if(ordinal<core_machine_pages)return;
+    ordinal-=core_machine_pages;
+    if(state && ordinal<state->data_pages)core_pool_boot_page(ordinal,&wire);
 }
 #ifndef CORE_POOL_SLEEP
 #define CORE_POOL_SLEEP ((void (*)(u32))0x401162f8u)

@@ -24,6 +24,9 @@ and change with the code, so a commit's docs match its code.
   the recorder, with automatic restoration when the worker returns.
 - **[Native sample/core overlap](STOCK-SAMPLE-CORE-OVERLAP.md)**: valid stock
   samples, the original MAIN collision and the streamed 64-slot fix.
+- **[Sample transfer at boot](SAMPLE-BOOT-TRANSFER.md)** (Spanish): the MAIN to
+  AUDIO page protocol, where boot time goes, and core 2.16's read-ahead and
+  next-page preparation.
 - **[Pool samples by content](SAMPLE-CONTENT-ID.md)**: why projects lost
   library samples deleted and uploaded again, and core 2.14's version 2 record.
 - **[Unused-module MAIN work](IDLE-MAIN-PERFORMANCE.md)**: idle dispatch,
