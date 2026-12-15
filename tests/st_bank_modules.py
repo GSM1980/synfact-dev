@@ -140,6 +140,11 @@ def check_bank_modules(report, raw, allowed):
         at=next((i for i,name in enumerate(reordered) if name not in prefix),len(reordered))
         reordered.insert(at,'playhead_module')
         expected.append(reordered)
+    # Performance FX combines both engines and takes its shared input first.
+    for names in list(expected):
+        if 'br_module' in names:continue
+        at=next((i for i,name in enumerate(names) if name not in prefix),len(names))
+        expected.append(names[:at]+['perffx_module']+names[at:])
     # Beat Repeat's latched page owns A-D and NO ahead of the other global
     # UI modules. Keep the exact legacy orders for older sourced banks.
     if any(Path(path).as_posix().endswith('/mods/beat-repeat-st/ui.c')

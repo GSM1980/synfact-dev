@@ -49,7 +49,7 @@ export async function buildSyntakt(stockBytes: Uint8Array, manifestBytes: Uint8A
   assertSyntaktRuntimeResident(linked.map,layout.ddr)
   if (sha(linked.image)!==m.mainSha256) throw new Error('Syntakt MAIN does not match reference')
   // Match the explicit builder's check of every native event-table operand.
-  for(const name of ['tick','draw','key','enc','settings','render_in','render_out','fs_route','fs_write','fs_written','main_mix']){
+  for(const name of ['tick','draw','key','enc','settings','render_in','render_out','fs_route','fs_write','fs_written','main_mix','usb_main','main_out']){
     const addr=linked.map.get(`core:core_${name}_table`), target=linked.map.get(`ev_${name}`)
     if (!Number.isInteger(addr) || !Number.isInteger(target) || addr<layout.ddr[0] || addr>=layout.ddr[1]-5)
       throw new Error(`Invalid Syntakt event ${name}`)

@@ -45,10 +45,12 @@ def check_module_composition(report):
     sources={Path(path).parent.name
               for path in report.get('source_sha256', {}) if Path(path).name=='mod.json'}
     if 'beat-repeat-st' in sources:expected.add('br_module')
+    if 'perffx-st' in sources:expected.add('perffx_module')
     if 'comp-st' in sources:expected.add('comp_module')
     if 'kitload-st' in sources:expected.add('kitload_module')
     actual=set(report['modules'])
     assert len(actual)==len(report['modules'])
+    assert not {'br_module','perffx_module'} <= actual
     if 'state_service_module' in actual:
         expected.add('state_service_module')
         for consumer in ('playhead_module','lfo3_module','arp_module'):
@@ -73,7 +75,7 @@ def verify(stock_path, folder, previous=None):
         count += 1
 
     manifest = json.loads((ROOT / 'mods/core-st/mod.json').read_text())
-    assert manifest['os'] == '1.42' and len(manifest['sites']) == 152
+    assert manifest['os'] == '1.42' and len(manifest['sites']) == 154
     for path in sorted((ROOT / 'mods').glob('*-st/mod.json')):
         definition = json.loads(path.read_text())
         assert definition['os'] == '1.42'

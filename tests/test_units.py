@@ -1018,8 +1018,8 @@ def test_os142_bank_allows_only_declared_optional_modules():
     with_state=deepcopy(fast);with_state['modules'].insert(3,'state_service_module')
     check_module_composition(with_state)
     repeat=deepcopy(with_state)
-    repeat['modules'].append('br_module')
-    repeat['source_sha256']={'mods/beat-repeat-st/mod.json':'repeat'}
+    repeat['modules'].append('perffx_module')
+    repeat['source_sha256']={'mods/perffx-st/mod.json':'perffx'}
     check_module_composition(repeat)
     bad=[]
     for module in ('recorder_module','st_subtype_module','sp_sampler_input_module'):
@@ -1028,8 +1028,10 @@ def test_os142_bank_allows_only_declared_optional_modules():
         report=deepcopy(new);report['modules'].append(module);bad.append(report)
     report=deepcopy(old);report['modules'].append('st_subtype_module');bad.append(report)
     report=deepcopy(fast);report['modules'].append('state_service_module');bad.append(report)
-    report=deepcopy(repeat);del report['source_sha256']['mods/beat-repeat-st/mod.json'];bad.append(report)
-    report=deepcopy(repeat);report['modules'].remove('br_module');bad.append(report)
+    report=deepcopy(repeat);del report['source_sha256']['mods/perffx-st/mod.json'];bad.append(report)
+    report=deepcopy(repeat);report['modules'].remove('perffx_module');bad.append(report)
+    report=deepcopy(repeat);report['modules'].append('br_module')
+    report['source_sha256']['mods/beat-repeat-st/mod.json']='legacy';bad.append(report)
     for report in bad:
         try:check_module_composition(report)
         except AssertionError:pass
@@ -1306,6 +1308,9 @@ def test_high_ram_windows_stay_in_the_retired_blob():
     assert v['_UPPER'] < v['_END']
     assert v[''] <= v['_RECORDER'] < v['_RECORDER_END'] <= v['_CORE'] and not v['_RECORDER'] & 0xffff
     assert v['_RECORDER_END'] - v['_RECORDER'] == 2 * 60 * 48000
+    assert v['_UPPER'] <= v['_PERFFX'] < v['_PERFFX_TAKE'] < v['_PERFFX_END'] <= v['_END']
+    assert v['_PERFFX_TAKE'] - v['_PERFFX'] == v['_PERFFX_END'] - v['_PERFFX_TAKE'] == 10 * 1024**2
+    assert (v['_PERFFX_TAKE'] - v['_PERFFX']) // 8 >= 3 * 4 * 96000  # two bars plus phase at 30 BPM
     sites = {int(s['addr'], 16): s.get('target') for s in
              json.load(open(os.path.join(root, 'mods/core-st/mod.json')))['sites'] if 'addr' in s}
     assert sites.get(0x4008287a) == 'core_pool_blob'      # the builder's only call

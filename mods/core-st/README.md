@@ -1,7 +1,8 @@
-# Syntakt core 2.14.0
+# Syntakt core 2.15.0
 
-Host API 26 adds [MAIN output replacement](../../docs/ADAPTING.md#syntakt-core-214-main-output-replacement).
-[Beat Repeat](../beat-repeat-st/) captures the native USB MAIN PCM and can
+Host API 27 adds `usb_sram_lent`, the [USB SRAM lender](#usb-sram-lender-usb-sramc-usb-srams)'s state.
+Host API 26 adds [MAIN output replacement](../../docs/ADAPTING.md#syntakt-core-215-main-output-replacement).
+[Performance FX's Beat Repeat](../perffx-st/beat-repeat/) captures the native USB MAIN PCM and can
 replace a complete USB and codec MAIN block while native gains, sequencing,
 FX and the other output channels advance. Recorder preview and reduced
 project audio bypass the output events. The optional cached claim lets a
@@ -9,6 +10,120 @@ subscriber provide scratch storage for settled ranges of the native smoother.
 
 Holding TRK skips the MainScreen timer's periodic redraw at `4003170a`.
 Input, view transitions, LEDs and other redraw paths continue to run.
+
+**CPU A in System info always measures.** The AUDIO meter (`audio-meter.s`)
+times every block for 16,384 blocks after each System info query, not only
+while that query is in the mailbox, and its reply's word 46 is now the arming
+epoch. The sample cursors (`core_pool_cursor_tick`) leave System info the next
+turn of the mailbox when it asks for it (bit 8 of the owner word,
+`CORE_POOL_QUERY_WAITING` in sample-pool.h). With the waveform page of an SP
+machine open, A used to read `--%` or low; see
+[System info 1.3.1](../system-info-st/README.md#131-a-always-measures).
+
+### USB SRAM lender (`usb-sram.c`, `usb-sram.s`)
+
+OS 1.42 keeps MAIN SRAM `80008000..8000c100` (16,640 bytes) for its
+OVERBRIDGE (USB driver 6) and USB AUDIO/MIDI (driver 5) buffers. The boot
+image leaves it zero, both drivers clear it when they start, and the USB MIDI
+driver (2) never touches it: static reading of the drivers, and maps taken on
+the unit with each mode connected and in use
+([examples/usb-sram-probe-st](../../examples/usb-sram-probe-st/README.md)).
+The USB AUDIO/MIDI driver allocates from five rings that end at `800096ff`
+(32 x 64 bytes at `80008000`, 16 x 64 at `80008800` and `80008c00`,
+16 x 56 at `80009000` and `80009380`: the bounds are constants in its code,
+and the unit's map in that mode stops there too); only OVERBRIDGE uses the
+rest.
+
+From the UI tick (200 ticks after boot, then 50 quiet ticks with the same
+driver and no USB start), the core copies pieces of the per-block stock
+audio code into the window that the current driver (`405d44a4`) leaves:
+
+| USB CONFIG | plan | window |
+|---|---|---|
+| USB MIDI (any driver but 5 or 6) | `usb-sram-plan.h` | `80008000..8000c100`, 16,640 bytes |
+| USB AUDIO/MIDI (5) | `usb-sram-plan-audio.h` | `80009700..8000c100`, 10,752 bytes |
+| OVERBRIDGE (6) | none | |
+
+A change of driver seen by the tick gives the window back; after a quiet
+spell the next lend uses the new driver's plan. `tools/build_st_usb_sram_plan.py`
+writes both plans (`--window 80009700:8000c100 --name audio --budget 10700`
+for the second) from emulator profiles of the core and a full bank playing:
+
+- A **piece** is a run of stock instructions that ran at interrupt level 5,
+  with up to `--gap` cold bytes between hot runs, a jump table kept whole
+  with its cases. It is copied byte for byte from DDR, so the core's and the
+  bank's code patches inside it come along.
+- **Fixups** rewrite its PC-relative branches, calls and code addresses in the
+  copy (same length): a target in a piece gets the copy's displacement, any
+  other goes through a **stub** (`jmp abs.l`) after the piece, and a piece
+  that can fall through ends with a stub to the next DDR instruction. A fixup
+  whose DDR instruction is no longer the stock one (a mod patched it) is left
+  out: the module's bytes stay.
+- The copy is entered from the stock `jsr/jmp abs.l` that ran only at level 5
+  (**roots**) and from the core's operands listed beside them
+  (`core_usb_refs_*`: the jumps back from its hooks). An entry from any other
+  DDR code runs the DDR original, which stays intact, so pieces are chosen for
+  the misses of the entries that reach the copy, not for their own misses.
+- No piece boundary comes within 6 bytes of a bank patch or a native site;
+  the plan carries a hash of the stock bytes around each boundary (the core's
+  own sites left out). If a bank patched across one, nothing is lent
+  (`refused` counts it).
+
+Core 2.15.0's plans (`--gap 32`): USB MIDI 44 pieces, 103 fixups, 78 stubs,
+8 roots, 16,596 of 16,640 bytes; USB AUDIO/MIDI 19 pieces, 50 fixups, 33
+stubs, 9 roots, 10,688 of 10,752 bytes. Host API 27 publishes which plan is
+lent (1 USB MIDI, 2 USB AUDIO/MIDI, 0 none), and ICACHE LOCK 0.2 then locks
+the lines that miss most in that state.
+
+The OVERBRIDGE and AUDIO/MIDI starts run in the USB interrupt (level 4) and
+call the clears at `40003960`/`40004434` (each clears the whole
+`80008000..8000c100`); those two calls now go through
+`core_usb_reclaim_ob`/`_audio`, which, with every interrupt masked, give the
+window back (restore the operands they changed) before the clear runs. In
+USB AUDIO/MIDI mode a start (the computer configuring the device again)
+gives the window back the same way, and the tick lends it again after a
+quiet spell. Only
+code of the MAIN audio interrupt (level 5) enters the copy, so none of it can
+be running when the window is reclaimed. The copy is compared with the DDR
+original 256 bytes a tick (the rewritten fields against the stock
+instruction); a difference (a later code patch) gives the window back and
+copies again. The core's writes to its native sites inside a piece are
+mirrored into the copy at once (`core_event_publish`), only the bytes that
+change: its aligned longs can also hold part of a neighbouring rewritten
+field (the PUBLISH hook's long at `400a4b54` holds the low half of the
+`jsr 0x4011942a` at `400a4b50`), which the copy keeps. A change inside such
+a field gives the window back. The first 2.15.0 test builds copied the long
+whole: a project whose mods turned the PUBLISH hook on sent that `jsr` to
+`8000942a` (EXCEPTION V04 on the unit, at load or at PLAY).
+
+Measured in the emulator's cache model, the default project playing, no Perf
+FX, each with the I-cache lock chosen for it:
+
+| | MAIN |
+|---|---|
+| without the lender | 71.2 % |
+| two fixed blocks (`4008e424..40090442`, `40095664..4009772a`; first 2.15.0 test build, about −7 points on the unit) | 53.6 % |
+| the USB MIDI plan, window full | 49.0 % (15,000 bytes: 51.0 %; `--gap 8`: 51.1 %, `--gap 64`: 51.7 %) |
+| the USB AUDIO/MIDI plan (a build that lends it with driver 2; the emulator has no USB) | 56.0 % |
+
+The model overstates a miss; the unit's saving has been about 0.4 of the
+model's. In the emulator, nothing ran in the window below interrupt level 5
+during boot, PLAY, page changes, Perf FX and STOP/PLAY, and MAIN output is
+bit-exact with the window given back. OVERBRIDGE and USB AUDIO/MIDI run
+exactly as before.
+
+To make a new plan (the OS 1.42 file in `$SYNTAKT_STOCK`; analog-emu with
+`tools/stock-profile/analog-emu-usb-sram.patch`, a core and full bank built
+with the lender's window left unused, `--poke 405d44a4=6` keeps it so):
+an `XPROF_CACHE` profile without `XPROF_ILOCK` (`--profile`), an `XPROF_XB`
+run (`--xb`), `XPROF_EDGES` runs with `--break` while playing and while using
+the pages (`--edges`, repeatable), and `XPROF_DUMP` of `40000400` (3,442,640
+bytes, `--patched`), `44000000` and `46000000` (`--code`). Then build, check
+bit-exactness and IPL in the emulator, and take ICACHE LOCK's lent table from
+a lent profile (`tools/stock-profile/gen_lock_table.py ... icache_lock_tags_lent`;
+`icache_lock_tags_lent_audio` from a build that lends the AUDIO plan).
+
+## Core 2.14.0
 
 **Pool samples named by content.** The project's pool record has a version 2:
 positions 1..64 are stock 1..64 and are no longer stored, and the 256 bytes

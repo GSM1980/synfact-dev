@@ -29,7 +29,15 @@ core_usb_main_table:
 2:      tst.l core_main_output_replacing
         beq.s 3f
         | The final output owner publishes both pairs after the mixer.
-        move.l #0x4008fc1c,(%sp)
+.Lur0:  move.l #0x4008fc1c,(%sp)
         rts
 3:      lea 0x80004760,%a4
         rts
+
+| Operands that name the audio blocks the USB SRAM lender copies (usb-sram.c).
+        .section .rodata,"a"
+        .globl core_usb_refs_usb_main
+        .align 2
+core_usb_refs_usb_main:
+        .long .Lur0+2
+        .long 0

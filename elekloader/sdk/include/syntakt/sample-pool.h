@@ -44,6 +44,11 @@ void core_pool_stock_changed(pool_u32 address);
 #define CORE_POOL_MAGIC 0x45505331u
 extern const unsigned char core_pool_image[];
 extern unsigned int core_pool_boot_pages,core_pool_busy;
+/* The mailbox's owner (host API query_owner): 0 free, 1 the sample cursors,
+ * 2 System info. Core 2.15: System info ORs in CORE_POOL_QUERY_WAITING when it
+ * finds the cursors' query there; the cursors then post no new query until
+ * System info has taken its turn. */
+#define CORE_POOL_QUERY_WAITING 0x100u
 int core_pool_available(void);
 int core_pool_ready(void);
 int core_pool_valid(const pool_u8 *project);

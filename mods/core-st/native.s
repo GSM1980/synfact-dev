@@ -49,7 +49,7 @@ core_native_\name:
         OBSERVE publish,3,%a2
         lea 0x80004688,%a4
         clr.l %d5
-        jmp 0x400a4b5e
+.Lur0:  jmp 0x400a4b5e
 
         .globl core_native_immediate
 core_native_immediate:
@@ -80,7 +80,7 @@ core_native_type:
         bne.s 6f
 7:
         .byte 0x71,0x19,0xe1,0x88,0x31,0x40,0x00,0x3e
-        jmp 0x400a4c4e
+.Lur1:  jmp 0x400a4c4e
 6:
         | Bytes 18/19: subscribed digital tracks / every cursor (modules.c).
         | d0 is free: both the stock replay and the active path overwrite it.
@@ -105,13 +105,13 @@ core_native_type:
         lea 1(%a1),%a1
         lsl.l #8,%d0
         move.w %d0,62(%a0)
-        jmp 0x400a4c4e
+.Lur2:  jmp 0x400a4c4e
 core_native_src_type:
         tst.b core_native_interest+4
         bne.s 6f
 7:
         .byte 0x71,0x2b,0x0d,0xa0,0x72,0x25,0xb2,0x80
-        jmp 0x400a4d16
+.Lur3:  jmp 0x400a4d16
 6:
         | Bytes 18/19: subscribed digital tracks / every cursor (modules.c).
         | d0 is free: both the stock replay and the active path overwrite it.
@@ -136,7 +136,7 @@ core_native_src_type:
         lea 16(%sp),%sp
         moveq #0x25,%d1
         cmp.l %d0,%d1
-        jmp 0x400a4d16
+.Lur4:  jmp 0x400a4d16
 
         .globl core_native_sound_set,core_native_machine_select
 core_native_sound_set:
@@ -224,7 +224,7 @@ core_native_modulation:
         jmp (%a0)
 3:      lea -60(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
-        jmp 0x40097b7c
+.Lur5:  jmp 0x40097b7c
 | LFO subscribers receive the native call's {working, tempo, trigs} (0.12.14).
 core_native_lfo:
         tst.l core_audio_idle_active
@@ -243,4 +243,14 @@ core_native_lfo:
         jmp (%a0)
 4:      lea -64(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
-        jmp 0x40119432
+.Lur6:  jmp 0x40119432
+
+| Operands into stock audio code the USB SRAM lender may point at its copy
+| (usb-sram.c): the code above runs only in the MAIN audio interrupt.
+        .section .rodata,"a"
+        .globl core_usb_refs_native
+        .align 2
+core_usb_refs_native:
+        .long .Lur0+2,.Lur1+2,.Lur2+2,.Lur3+2
+        .long .Lur4+2,.Lur5+2,.Lur6+2
+        .long 0

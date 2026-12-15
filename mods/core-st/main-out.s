@@ -26,4 +26,13 @@ core_main_out_table:
         addq.l #8,%sp
         bra.s 1b
 2:      movea.l (%sp)+,%a2
-3:      jmp 0x40006f36
+3: .Lur0:  jmp 0x40006f36
+
+| Operands into stock audio code the USB SRAM lender may point at its copy
+| (usb-sram.c): the code above runs only in the MAIN audio interrupt.
+        .section .rodata,"a"
+        .globl core_usb_refs_main_out
+        .align 2
+core_usb_refs_main_out:
+        .long .Lur0+2
+        .long 0

@@ -1,0 +1,5 @@
+{
+  "id": "usb-sram-probe-st", "version": "0.1", "license": "GPL-2.0-or-later",
+  "title": "USB SRAM probe", "device": "syntakt", "os": "1.42",
+  "sources": ["main.c", "menu.s"], "smz_module": {"descriptor": "usb_sram_probe_module"}
+}

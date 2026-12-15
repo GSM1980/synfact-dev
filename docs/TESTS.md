@@ -2,10 +2,31 @@
 
 # Tests
 
-Beat Repeat 0.6 / core 2.14: the [module README](../mods/beat-repeat-st/README.md#integration-tests-and-build)
+Performance FX 0.6 / core 2.15: the [Beat Repeat notes](../mods/perffx-st/beat-repeat/README.md#integration-tests-and-build)
 lists the linked USB and physical output checks, the standalone engine bench,
 and the analog-emu comparisons for the linked mixer, USB stem scaling, stereo
 FX sends, release PCM and physical EMAC state.
+
+Performance FX 0.8 (page 2, MASHUP): `python tests/test_st_perffx_mashup.py
+[--cc clang]` runs the engine's host test twice, rendered by runs (with
+its copy fast path) and frame by frame, and requires the same output; `tools/bench_st_perffx_mashup.py
+--out <new folder>` counts its ColdFire instructions a block on cfbench
+(CFBENCH, SGDK_BIN); `python tests/test_st_perffx_mashup_steady.py --out
+<new folder>` requires the steady block in assembly (`mashup/steady.s`) to
+match the C and frame-by-frame rendering on cfbench, and `beat-repeat/hot.s`'s
+grid phase the C one; `python tests/test_st_perffx_kitsets.py --cc <i686
+clang>` checks the arrow sets' record in the Kit and its lifecycle. See
+[MASHUP](../mods/perffx-st/mashup/README.md#tests).
+
+A bank with Performance FX has one more native subscriber, and it comes first
+(it takes the keys first). Give `test_st_common_regressions.py` a
+`--previous-build` with Performance FX in the same place: against a bank
+without it, `test_st_lfo3_activity_emu.py` measures each LFO dispatch 6
+instructions dearer (`core_event_native` skips `pf_native`: `tst`, `beq`,
+`move`, `beq`, `lsr`, `bcc`) and each route rebuild walks one more subscriber,
+and its "no more instructions" checks refuse that. The test models Perf FX's
+real initializer (no interest until an effect is on) and reads POLY's route
+bit from the bank's order.
 
 Core 2.7: `tests/test_st_menu_events.py [--as AS --ld LD] [--stock STOCK]`
 checks the PATTERN menu events' manifest entries, SMZ event numbers 16/17,
@@ -192,6 +213,17 @@ bridge and a site whose byte is 0 keeps what it held (no unlink at run time);
 no other byte around them changes; and `core_event_publish` runs only when a
 site changes. It fails on 2.12.2, which never unlinks, and on 2.12.3/2.13.0,
 which unlink at run time.
+
+Core 2.15.0 / System info 1.3.1: `test_st_audio_meter_emu.py --cfbench
+<cfbench>` assembles the AUDIO meter (`audio-meter.s`) alone and drives
+`audio_enter`/`audio_exit` block by block with the mailbox and DTIM0: a valid
+request arms the timing, blocks under the sample cursors' query are still
+timed, the timing lapses after its last armed block, and every untimed block
+followed by a request starts a new epoch, which the replies carry.
+`test_st_system_info.py` checks that every reply adds to the window, a window
+without one holds the reading, epochs, and the mailbox turn (owner bit 8);
+`test_st_pool.c` (the regressions' `project-pool`) checks that the cursors
+leave System info its turn.
 
 Each suite takes its input files from environment variables or arguments. A
 test whose input files are not given is skipped, not passed: say which ran.
@@ -786,6 +818,14 @@ that hide a setup/check overhead by benchmarking only an unchanged loop.
 - the whole-frame PCM loops (fractions 0 a third of the time) and a count at
   a pitch off unity.
 
+For samplers-st 1.6.3 it also runs, on the target: the zero-crossing search
+(its two-pairs-an-iteration loop) against 1.6.2's per-frame tests on random
+signals, one long enough for the 2040-frame radius, with the instructions of
+one point with no crossing in reach; and one block inside a loop crossfade,
+the runs against the per-sample model. `check_pcm` places the cursor inside
+a crossfade half the time. `tests/test_st_samplers.c` checks the search and
+`sp_snap`'s kept points against 1.6.2's search on the host.
+
 `tests/test_st_stereo_engine_emu.py` (Unicorn) runs the chain end and the
 multimode entry with stand-ins: the version-2 directory install (none on
 version 1), mono and stereo dispatch, the drive state kept, R zeroed when a
@@ -987,6 +1027,37 @@ zero errors in both. Negative controls skip zero-interest registration
 Heap/mutex and other initializers are boundary doubles. It does not measure
 physical CPU, scheduler/DMA or complete boot. See
 [the diagnostic example](../examples/idle-bisect-st/README.md).
+
+`tests/test_st_usb_sram_probe.py --cc <m68k gcc>` compiles the USB SRAM
+probe ([its README](../examples/usb-sram-probe-st/README.md)) and runs it in
+Unicorn with a fake MAIN SRAM: it never writes SRAM, marks the 64-byte cells
+that changed and those that held data, draws them on its two map pages and
+handles YES/NO/page keys. It does not run USB or the OS.
+
+`tests/test_st_usb_sram_lender.py --cc <m68k gcc> [--build <core-st out folder>]`
+compiles the core's USB SRAM lender (`mods/core-st/usb-sram.c`/`.s`) with a
+small fake plan (two pieces, fixups of the three kinds, stubs, two stock call
+sites), a smaller one for USB AUDIO/MIDI (one piece above that driver's
+rings) and fake core operands, and runs it in Unicorn: nothing lent before
+the settle/quiet ticks or while USB driver 5/6 is current; a lend copies the
+pieces, writes the stubs, applies the fixups whose DDR instruction is stock
+(a module's bytes stay) and points every listed stock site and core operand
+at the copy (an unlisted one stays); the core's native-site writes are
+mirrored; a changed original gives the window back and copies again; the two
+reclaim stubs give it back before the stock clear, and so does the tick when
+driver 5/6 appears; a mirrored long that also holds part of a fixup's field
+keeps the copy's field, and a change inside the field gives the window back;
+with driver 5 the AUDIO plan is lent to its own window and nothing below it
+is written, a change of driver gives the window back and the next lend uses
+the new driver's plan, and that driver's start gives it back too; an operand changed by someone else is left alone; a
+reclaim during the copy stops it; a patch across a piece's end makes it lend
+nothing; the interrupt mask is restored. With `--build` it checks both real
+plans against the built `main.bin` (the AUDIO plan's window starting at
+`80009700`): pieces and stubs fit the window without
+overlap, every fixup names the stock instruction or one under a core site,
+every root is a stock `jsr/jmp abs.l` into a piece, and it lists the core's
+absolute operands into pieces that are not in `core_usb_refs_*`. It does not
+run USB, the OS or the audio code (the emulator checks in the core README).
 
 The same test accepts repeated `--variant <T/U bank>` for the complementary
 groups made by `split_st_idle_bisect.py`. It independently checks every

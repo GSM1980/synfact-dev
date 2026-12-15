@@ -381,7 +381,7 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
     # The linked core's own safe-boot record writes, executed (core 1.7.1): the
     # path core 1.7 crashed on at its first trial boot. Needs Unicorn.
     if unicorn_python:
-        if 'br_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+        if 'perffx_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
             run('Beat Repeat USB output (Unicorn)',[
                 unicorn_python,'-B','tests/test_st_usb_main_emu.py',out])
             run('Beat Repeat physical output (Unicorn)',[

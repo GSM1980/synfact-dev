@@ -28,4 +28,9 @@
                                            * 2026-11-03); a build that used up to 8000ffde
                                            * hung at boot. Nothing above this: unverified. */
 #define ST_SRAM_TAIL1_END 0x80010000u    /* ... the tail's end */
+/* OVERBRIDGE/USB AUDIO/MIDI buffers. Core 2.15.0 lends them to stock audio
+ * code while the USB driver is neither of those (mods/core-st/README.md, USB
+ * SRAM lender). Not for modules. */
+#define ST_SRAM_USB 0x80008000u
+#define ST_SRAM_USB_END 0x8000c100u
 #endif

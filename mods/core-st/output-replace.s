@@ -24,9 +24,11 @@ core_output_\name:
         pea \bus
         tst.l core_main_output_replacing
         bne.s 1f
+core_usbref_\name\()_call:
         jmp \callsite
 1:      moveq #\tracks,%d0
         bsr.w advance_output_gains
+core_usbref_\name\()_cont:
         jmp \continuation
         .endm
 
@@ -51,31 +53,31 @@ core_output_combine:
         bne.s 1f
         pea -496(%a6)
         pea -504(%a6)
-        jmp 0x4008fbb8
-1:      lea 0x4008ef42,%a3           | later scaling of the analog FX bus
-        jmp 0x4008fbec
+.Lur0:  jmp 0x4008fbb8
+1: .Lur1:  lea 0x4008ef42,%a3           | later scaling of the analog FX bus
+.Lur2:  jmp 0x4008fbec
 core_output_scale_direct:
         pea 0x8000dfd0
         tst.l core_main_output_replacing
         bne.s 1f
-        jmp 0x4008fc66
-1:      jmp 0x4008fc68
+.Lur3:  jmp 0x4008fc66
+1: .Lur4:  jmp 0x4008fc68
 core_output_dac_main:
         tst.l core_main_output_replacing
         bne.s 1f
-        jmp 0x400955f8                | displaced call, same return frame
+.Lur9:  jmp 0x400955f8                | displaced call, same return frame
 1:      lea 20(%sp),%sp              | return PC and four native arguments
-        jmp 0x4008fde2
+.Lur5:  jmp 0x4008fde2
 
 | The per-track USB PCM can also feed the next native input block. Keep
 | generating every channel, using the exact constant-gain form when possible.
         .globl core_output_stems
 core_output_stems:
-        move.l #0x4008ff34,%d4
+.Lur6:  move.l #0x4008ff34,%d4
         tst.l core_main_output_replacing
         beq.s 1f
         move.l #core_output_stem_constant,%d4
-1:      jmp 0x4008fe0e
+1: .Lur7:  jmp 0x4008fe0e
 
         .macro STEM_GROUP
         msac.l %d2,%d1,(%a0)+,%d2,%acc0
@@ -126,7 +128,7 @@ core_output_stem_constant:
         movem.l %d0-%d3/%a0-%a1,48(%a2)
         movem.l %d0-%d3/%a0-%a1,72(%a2)
         bra.s 4f
-3:      jmp 0x4008ff34
+3: .Lur8:  jmp 0x4008ff34
 4:      movem.l (%sp),%d2-%d3/%a2
         lea 12(%sp),%sp
         rts
@@ -153,7 +155,7 @@ core_output_stem_constant:
 core_output_smooth:
         tst.l core_main_output_replacing
         bne.s .Lchoose_smoother
-        jmp 0x400979ca
+.Lur10:  jmp 0x400979ca
 .Lchoose_smoother:
         move.l core_smoother_cache,%d0
         beq.s core_output_smooth_unrolled
@@ -184,7 +186,7 @@ core_output_smooth_unrolled:
         subq.l #1,%d3
         bne.w 1b
         SMOOTH_PAIR
-        jmp 0x40097a28               | final packed pair and native overrides
+.Lur11:  jmp 0x40097a28               | final packed pair and native overrides
 
 | Observe one 16-pair group per block. Certify it only if the real EMAC
 | left its state unchanged and produced the packed targets. A hit checks
@@ -277,7 +279,7 @@ core_output_smooth_unrolled:
         .endr
         movem.l (%sp),%d7/%a4-%a5
         lea 20(%sp),%sp
-        jmp 0x40097a28
+.Lur12:  jmp 0x40097a28
 
 .Lprobe_group:
         move.l %d0,4(%a4)
@@ -324,3 +326,16 @@ core_main_output_replacing:
         .skip 4
 core_smoother_cache:
         .skip 4
+
+| Operands that name the audio blocks the USB SRAM lender copies (usb-sram.c).
+        .section .rodata,"a"
+        .globl core_usb_refs_output_replace
+        .align 2
+core_usb_refs_output_replace:
+        .long core_usbref_adc_r_call+2,core_usbref_adc_r_cont+2,core_usbref_adc_l_call+2,core_usbref_adc_l_cont+2
+        .long core_usbref_direct_r_call+2,core_usbref_direct_r_cont+2,core_usbref_direct_l_call+2,core_usbref_direct_l_cont+2
+        .long .Lur0+2,.Lur1+2,.Lur2+2,.Lur3+2
+        .long .Lur4+2,.Lur5+2,.Lur6+2,.Lur7+2
+        .long .Lur8+2,.Lur9+2,.Lur10+2,.Lur11+2
+        .long .Lur12+2
+        .long 0

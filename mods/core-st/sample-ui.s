@@ -18,4 +18,12 @@ core_main_mix_table:
         lea 20(%sp),%sp
         pea -296(%a6)
         pea 0x8000e0f0
-        jmp 0x4008fb86
+.Lur0:  jmp 0x4008fb86
+
+| Operands that name the audio blocks the USB SRAM lender copies (usb-sram.c).
+        .section .rodata,"a"
+        .globl core_usb_refs_sample_ui
+        .align 2
+core_usb_refs_sample_ui:
+        .long .Lur0+2
+        .long 0

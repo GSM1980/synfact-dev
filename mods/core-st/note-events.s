@@ -38,9 +38,9 @@ note_immediate:
 note_stock:
         move.l 36(%a2),%d0
         moveq #1,%d1
-        jmp 0x400a42bc
+.Lur0:  jmp 0x400a42bc
 note_consumed:
-        jmp 0x400a4796
+.Lur1:  jmp 0x400a4796
 
 | OS 1.42 pitch writes. D0 is the clamped note in Q16 and D2 the track.
 | Preserve the integer note in the event and the stock register contracts.
@@ -63,3 +63,12 @@ note_consumed:
         .endm
         pitch_bias core_note_pitch_a0,%a0,0x400a4440
         pitch_bias core_note_pitch_a1,%a1,0x400a44ea
+
+| Operands into stock audio code the USB SRAM lender may point at its copy
+| (usb-sram.c): the code above runs only in the MAIN audio interrupt.
+        .section .rodata,"a"
+        .globl core_usb_refs_note_events
+        .align 2
+core_usb_refs_note_events:
+        .long .Lur0+2,.Lur1+2
+        .long 0

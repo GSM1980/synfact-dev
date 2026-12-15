@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "2.14.0",
+  "version": "2.15.0",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -68,7 +68,9 @@
     "pitch-hook.s",
     "usb-main.s",
     "main-out.s",
-    "output-replace.s"
+    "output-replace.s",
+    "usb-sram.c",
+    "usb-sram.s"
   ],
   "defsym": {
     "DRAWALL": "0x40100992",
@@ -842,7 +844,9 @@
       "stock": "203c4005bafa",
       "op": "keep2",
       "target": "core_project_load"
-    }
+    },
+    {"addr":"0x40003960","stock":"4eb94000398c","op":"jsr","target":"core_usb_reclaim_ob"},
+    {"addr":"0x40004434","stock":"4eb9400039a0","op":"jsr","target":"core_usb_reclaim_audio"}
   ],
   "collections": {
     "ev_tick": 4,
@@ -907,6 +911,11 @@
       "event": "ev_tick",
       "fn": "core_machine_tick",
       "order": 50
+    },
+    {
+      "event": "ev_tick",
+      "fn": "core_usb_sram_tick",
+      "order": 45
     }
   ],
   "resources": {

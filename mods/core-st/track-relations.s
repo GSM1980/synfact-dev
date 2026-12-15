@@ -51,7 +51,7 @@ core_relation_mask:
         lea 24(%sp),%sp
 .Lrelation_mask_stock:
         tst.l %d7
-        jmp 0x400a42f6
+.Lur0:  jmp 0x400a42f6
 
 | A2 native clone. Restore the original saved SR for the stock list splice.
 core_relation_event:
@@ -103,3 +103,12 @@ core_relation_ui_mask:
         lea 12(%sp),%sp
         move.l 20(%sp),%d1
         jmp 0x4001012a
+
+| Operands into stock audio code the USB SRAM lender may point at its copy
+| (usb-sram.c): the code above runs only in the MAIN audio interrupt.
+        .section .rodata,"a"
+        .globl core_usb_refs_track_relations
+        .align 2
+core_usb_refs_track_relations:
+        .long .Lur0+2
+        .long 0

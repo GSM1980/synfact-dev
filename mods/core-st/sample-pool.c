@@ -623,14 +623,18 @@ CORE_HOT void core_pool_cursor_tick(void)
     if(state->query){
         seq=state->query;
         if(m[6]>>16!=seq){if(++state->query_age<8)return;
-            state->query=0;core_pool_query_owner=0;zero(state->cursors,sizeof(state->cursors));
+            state->query=0;core_pool_query_owner&=CORE_POOL_QUERY_WAITING;zero(state->cursors,sizeof(state->cursors));
             zero(state->marks,sizeof(state->marks));return;}
         if((m[6]&65535u)==1){sum=seq;
             for(i=0;i<144;i++){values[i]=m[8+i];sum+=values[i];}
             if(sum==m[7] && m[6]==(seq<<16|1u)){
                 cp(state->cursors,values,sizeof(state->cursors));cp(state->marks,values+64,sizeof(state->marks));}}
-        state->query=0;core_pool_query_owner=0;return;
+        state->query=0;core_pool_query_owner&=CORE_POOL_QUERY_WAITING;return;
     }
+    /* Core 2.15: System info found the mailbox ours and asked for the next
+     * turn (owner bit 8); leave it the mailbox until it has posted its query,
+     * so its AUDIO readings keep coming while a waveform page is open. */
+    if(core_pool_query_owner&CORE_POOL_QUERY_WAITING)return;
     /* System info and PCM writes share this mailbox. Never replace a pending
      * request, and never wait in a UI idle callback. */
     if(m[0] && m[1]>>16 && m[6]>>16!=m[1]>>16)return;

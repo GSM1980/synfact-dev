@@ -20,4 +20,13 @@ core_pitch_hook:
         lea 16(%sp),%sp
 .Lpitch_stock:
         move.l 0x43bdd4c8,%d0
-        jmp 0x400a4bbe
+.Lur0:  jmp 0x400a4bbe
+
+| Operands into stock audio code the USB SRAM lender may point at its copy
+| (usb-sram.c): the code above runs only in the MAIN audio interrupt.
+        .section .rodata,"a"
+        .globl core_usb_refs_pitch_hook
+        .align 2
+core_usb_refs_pitch_hook:
+        .long .Lur0+2
+        .long 0

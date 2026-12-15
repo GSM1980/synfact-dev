@@ -101,7 +101,7 @@ core_render_in_table:
         lea 16(%sp),%sp
         link %a6,#-164
         movem.l %d0-%a5,(%sp)
-        jmp 0x400a38d6
+.Lur0:  jmp 0x400a38d6
 core_render_out:
         .globl core_render_out_table
 core_render_out_table:
@@ -121,8 +121,17 @@ core_render_out_table:
         beq.s 3f
         add.l %d0,core_clock+16
 3:      movem.l -164(%a6),%d0-%a5
-        jmp 0x400a551e
+.Lur1:  jmp 0x400a551e
 
         .section .bss
         .balign 4
 core_clock: .skip 32                   | +24 longest IRQ, +28 IRQs (core 2.12)
+
+| Operands into stock audio code the USB SRAM lender may point at its copy
+| (usb-sram.c): the code above runs only in the MAIN audio interrupt.
+        .section .rodata,"a"
+        .globl core_usb_refs_accounting
+        .align 2
+core_usb_refs_accounting:
+        .long .Lur0+2,.Lur1+2
+        .long 0

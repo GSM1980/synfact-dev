@@ -238,8 +238,13 @@ clipper, with a gain from row word `0x19` (`params[0x0b]`), and makes a stereo
 track's R take the native drive on all eight R buffers ("Stereo tracks"). SP
 GRAIN keeps control 6 hidden at 0 and writes `params[0x1a] = 0` in its update
 (the row is the one the chain reads after the render; mods/grain-st/README.md).
-Other machines whose control 6 is a sound control (SP ONE SHOT's LOOP, SP
-WAVETBL's A.POS, ...) are not checked here.
+Every SMZ machine now keeps that word dry: each reads its control 6 in its
+update and then writes `params[0x1a] = 0` (the stock interrupt copies it from
+MAIN's frame again at the next block's start). SY FM DTONE always did (its
+FDBK); the SP samplers from 1.6.3 (ONE SHOT's LOOP, WERP's and REPITCH's
+BARS, SLICE's GRID), MD KIT from 0.4.1, SY MnM from 0.9.1 and SP WAVETBL from
+0.1.1 (A.POS). A new machine whose control 6 is a sound control does the
+same.
 
 So the track's AMP is the last stage on AUDIO; level and pan are applied on
 MAIN. The drive's clip and the saturating arithmetic of the filters are not
@@ -647,6 +652,16 @@ The track's length is the word at `pattern + 0x499 * t + 969` when the
 pattern's byte at `+0x21379` is set. Otherwise it uses the pattern's
 length at `+0x21374`.
 
+For global straight-grid phase, `800046ec` is the current MAIN audio-frame
+time and `800046e8` the next sequencer deadline. The interrupt advances the
+deadline by 900,000 units at `4008c9d6..4008c9e6`. The master step at
+`43bd83c0`, the tick within that step at `43bd83c2` and the master scale at
+`43bd8468` describe that upcoming tick. The scale indexes the seven native
+step lengths at `401dac58`; see `4008d2de..4008d302` and
+`4008d530..4008d552` for the tick and step advances. A straight quarter has
+24 native ticks. Use the deadline relative to the frame time to locate the
+block between grid lines. Transport `43bd83bc == 1` is running.
+
 The UI copies are the byte arrays at `0x444e3370` (last) and `0x444e337d`
 (next), written in the tick's copy loop starting at `0x4008d1f8`.
 Playhead's adaptations use the two trig sites at `0x4008cf78` and
@@ -704,7 +719,17 @@ Key IDs used here beyond `mods/core-st/README.md`'s: TRK = 2 (MainScreen's key
 switch at `0x40033f0a`, case 2, pushes the TrackSelectionView), UP = 14,
 DOWN = 15, LEFT = 16, RIGHT = 17. SONG MODE = 5, SETTINGS = 6, FX = 7, YES = 12, NO = 13
 (the full list, 1 FUNC to 24..39 TRIG 1..16, follows the key/LED table at
-`0x401d7400`). The main loop builds each KeyEvent (`0x400f970c`, vtable
+`0x401d7400`). That table starts with 48 names in panel order (`1`..`16`, BANK,
+PTN, TRK, FUNC, PATTERN MENU, GLOBAL, FX, TEMPO, RECORD, PLAY, STOP, TRIG,
+SYN, FLTR, AMP, LFO, YES, NO, LEFT, UP, DOWN, RIGHT, PAGE, then the
+encoders A..H and LEVEL/DATA), then their key codes from BANK on, then a
+39-entry list (`0x401d765c`) of each key's LED id for the LED setter
+`40008220(manager, led, mode, palette)` (ids 1..44, checked by
+`40113d6c`): trigs 1..16, BANK 17, PTN 18, TRIG 19, SYN 20, FLTR 21,
+AMP 22, LFO 23, PAGE 24, STOP 25, TEMPO 26, YES 27, NO 28, UP 29, LEFT 30,
+DOWN 31, RIGHT 32, FUNC 33, PATTERN MENU 34, GLOBAL (SETTINGS) 35, FX 36,
+RECORD 37, PLAY 38, TRK 39. Seen on a unit: 35..38 light SETTINGS, FX,
+REC and PLAY; Perf FX 0.8 lights the arrows, 29..32. The main loop builds each KeyEvent (`0x400f970c`, vtable
 `0x401c23f4`; code at +12, flags at +16) at `0x4000b416` from the queued
 message's words, then calls `ev_key` at `0x4000b420`; nothing before the
 views rewrites +16. Flags (tested by `0x400f97b4..0x400f9800`): bit 0
@@ -721,11 +746,11 @@ the tempo's width, rows 55..62 (`0x400f8dac`, y 55 or 56). The active track is `
 
 MainScreen's periodic closure at `0x400316d2` independently polls TRK at
 `0x4003170a` and invalidates the whole OLED at `0x4003171c` whenever the
-key is down. Core 2.14 branches from `0x4003170a` to `0x40031724`.
+key is down. Core 2.15 branches from `0x4003170a` to `0x40031724`.
 Native invalidations for actual view and parameter changes still reach
 the draw gate. The TrackSelectionView's key and LED routines are separate.
 
-### MAIN output taps (OS 1.42, core 2.14)
+### MAIN output taps (OS 1.42, core 2.15)
 
 The pinned OS 1.42 mixer at `4008f242` runs from the render IRQ call at
 `400a5046`. It combines and scales USB MAIN PCM at `8000ded0` before
@@ -739,7 +764,7 @@ and the analog-control send at `400a538a`. The native runtime byte
 `400908c2`. The Beat Repeat tests check the stock scatter, mode query,
 VCA gate and exact PCM conversion using the pinned firmware.
 
-Core 2.14 replaces MAIN after the late gain rows at `4008fb20`, `4008fb70`,
+Core 2.15 replaces MAIN after the late gain rows at `4008fb20`, `4008fb70`,
 `4008fb8c` and `4008fba4`. The rows still commit 32 gain increments each.
 The FX sends run earlier and feed persistent delay, reverb and analog FX
 state. The analog FX codec loop at `4008fcca` continues. The USB packer
@@ -797,7 +822,10 @@ versions ended at `46010000`. In an emulated 2.13.0 boot with a Microtune
 bank, MAIN CPU accesses to the added 64 KiB stayed within the 216 bytes of
 linked BSS there, and the DMA trace reported no access in that window. A
 64-slot sample transfer also left the added window intact. Validation on the
-physical unit is pending.
+physical unit is pending. Performance FX 0.7.0 and later use the following two
+10 MiB windows for stereo history and a frozen take (page 4, MASHUP, reads
+the history and adds none), from `46020000` to
+`46a20000` and from `46a20000` to `47420000` (exclusive ends).
 
 ## 10. Not recorded in this repository
 

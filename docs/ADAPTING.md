@@ -1,6 +1,13 @@
 # How to adapt your mod to the Syntakt
 
-## Syntakt core 2.14: MAIN output replacement
+## Syntakt core 2.15: USB SRAM state
+
+Host API 27 appends `host->usb_sram_lent` at offset 136: nonzero while the
+core's USB SRAM lender runs stock audio code from MAIN SRAM, 1 with USB
+CONFIG set to USB MIDI, 2 with USB AUDIO/MIDI (mods/core-st/README.md). It
+is read-only. ICACHE LOCK reads it to pick its lines.
+
+## Syntakt core 2.15: MAIN output replacement
 
 Host API 26 appends `host->main_output` at offset 132 (`syntakt/output.h`). The module that
 owns both final outputs can claim the block from `ST_EV_RENDER_IN` once it
@@ -185,6 +192,15 @@ what you see when it is broken (section 5 has the fixes).
     in that block runs from the copy too, so it may not be PC-relative and
     may not touch the bytes the copy's fix-ups rewrite. *"PC-relative,
     inside ... copied block"*.
+    The Syntakt core's USB SRAM lender does the same at run time with the
+    pieces `mods/core-st/usb-sram-plan.h` and `usb-sram-plan-audio.h` list
+    (mods/core-st/README.md):
+    a code change of yours there must be absolute, written as a `jmp abs.l`
+    (entry word last) or an absolute operand; the lender's copy check gives
+    the window back and copies again after it, so it lands in the copy a
+    moment later, and a fixup under your bytes is left out. A patch across
+    a piece's first or last byte makes the core lend nothing. A jump of
+    yours back into a piece keeps running DDR.
 11. **Say what you need.** `requires` names the mods yours depends on (always
     `core` for format 2); `conflicts` names the ones it cannot live with.
     *"X requires Y"*.
@@ -696,6 +712,8 @@ MAIN SRAM never misses in cache, which an audio-IRQ module pays for in DDR.
 `<syntakt/sram.h>` names the stock-zero windows and their owners (LFO3's
 kernel and bank, the chorus's state, per-block C code and kernels); each owner checks only its
 own window at init and falls back to DDR, so bank order does not matter.
+`ST_SRAM_USB..ST_SRAM_USB_END` is the stock USB buffer pool that the core lends
+to stock audio code under USB MIDI; it is not for modules.
 
 A large buffer does not come from the native heap. `host->storage->alloc` is
 the stock buddy allocator: 16 MiB, each request rounded up to an aligned power

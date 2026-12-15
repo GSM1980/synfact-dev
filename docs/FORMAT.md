@@ -1,6 +1,6 @@
 # The .elemod format
 
-Core 2.14 adds SMZ module events **18, USB_MAIN** and **19, MAIN_OUT**.
+Core 2.15 adds SMZ module events **18, USB_MAIN** and **19, MAIN_OUT**.
 They use the existing subscription records and bank contract `53594606`.
 Older core parsers reject banks subscribing to either new event.
 

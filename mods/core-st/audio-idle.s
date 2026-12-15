@@ -7,7 +7,7 @@
 core_audio_idle_mix:
         tst.l core_audio_idle_active
         bne.s 1f
-        jmp 0x4008f242
+.Lur0:  jmp 0x4008f242
 1:      moveq #2,%d0
         cmp.l core_audio_idle_active,%d0
         beq.s core_project_idle_mix
@@ -58,5 +58,13 @@ core_project_idle_mix:
         move.l %d0,%acc2
         move.l %d0,%acc3
         move.l #0x80000000,%d3
-        jmp 0x4008fbb0
+.Lur1:  jmp 0x4008fbb0
 core_project_idle_mix_end:
+
+| Operands that name the audio blocks the USB SRAM lender copies (usb-sram.c).
+        .section .rodata,"a"
+        .globl core_usb_refs_audio_idle
+        .align 2
+core_usb_refs_audio_idle:
+        .long .Lur0+2,.Lur1+2
+        .long 0

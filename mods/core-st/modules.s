@@ -8,6 +8,13 @@ core_event_publish:
         movea.l 4(%sp),%a0
         move.w %sr,%d1
         move.w #0x2700,%sr
+        lea -8(%sp),%sp                 | the USB SRAM copy follows the writes
+        movem.l %d1/%a0,(%sp)
+        move.l %a0,-(%sp)
+        jsr core_usb_sram_mirror
+        addq.l #4,%sp
+        movem.l (%sp),%d1/%a0
+        addq.l #8,%sp
 1:      move.l (%a0)+,%d0
         beq.s 2f
         movea.l %d0,%a1

@@ -1,0 +1,712 @@
+Emulator side of tools/build_st_usb_sram_plan.py (core 2.15's USB SRAM plan).
+Applies with `git apply` to analog-emu 4177ad4 with its Syntakt 1.41/1.42
+profile additions (the tree the plan was made in). It adds an exact MAIN
+profile with an instruction/data cache model, independent of
+analog-emu-xprof.patch:
+  XPROF_OUT=f       per-function counts, iline/dline misses, `usbwin` (window
+                    instructions and those run below interrupt level 5)
+  XPROF_CACHE=1     the cache model; XPROF_ILOCK=f locks lines, XPROF_IFREE=f
+                    makes lines never miss (both: hex line numbers, addr>>4)
+  XPROF_XB=1        executed halfwords per code line (`xline`)
+  XPROF_EDGES=f     non-sequential pc pairs and the lowest interrupt level per
+                    line; needs --break (one instruction at a time)
+  XPROF_DUMP=a:n:f  n bytes of memory at hex a, at the end of the run
+  --poke16, --poke-file  16-bit and file writes before the run (analog-emu
+                    has --poke for 32 bits)
+Run with DTEMU_ST142_MODIFIED=1 for a core-patched OS 1.42 file.
+
+diff --git a/src/bin/dtboot.rs b/src/bin/dtboot.rs
+index 54971b0..709bdec 100644
+--- a/src/bin/dtboot.rs
++++ b/src/bin/dtboot.rs
+@@ -113,6 +113,8 @@ fn main() {
+     let mut no_masks = false;
+     let mut watch: Option<u32> = None;
+     let mut pokes: Vec<(u32, u32)> = Vec::new();
++    let mut pokes16: Vec<(u32, u16)> = Vec::new();
++    let mut poke_files: Vec<(u32, String)> = Vec::new();
+     let mut watch_read: Option<(u32, u32)> = None;
+     let mut midi_out_file: Option<String> = None;
+     let mut usb_midis: Vec<(Vec<u8>, u64)> = Vec::new();
+@@ -286,6 +288,16 @@ fn main() {
+                 let h = |t: &str| u32::from_str_radix(t.trim_start_matches("0x"), 16).expect("--poke hex");
+                 pokes.push((h(a), h(x)));
+             }
++            "--poke16" => {
++                let v = it.next().unwrap();
++                let (a, x) = v.split_once('=').expect("--poke16 ADDR=VALUE");
++                let h = |t: &str| u32::from_str_radix(t.trim_start_matches("0x"), 16).expect("--poke16 hex");
++                pokes16.push((h(a), h(x) as u16));
++            }
++            "--poke-file" => {
++                let a = u32::from_str_radix(it.next().unwrap().trim_start_matches("0x"), 16).unwrap();
++                poke_files.push((a, it.next().unwrap().clone()));
++            }
+             "--watch" => {
+                 let a = u32::from_str_radix(it.next().unwrap().trim_start_matches("0x"), 16).unwrap();
+                 watch = Some(a);
+@@ -306,6 +318,7 @@ fn main() {
+     m.cpu.bus.io.ignore_masks = no_masks;
+     if !breaks.is_empty() {
+         m.cpu.history = Some((vec![0; 48], 0));
++        if std::env::var_os("XPROF_EDGES").is_some() { *dtemu::cpu::EDGES.lock().unwrap() = Some(dtemu::cpu::Edges { last: 0, map: Default::default(), ipl: Default::default() }); }
+     }
+     for c in &counts {
+         m.add_counter(*c);
+@@ -316,6 +329,11 @@ fn main() {
+     for b in &breaks {
+         m.add_breakpoint(*b);
+     }
++    m.xdiff = dtemu::xdiff::XDiff::from_env();
++    if let Some(x) = &m.xdiff {
++        let s = x.start;
++        m.cpu.set_hook(s, true);
++    }
+     if let Some(a) = watch {
+         if a >> 28 == 8 {
+             let o = a & 0xFFFF;
+@@ -380,6 +398,17 @@ fn main() {
+     for &(a, x) in &pokes {
+         m.cpu.bus.poke32(a, x);
+     }
++    for (a, file) in &poke_files {
++        for (i, b) in std::fs::read(file).expect("--poke-file").iter().enumerate() {
++            m.cpu.bus.poke8(a + i as u32, *b);
++        }
++    }
++    for &(a, x) in &pokes16 {
++        m.cpu.bus.poke16(a, x);
++    }
++    if !pokes.is_empty() || !pokes16.is_empty() || !poke_files.is_empty() {
++        m.cpu.bus.icache_flush();
++    }
+     let t0 = Instant::now();
+     let (clock0, idle0) = (m.now(), m.stats.idle_skipped);
+     let mut logged = 0;
+@@ -387,8 +416,10 @@ fn main() {
+     while target < instr {
+         target = (target + every).min(instr);
+         if let Some(pa) = profile_after {
+-            if m.now() >= pa && m.cpu.profile.is_none() {
+-                m.cpu.profile = Some(Default::default());
++            if m.now() >= pa && m.cpu.xprof.is_none() {
++                m.cpu.xprof = Some(Default::default());
++                if let Ok(w) = std::env::var("XPROF_WIN") { let (a, b) = w.split_once(',').unwrap(); m.cpu.xprof.as_mut().unwrap().win = Some((a.parse().unwrap(), b.parse().unwrap())); }
++                if std::env::var_os("XPROF_CACHE").is_some() { let mut c = Box::new(dtemu::bus::CacheModel::new()); c.load_sets(); m.cpu.bus.cm = Some(c); }
+             }
+         }
+         // Key presses and encoder turns scheduled inside this chunk, in time order.
+@@ -707,6 +738,49 @@ fn main() {
+     print!("{}", m.task_report());
+     let vt: Vec<String> = [97u32, 99, 154, 155, 180, 191, 192, 205, 207, 208, 223].iter().map(|v| format!("v{v}={:08x}", m.cpu.bus.peek32(m.cpu.vbr + v * 4))).collect();
+     println!("vectors: {}", vt.join(" "));
++    if let Some(x) = &m.xdiff {
++        println!("{}", x.report());
++    }
++    if let Ok(spec) = std::env::var("XPROF_DUMP") {
++        // ADDR:LEN:FILE (hex address, decimal length): memory at the end of the run.
++        let p: Vec<&str> = spec.splitn(3, ':').collect();
++        let a = u32::from_str_radix(p[0].trim_start_matches("0x"), 16).unwrap();
++        let n: u32 = p[1].parse().unwrap();
++        let mut out = Vec::with_capacity(n as usize);
++        let mut i = 0;
++        while i < n { out.extend_from_slice(&m.cpu.bus.peek32(a + i).to_be_bytes()); i += 4; }
++        std::fs::write(p[2], &out[..n as usize]).unwrap();
++    }
++    if let Ok(f) = std::env::var("XPROF_EDGES") { if let Ok(g) = dtemu::cpu::EDGES.lock() { if let Some(e) = g.as_ref() {
++        use std::io::Write;
++        let mut o = std::fs::File::create(&f).expect("XPROF_EDGES");
++        for ((a, b), n) in &e.map { writeln!(o, "edge {a:08x} {b:08x} {n}").unwrap(); }
++        for (l, i) in &e.ipl { writeln!(o, "ipl {l:07x} {i}").unwrap(); }
++    } } }
++    print!("{}", dtemu::xdiff::zero_report());
++    if let Some(x) = &m.cpu.xprof {
++        if let Ok(f) = std::env::var("XPROF_OUT") {
++            use std::io::Write;
++            let mut o = std::fs::File::create(&f).expect("XPROF_OUT");
++            writeln!(o, "total {}", x.total).unwrap();
++            writeln!(o, "overflow {}", x.overflow).unwrap();
++            writeln!(o, "misses {} {}", x.tim, x.tdm).unwrap();
++            { use std::sync::atomic::Ordering::Relaxed; let f = dtemu::cpu::WIN_FIRST.load(Relaxed);
++              writeln!(o, "usbwin {} {} {:08x} {}", dtemu::cpu::WIN_FETCH.load(Relaxed), dtemu::cpu::WIN_LOW.load(Relaxed), f >> 8, f & 0xff).unwrap(); }
++            if let Ok(bf) = std::env::var("XPROF_BLOCKS") {
++                let mut b = std::fs::File::create(&bf).expect("XPROF_BLOCKS");
++                for w in x.blocks.windows(2) { writeln!(b, "{} {} {}", w[1].0 - w[0].0, w[1].1 - w[0].1, w[1].2 - w[0].2).unwrap(); }
++            }
++            if let Some(c) = &m.cpu.bus.cm { for (l, n) in &c.iline { writeln!(o, "iline {l:07x} {n}").unwrap(); } for (l, n) in &c.dline { writeln!(o, "dline {l:07x} {n}").unwrap(); } for (l, (n, e, _)) in &c.sline { writeln!(o, "sline {l:07x} {n} {e}").unwrap(); } for (l, (e, _)) in &c.tline { writeln!(o, "tline {l:07x} {e}").unwrap(); } for (l, m) in &c.xb { writeln!(o, "xline {l:07x} {m:02x}").unwrap(); } }
++            for (a, (i, d)) in &x.selfm { writeln!(o, "selfm {a:08x} {i} {d}").unwrap(); }
++            for (a, (i, d)) in &x.inclm { writeln!(o, "inclm {a:08x} {i} {d}").unwrap(); }
++            for (a, n) in &x.selfc { writeln!(o, "self {a:08x} {n}").unwrap(); }
++            for (a, n) in &x.incl { writeln!(o, "incl {a:08x} {n}").unwrap(); }
++            for (a, n) in &x.calls { writeln!(o, "calls {a:08x} {n}").unwrap(); }
++            for ((a, b), n) in &x.edges { writeln!(o, "edge {a:08x} {b:08x} {n}").unwrap(); }
++            for (a, n) in &x.by_tcb { writeln!(o, "tcb {a:08x} {n}").unwrap(); }
++        }
++    }
+     if let Some(p) = &m.cpu.profile {
+         let total: u64 = p.values().sum();
+         let mut by_fn: std::collections::HashMap<u32, u64> = Default::default();
+@@ -778,6 +852,14 @@ fn main() {
+             std::fs::write(&f, &d.boot_stream).expect("DTBOOT_DSP_STREAM");
+         }
+     }
++    if let Ok(spec) = std::env::var("DTBOOT_DUMP") {
++        let parts: Vec<&str> = spec.split(',').collect();
++        let a = u32::from_str_radix(parts[0].trim_start_matches("0x"), 16).unwrap();
++        let len: u32 = parts[1].parse().unwrap();
++        let mut v = Vec::with_capacity(len as usize);
++        for i in 0..len { v.push(m.cpu.bus.peek8(a + i)); }
++        std::fs::write(parts[2], &v).expect("DTBOOT_DUMP");
++    }
+     println!("icache: {} decodes, {} invalidating stores", m.cpu.bus.icache_decodes, m.cpu.bus.icache_invalidations);
+     let c = &m.cpu;
+     for (pc, a, n, v) in c.bus.watch_log.iter().take(40) {
+diff --git a/src/bus.rs b/src/bus.rs
+index ded64e2..412e757 100644
+--- a/src/bus.rs
++++ b/src/bus.rs
+@@ -54,6 +54,10 @@ const STRICT_PAGE0_PCS: &[u32] = &[
+ ];
+ 
+ pub struct Bus {
++    pub cm: Option<Box<CacheModel>>,
++    pub xio: Option<Vec<(u32, u32, u32)>>,
++    pub xio_suppress: bool,
++    pub xior: Option<Vec<(u32, u32, u32)>>,
+     pub ddr: Vec<u8>,
+     ddr_mask: u32,
+     pub sram: Vec<u8>,
+@@ -145,6 +149,10 @@ impl Bus {
+         let size = ddr_mb << 20;
+         assert!(size.is_power_of_two());
+         Bus {
++            cm: None,
++            xio: None,
++            xio_suppress: false,
++            xior: None,
+             ddr: vec![0; size],
+             ddr_mask: (size - 1) as u32,
+             sram: vec![0; SRAM_SIZE],
+@@ -488,6 +496,7 @@ impl Bus {
+ 
+     #[inline(always)]
+     pub fn read8(&mut self, a: u32) -> u8 {
++        if let Some(c) = &mut self.cm { if a >= 0x4000_0000 && a < 0x4800_0000 { c.d(a); c.t(a, self.io.now); } else if a >= 0x8000_0000 && a < 0x8001_0000 { c.s(a, self.io.now); } }
+         if let Some(o) = self.ddr_off(a) {
+             if self.watch_reads {
+                 self.check_watch(a, 1, self.ddr[o] as u32);
+@@ -502,6 +511,7 @@ impl Bus {
+ 
+     #[inline(always)]
+     pub fn read16(&mut self, a: u32) -> u16 {
++        if let Some(c) = &mut self.cm { if a >= 0x4000_0000 && a < 0x4800_0000 { c.d(a); c.t(a, self.io.now); } else if a >= 0x8000_0000 && a < 0x8001_0000 { c.s(a, self.io.now); } }
+         if let Some(o) = self.ddr_off(a) {
+             if o + 2 <= self.ddr.len() {
+                 let v = u16::from_be_bytes([self.ddr[o], self.ddr[o + 1]]);
+@@ -521,6 +531,7 @@ impl Bus {
+ 
+     #[inline(always)]
+     pub fn read32(&mut self, a: u32) -> u32 {
++        if let Some(c) = &mut self.cm { if a >= 0x4000_0000 && a < 0x4800_0000 { c.d(a); c.t(a, self.io.now); } else if a >= 0x8000_0000 && a < 0x8001_0000 { c.s(a, self.io.now); } }
+         if let Some(o) = self.ddr_off(a) {
+             if o + 4 <= self.ddr.len() {
+                 let v = u32::from_be_bytes(self.ddr[o..o + 4].try_into().unwrap());
+@@ -540,6 +551,7 @@ impl Bus {
+ 
+     #[inline(always)]
+     pub fn write8(&mut self, a: u32, v: u8) {
++        if let Some(c) = &mut self.cm { if a >= 0x4000_0000 && a < 0x4800_0000 { c.d(a); c.t(a, self.io.now); } else if a >= 0x8000_0000 && a < 0x8001_0000 { c.s(a, self.io.now); } }
+         if let Some(o) = self.ddr_off(a) {
+             self.check_watch(a, 1, v as u32);
+             self.check_code(o as u32, 1);
+@@ -556,6 +568,7 @@ impl Bus {
+ 
+     #[inline(always)]
+     pub fn write16(&mut self, a: u32, v: u16) {
++        if let Some(c) = &mut self.cm { if a >= 0x4000_0000 && a < 0x4800_0000 { c.d(a); c.t(a, self.io.now); } else if a >= 0x8000_0000 && a < 0x8001_0000 { c.s(a, self.io.now); } }
+         if let Some(o) = self.ddr_off(a) {
+             if o + 2 <= self.ddr.len() {
+                 self.check_watch(a, 2, v as u32);
+@@ -576,6 +589,7 @@ impl Bus {
+ 
+     #[inline(always)]
+     pub fn write32(&mut self, a: u32, v: u32) {
++        if let Some(c) = &mut self.cm { if a >= 0x4000_0000 && a < 0x4800_0000 { c.d(a); c.t(a, self.io.now); } else if a >= 0x8000_0000 && a < 0x8001_0000 { c.s(a, self.io.now); } }
+         if let Some(o) = self.ddr_off(a) {
+             if o + 4 <= self.ddr.len() {
+                 self.check_watch(a, 4, v);
+@@ -660,6 +674,11 @@ impl Bus {
+ 
+     #[cold]
+     fn read_slow(&mut self, a: u32, size: u32) -> u32 {
++        let v = self.read_slow_inner(a, size);
++        if let Some(l) = self.xior.as_mut() { l.push((a, size, v)); }
++        v
++    }
++    fn read_slow_inner(&mut self, a: u32, size: u32) -> u32 {
+         if let Some(d) = self.io.dsp.as_ref() {
+             if a.wrapping_sub(crate::syntakt::MBOX_BASE) < crate::syntakt::MBOX_SIZE {
+                 return d.read(a, size);
+@@ -764,6 +783,8 @@ impl Bus {
+ 
+     #[cold]
+     fn write_slow(&mut self, a: u32, size: u32, v: u32) {
++        if let Some(l) = self.xio.as_mut() { l.push((a, size, v)); }
++        if self.xio_suppress { return; }
+         if let Some(d) = self.io.dsp.as_mut() {
+             if a.wrapping_sub(crate::syntakt::MBOX_BASE) < crate::syntakt::MBOX_SIZE {
+                 return d.write(a, size, v);
+@@ -847,3 +868,105 @@ mod tests {
+         assert_eq!(b.strict_pending, None);
+     }
+ }
++
++
++pub struct CacheModel {
++    pub iline: std::collections::HashMap<u32, u64>,
++    pub dline: std::collections::HashMap<u32, u64>,
++    pub ifree: std::collections::HashSet<u32>,
++    pub ilock: std::collections::HashSet<u32>,
++    pub dlock: std::collections::HashSet<u32>,
++    pub dmap: std::collections::HashMap<u32, u32>,
++    pub sline: std::collections::HashMap<u32, (u64, u64, u64)>,
++    pub tline: std::collections::HashMap<u32, (u64, u64)>,
++    pub xb: std::collections::HashMap<u32, u8>,
++    pub xb_on: bool,
++    pub ic: [[u32; 4]; 128],
++    pub dc: [[u32; 4]; 128],
++    pub im: u64,
++    pub dm: u64,
++    pub dhalf: bool,
++    pub ilock_on: bool,
++    pub iflushes: u64,
++}
++impl CacheModel {
++    pub fn new() -> Self { CacheModel { iline: Default::default(), dline: Default::default(), ifree: Default::default(), ilock: Default::default(), dlock: Default::default(), dmap: Default::default(), sline: Default::default(), tline: Default::default(), xb: Default::default(), xb_on: std::env::var_os("XPROF_XB").is_some(), ic: [[u32::MAX; 4]; 128], dc: [[u32::MAX; 4]; 128], im: 0, dm: 0, dhalf: std::env::var_os("XPROF_DHALF").is_some(), ilock_on: true, iflushes: 0 } }
++    /// CACR write: ICINVA (bit 8) empties the I-cache and, as on the part, drops
++    /// the half lock; IHLCK (bit 11) locks again (the lock module refills first).
++    pub fn cacr(&mut self, v: u32) {
++        if std::env::var_os("XPROF_CACR").is_none() { return; }
++        if v & 0x100 != 0 { self.ic = [[u32::MAX; 4]; 128]; self.ilock_on = false; self.iflushes += 1; }
++        if v & 0x800 != 0 { self.ilock_on = true; }
++    }
++    #[inline(always)]
++    fn look(set: &mut [u32; 4], tag: u32) -> bool {
++        // index 0 = most recent
++        for w in 0..4 {
++            if set[w] == tag {
++                let t = set[w];
++                let mut k = w; while k > 0 { set[k] = set[k - 1]; k -= 1; }
++                set[0] = t; return true;
++            }
++        }
++        set[3] = set[2]; set[2] = set[1]; set[1] = set[0]; set[0] = tag; false
++    }
++    #[inline(always)]
++    pub fn d(&mut self, a: u32) {
++        let mut l = a >> 4;
++        if let Some(&m) = self.dmap.get(&l) { l = m; }
++        if self.dlock.contains(&l) { return; }
++        let hit = if self.dhalf || !self.dlock.is_empty() { Self::look2(&mut self.dc[(l & 127) as usize], l) } else { Self::look(&mut self.dc[(l & 127) as usize], l) };
++        if !hit { self.dm += 1; *self.dline.entry(l).or_insert(0) += 1; }
++    }
++    #[inline(always)]
++    pub fn t(&mut self, a: u32, now: u64) {
++        if std::env::var_os("XPROF_TOUCH").is_none() { return; }
++        let e = now / 133_333 + 1;
++        let v = self.tline.entry(a >> 4).or_insert((0, 0));
++        if v.1 != e { v.1 = e; v.0 += 1; }
++    }
++    #[inline(always)]
++    pub fn s(&mut self, a: u32, now: u64) {
++        let e = now / 133_333 + 1;
++        let v = self.sline.entry(a >> 4).or_insert((0, 0, 0));
++        v.0 += 1;
++        if v.2 != e { v.2 = e; v.1 += 1; }
++    }
++    /// Executed halfwords per code line (XPROF_XB): bit n = byte 2n of the line.
++    #[inline(always)]
++    pub fn x(&mut self, a: u32, end: u32) {
++        if !self.xb_on { return; }
++        let mut h = a & !1;
++        while h < end { *self.xb.entry(h >> 4).or_insert(0) |= 1 << ((h >> 1) & 7); h += 2; }
++    }
++    #[inline(always)]
++    pub fn i(&mut self, a: u32) {
++        let l = a >> 4;
++        if self.ifree.contains(&l) || (self.ilock_on && self.ilock.contains(&l)) { return; }
++        let hit = if self.ilock.is_empty() || !self.ilock_on { Self::look(&mut self.ic[(l & 127) as usize], l) } else { Self::look2(&mut self.ic[(l & 127) as usize], l) };
++        if !hit { self.im += 1; *self.iline.entry(l).or_insert(0) += 1; }
++    }
++    #[inline(always)]
++    fn look2(set: &mut [u32; 4], tag: u32) -> bool {
++        if set[0] == tag { return true; }
++        if set[1] == tag { set[1] = set[0]; set[0] = tag; return true; }
++        set[1] = set[0]; set[0] = tag; false
++    }
++    pub fn load_sets(&mut self) {
++        if let Ok(f) = std::env::var("XPROF_DLOCK") {
++            for t in std::fs::read_to_string(f).unwrap().split_whitespace() { self.dlock.insert(u32::from_str_radix(t, 16).unwrap()); }
++        }
++        if let Ok(f) = std::env::var("XPROF_DMAP") {
++            let v: Vec<u32> = std::fs::read_to_string(f).unwrap().split_whitespace().map(|t| u32::from_str_radix(t, 16).unwrap()).collect();
++            for p in v.chunks(2) { self.dmap.insert(p[0], p[1]); }
++        }
++        for (var, lock) in [("XPROF_IFREE", false), ("XPROF_ILOCK", true)] {
++            if let Ok(f) = std::env::var(var) {
++                for t in std::fs::read_to_string(f).unwrap().split_whitespace() {
++                    let l = u32::from_str_radix(t, 16).unwrap();
++                    if lock { self.ilock.insert(l); } else { self.ifree.insert(l); }
++                }
++            }
++        }
++    }
++}
+diff --git a/src/cpu.rs b/src/cpu.rs
+index d87e0a8..9a544d9 100644
+--- a/src/cpu.rs
++++ b/src/cpu.rs
+@@ -68,6 +68,14 @@ pub(crate) enum Loc {
+ // `reg` and the block compiler index Rn as 0-15 from the struct's start.
+ const _: () = assert!(std::mem::offset_of!(Cpu, d) == 0 && std::mem::offset_of!(Cpu, a) == 32);
+ 
++/// Fetches from the USB SRAM window 80008000..8000c100, those below IPL 5, the first such (pc<<8|ipl).
++pub static WIN_FETCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++pub static WIN_LOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++pub static WIN_FIRST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++/// XPROF_EDGES: non-sequential (from,to) pc pairs and the lowest IPL seen per code line (history path only).
++pub struct Edges { pub last: u32, pub map: std::collections::HashMap<(u32, u32), u64>, pub ipl: std::collections::HashMap<u32, u8> }
++pub static EDGES: std::sync::Mutex<Option<Edges>> = std::sync::Mutex::new(None);
++
+ /// `repr(C)` keeps `a` straight after `d`, so `reg` can index Rn as 0-15.
+ #[repr(C)]
+ pub struct Cpu {
+@@ -107,6 +115,8 @@ pub struct Cpu {
+     /// Guest PC samples, at block entries about every 64 instructions.
+     pub profile: Option<std::collections::HashMap<u32, u64>>,
+     next_sample: u64,
++    /// Exact profile: per-block instructions, inclusive per function, calls.
++    pub xprof: Option<Box<XProf>>,
+     /// A ring of the last executed PCs, when enabled (debugging).
+     pub history: Option<(Vec<u32>, usize)>,
+     /// The block compiler, compiling in line (tests, cfdiff)...
+@@ -180,6 +190,7 @@ impl Cpu {
+             limit: 0,
+             profile: None,
+             next_sample: 0,
++            xprof: None,
+         }
+     }
+ 
+@@ -315,16 +326,33 @@ impl Cpu {
+         }
+     }
+ 
++    #[cold]
++    fn ifetch16(&mut self, a: u32) -> u16 {
++        let cm = self.bus.cm.take();
++        let v = self.bus.read16(a);
++        self.bus.cm = cm;
++        let now = self.bus.io.now; if let Some(c) = &mut self.bus.cm { if a >= 0x4000_0000 && a < 0x4800_0000 { c.i(a & !15); c.x(a, a + 2); } else if a >= 0x8000_0000 && a < 0x8001_0000 { c.s(a, now); } }
++        if a >= 0x8000_8000 && a < 0x8000_c100 {
++            let ipl = ((self.sr >> 8) & 7) as u64;
++            WIN_FETCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            if ipl < 5 { if WIN_LOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { WIN_FIRST.store(((a as u64) << 8) | ipl, std::sync::atomic::Ordering::Relaxed); } }
++        }
++        v
++    }
++
+     #[inline(always)]
+     pub(crate) fn fetch16(&mut self) -> u16 {
+-        let v = self.bus.read16(self.pc);
++        // Instruction words go through the I-cache, not the D-cache model.
++        let v = if self.bus.cm.is_some() { self.ifetch16(self.pc) } else { self.bus.read16(self.pc) };
+         self.pc = self.pc.wrapping_add(2);
+         v
+     }
+ 
+     #[inline(always)]
+     pub(crate) fn fetch32(&mut self) -> u32 {
+-        let v = self.bus.read32(self.pc);
++        let v = if self.bus.cm.is_some() {
++            (self.ifetch16(self.pc) as u32) << 16 | self.ifetch16(self.pc.wrapping_add(2)) as u32
++        } else { self.bus.read32(self.pc) };
+         self.pc = self.pc.wrapping_add(4);
+         v
+     }
+@@ -578,6 +606,28 @@ impl Cpu {
+             if !hooked && self.history.is_none() && self.bus.in_code_window(pc) {
+                 let i = crate::fast::build_block(self, pc);
+                 self.run_block(pc, i);
++            } else if self.xprof.is_some() && self.history.is_none() {
++                // XPROF also accounts code outside the block window (core,
++                // bank): one instruction at a time, same call tracking.
++                let a7 = self.a[7];
++                let tcb = self.bus.peek32(0x454E_49A8);
++                self.xprof_enter(pc, a7, tcb);
++                let (im0, dm0) = self.bus.cm.as_ref().map_or((0, 0), |c| (c.im, c.dm));
++                if let Some(c) = &mut self.bus.cm {
++                    if pc >= 0x4000_0000 && pc < 0x4800_0000 { c.i(pc & !15); }
++                }
++                self.op_pc = pc;
++                self.bus.pc = pc;
++                self.bus.io.now = now + 1;
++                self.execute();
++                let (mut im, mut dm) = (0u64, 0u64);
++                if let Some(c) = &self.bus.cm { im = c.im - im0; dm = c.dm - dm0; }
++                let a7b = self.a[7];
++                let npc = self.pc;
++                let ret = if a7b < a7 && a7.wrapping_sub(a7b) <= 0x200 { Some(self.bus.peek32(a7b)) } else { None };
++                let x = self.xprof.as_mut().unwrap();
++                x.account(pc, 1, tcb, im, dm);
++                x.leave(pc, a7b, npc, ret, tcb);
+             } else {
+                 self.op_pc = pc;
+                 self.bus.pc = pc;
+@@ -587,6 +637,13 @@ impl Cpu {
+                     h[*i % n] = pc;
+                     *i += 1;
+                 }
++                if let Ok(mut g) = EDGES.lock() { if let Some(e) = g.as_mut() {
++                    let ipl = ((self.sr >> 8) & 7) as u8;
++                    let d = pc.wrapping_sub(e.last);
++                    if !(d == 2 || d == 4 || d == 6) { *e.map.entry((e.last, pc)).or_insert(0) += 1; }
++                    let m = e.ipl.entry(pc >> 4).or_insert(7); if ipl < *m { *m = ipl; }
++                    e.last = pc;
++                } }
+                 self.execute();
+             }
+             if self.bus.strict_pending.is_some() {
+@@ -605,6 +662,47 @@ impl Cpu {
+     /// if it has some (compiling it once it runs hot), else its ops.
+     #[inline(always)]
+     fn run_block(&mut self, pc: u32, i: usize) {
++        if self.xprof.is_some() {
++            let a7 = self.a[7];
++            let tcb = self.bus.peek32(0x454E_49A8);
++            let t0 = self.bus.io.now;
++            self.xprof_enter(pc, a7, tcb);
++            let (im0, dm0) = self.bus.cm.as_ref().map_or((0, 0), |c| (c.im, c.dm));
++            self.run_block_inner(pc, i);
++            let d = self.bus.io.now - t0;
++            let last = self.op_pc;
++            let (mut im, mut dm) = (0u64, 0u64);
++            if let Some(c) = &mut self.bus.cm {
++                if pc >= 0x4000_0000 && pc < 0x4800_0000 && last >= pc && last - pc < 0x400 {
++                    let mut l = pc & !15;
++                    while l <= last + 4 { c.i(l); l += 16; }
++                    c.x(pc, last + 2);
++                }
++                im = c.im - im0; dm = c.dm - dm0;
++            }
++            let a7b = self.a[7];
++            let npc = self.pc;
++            let ret = if a7b < a7 && a7.wrapping_sub(a7b) <= 0x200 { Some(self.bus.peek32(a7b)) } else { None };
++            let x = self.xprof.as_mut().unwrap();
++            x.account(pc, d, tcb, im, dm);
++            x.leave(pc, a7b, npc, ret, tcb);
++            return;
++        }
++        self.run_block_inner(pc, i);
++    }
++
++    #[inline(always)]
++    fn xprof_enter(&mut self, pc: u32, a7: u32, tcb: u32) {
++        let x = self.xprof.as_mut().unwrap();
++        // Interrupt entry: SP fell by 8 since the last block without a call.
++        if x.last_tcb == tcb && a7 == x.last_a7.wrapping_sub(8) && pc != x.last_npc {
++            x.push(tcb, a7, pc | 1, true);
++        }
++        x.pop_to(tcb, a7);
++    }
++
++    #[inline(always)]
++    fn run_block_inner(&mut self, pc: u32, i: usize) {
+         if let Some(p) = &mut self.profile {
+             if self.bus.io.now >= self.next_sample {
+                 *p.entry(pc).or_insert(0) += 1;
+@@ -650,6 +748,7 @@ impl Cpu {
+                 || self.last_fault.is_some()
+                 || self.bus.flush_pending
+                 || self.profile.is_some()
++                || self.xprof.is_some()
+             {
+                 return;
+             }
+@@ -1355,6 +1454,7 @@ impl Cpu {
+                 let old_eusp = self.cacr & 0x20 != 0;
+                 self.cacr = v;
+                 let _ = old_eusp;
++                if let Some(c) = &mut self.bus.cm { c.cacr(v); }
+             }
+             0x800 => self.other_sp = v,
+             0x801 => self.vbr = v & 0xFFF0_0000,
+@@ -2155,3 +2255,78 @@ impl Cpu {
+         }
+     }
+ }
++
++
++#[derive(Default)]
++pub struct XProf {
++    pub selfc: std::collections::HashMap<u32, u64>,
++    pub incl: std::collections::HashMap<u32, u64>,
++    pub calls: std::collections::HashMap<u32, u64>,
++    pub edges: std::collections::HashMap<(u32, u32), u64>,
++    pub by_tcb: std::collections::HashMap<u32, u64>,
++    pub total: u64,
++    pub tim: u64,
++    pub tdm: u64,
++    pub selfm: std::collections::HashMap<u32, (u64, u64)>,
++    pub inclm: std::collections::HashMap<u32, (u64, u64)>,
++    stacks: std::collections::HashMap<u32, Vec<(u32, u32, bool)>>,
++    pub last_a7: u32,
++    pub last_npc: u32,
++    pub last_tcb: u32,
++    pub overflow: u64,
++    pub blocks: Vec<(u64, u64, u64)>,
++    pub win: Option<(usize, usize)>,
++}
++
++impl XProf {
++    fn push(&mut self, tcb: u32, sp: u32, f: u32, irq: bool) {
++        let st = self.stacks.entry(tcb).or_default();
++        while let Some(t) = st.last() { if t.0 <= sp { st.pop(); } else { break; } }
++        let caller = st.last().map_or(0, |t| t.1);
++        if st.len() < 256 { st.push((sp, f, irq)); } else { self.overflow += 1; }
++        *self.calls.entry(f).or_insert(0) += 1;
++        if f == 0x400a38cf {
++            let m = self.inclm.get(&f).copied().unwrap_or((0, 0));
++            self.blocks.push((self.incl.get(&f).copied().unwrap_or(0), m.0, m.1));
++        }
++        *self.edges.entry((caller, f)).or_insert(0) += 1;
++    }
++    fn pop_to(&mut self, tcb: u32, a7: u32) {
++        if let Some(st) = self.stacks.get_mut(&tcb) {
++            while let Some(t) = st.last() {
++                // a frame is gone once SP is above its return slot
++                if a7 > t.0 || a7 < t.0.wrapping_sub(0x10000) { st.pop(); } else { break; }
++            }
++        }
++    }
++    fn account(&mut self, pc: u32, d: u64, tcb: u32, im: u64, dm: u64) {
++        if let Some((lo, hi)) = self.win { let n = self.blocks.len(); if n < lo || n > hi { return; } }
++        self.total += d;
++        self.tim += im; self.tdm += dm;
++        *self.selfc.entry(pc).or_insert(0) += d;
++        if im + dm > 0 { let e = self.selfm.entry(pc).or_insert((0, 0)); e.0 += im; e.1 += dm; }
++        *self.by_tcb.entry(tcb).or_insert(0) += d;
++        if let Some(st) = self.stacks.get(&tcb) {
++            let mut seen: [u32; 256] = [0; 256];
++            let mut n = 0;
++            for t in st.iter().rev() {
++                if !seen[..n].contains(&t.1) {
++                    *self.incl.entry(t.1).or_insert(0) += d;
++                    if im + dm > 0 { let e = self.inclm.entry(t.1).or_insert((0, 0)); e.0 += im; e.1 += dm; }
++                    seen[n] = t.1; n += 1;
++                }
++                if t.2 { break; }
++            }
++        }
++    }
++    fn leave(&mut self, pc: u32, a7b: u32, npc: u32, ret: Option<u32>, tcb: u32) {
++        if let Some(r) = ret {
++            if r > pc && r < pc.wrapping_add(0x400) && npc != r {
++                self.push(tcb, a7b, npc, false);
++            }
++        }
++        self.last_a7 = a7b;
++        self.last_npc = npc;
++        self.last_tcb = tcb;
++    }
++}
+diff --git a/src/lib.rs b/src/lib.rs
+index b55094e..d60672d 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -3,6 +3,7 @@
+ pub mod firmware;
+ pub mod bus;
+ pub mod cpu;
++pub mod xdiff;
+ pub mod io;
+ pub mod edma;
+ pub mod symbols;
+diff --git a/src/machine.rs b/src/machine.rs
+index e56e20b..d7bb1cd 100644
+--- a/src/machine.rs
++++ b/src/machine.rs
+@@ -80,6 +80,7 @@ pub struct Machine {
+     pub log: Vec<String>,
+     /// Addresses at which `run_until` stops and returns `Stop::Hook`.
+     pub breakpoints: Vec<u32>,
++    pub xdiff: Option<Box<crate::xdiff::XDiff>>,
+     /// Hit counters: address -> count.
+     pub counters: Vec<(u32, u64)>,
+     /// The force a pad press reports (0..255; the OS ignores 10 and below).
+@@ -203,6 +204,7 @@ impl Machine {
+             frame_seq: 0,
+             log: Vec::new(),
+             breakpoints: Vec::new(),
++            xdiff: None,
+             counters: Vec::new(),
+             pad_force: 100,
+             usb_call: None,
+@@ -1249,6 +1251,16 @@ impl Machine {
+                     }
+                 }
+                 Stop::Hook(pc) => {
++                    if self.xdiff.as_ref().is_some_and(|x| x.start == pc) {
++                        crate::xdiff::case(self);
++                        // Skip the hook only to execute the entry itself; after a
++                        // case the PC is the return address, and the next call
++                        // must be seen.
++                        if self.cpu.pc == pc {
++                            self.cpu.skip_hook = Some(pc);
++                        }
++                        continue;
++                    }
+                     if self.breakpoints.contains(&pc) {
+                         self.breakpoints.retain(|&b| b != pc);
+                         self.cpu.skip_hook = Some(pc);
+@@ -1259,6 +1271,9 @@ impl Machine {
+                             c.1 += 1;
+                         }
+                     }
++                    if std::env::var_os("XZERO").is_some() {
++                        crate::xdiff::zero_tally(self, pc);
++                    }
+                     if self.on_hook(pc, until) {
+                         self.cpu.skip_hook = Some(pc);
+                     }
+diff --git a/src/symbols.rs b/src/symbols.rs
+index be07a28..faba543 100644
+--- a/src/symbols.rs
++++ b/src/symbols.rs
+@@ -200,6 +200,13 @@ impl Profile {
+                 Ok(p)
+             }
+             ST_142_SHA256 => Ok(Self::syntakt_142(h, idle_spins)),
++            // Opt-in: a Syntakt OS 1.42 build patched by synfact-dev's core,
++            // run on the 1.42 profile (the RTOS/idle it hooks stays stock).
++            _ if std::env::var_os("DTEMU_ST142_MODIFIED").is_some() => {
++                let mut p = Self::syntakt_142(h, idle_spins);
++                p.name = "Syntakt OS 1.42 (modified, DTEMU_ST142_MODIFIED)";
++                Ok(p)
++            }
+             // Opt-in: a Syntakt OS 1.41 build patched by synfact-dev's core,
+             // run on the 1.41 profile (its hooked functions must stay stock).
+             _ if std::env::var_os("DTEMU_ST141_MODIFIED").is_some() => {
+diff --git a/src/syntakt.rs b/src/syntakt.rs
+index a235f8b..71e0062 100644
+--- a/src/syntakt.rs
++++ b/src/syntakt.rs
+@@ -96,7 +96,7 @@ impl DspProfile {
+         match h.as_str() {
+             DSP_142_SHA256 | DSP_V12_LONG_POOL_SHA256 => Ok(DspProfile { sha256: h, entry: 0x4000_1070, idle_spins: vec![0x4000_106E, 0x4000_0B34] }),
+             // Opt-in: synfact-dev's AUDIO companion keeps the entry and both spins stock.
+-            _ if std::env::var_os("DTEMU_ST141_MODIFIED").is_some() => Ok(DspProfile { sha256: h, entry: 0x4000_1070, idle_spins: vec![0x4000_106E, 0x4000_0B34] }),
++            _ if std::env::var_os("DTEMU_ST142_MODIFIED").is_some() || std::env::var_os("DTEMU_ST141_MODIFIED").is_some() => Ok(DspProfile { sha256: h, entry: 0x4000_1070, idle_spins: vec![0x4000_106E, 0x4000_0B34] }),
+             _ => Err(format!("DSP program (section 7) sha256 {h} has no profile here; known: Syntakt OS 1.41/1.42 and V12 LONG POOL")),
+         }
+     }

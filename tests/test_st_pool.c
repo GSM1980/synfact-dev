@@ -195,6 +195,19 @@ int main(void)
         if(i<64){assert(receiver_table[2*i]==state->stock_frames[i]);assert(receiver_table[2*i+1]==state->stock_pointer[i]);}
         else assert(!receiver_table[2*i] && !state->frames[i]);
     }
+    /* Core 2.15: the sample cursors' query (owner 1) leaves System info the
+     * next turn once it asked for it (owner bit 8), then goes on as before. */
+    {volatile u32 *m=(void *)0x10000800u;u32 q;
+     m[0]=0;assert(core_pool_ready() && !core_pool_query_owner && !state->query);
+     core_pool_cursor_tick();q=state->query;assert(q && core_pool_query_owner==1);
+     core_pool_query_owner|=CORE_POOL_QUERY_WAITING;
+     m[6]=q<<16|1u;core_pool_cursor_tick();
+     assert(!state->query && core_pool_query_owner==CORE_POOL_QUERY_WAITING);
+     core_pool_cursor_tick();assert(!state->query && core_pool_query_owner==CORE_POOL_QUERY_WAITING);
+     core_pool_query_owner=2;core_pool_cursor_tick();assert(!state->query);   /* System info's turn */
+     core_pool_query_owner=0;m[0]=0;core_pool_cursor_tick();q=state->query;assert(q && core_pool_query_owner==1);
+     m[6]=q<<16|1u;core_pool_cursor_tick();assert(!state->query && !core_pool_query_owner);
+     m[0]=0;m[6]=0;}
     reset_state();
     /* IO corruption never publishes the failed PCM descriptor. */
     core_pool_prepare();disk[2][100]^=1;
@@ -601,5 +614,5 @@ int main(void)
     if(waves)fw_free(waves);if(saved_record)fw_free(saved_record);assert(!live);
     assert(VirtualFree(project_ram,0,MEM_RELEASE));
     assert(VirtualFree((void *)0x10000000u,0,MEM_RELEASE));assert(VirtualFree((void *)0x43bd0000u,0,MEM_RELEASE));
-    puts("PASS: project pool codecs/migration, version 2 content keys (delete and upload again, factory erase, legacy conversion), snapshot/validation, stock preservation, boot page mapping, full long-sample CRC, shared transfer, a stereo entry and a wavetable entry (and its levels read back)");return 0;
+    puts("PASS: project pool codecs/migration, version 2 content keys (delete and upload again, factory erase, legacy conversion), snapshot/validation, stock preservation, boot page mapping, full long-sample CRC, shared transfer, a stereo entry and a wavetable entry (and its levels read back), the cursors leaving System info its turn");return 0;
 }

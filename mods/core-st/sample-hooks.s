@@ -80,8 +80,8 @@ core_machine_raw:
 1:      cmp.l %d0,%d1
         bne.s 2f
         move.w 0x42(%a1),0x1e(%a0)
-        jmp 0x40097a68
-2:      jmp 0x40097a6e
+.Lur0:  jmp 0x40097a68
+2: .Lur1:  jmp 0x40097a6e
 core_machine_length:
         btst #6,%d0
         bne.s 6f
@@ -102,7 +102,7 @@ core_machine_length:
         move.l 0x48(%a1),0x24(%a0)
         move.w 0x4e(%a1),0x2a(%a0)
         move.w 0x50(%a1),0x2c(%a0)
-        jmp 0x40097a6e
+.Lur2:  jmp 0x40097a6e
 0:      movem.l (%sp),%d0-%d1/%a0-%a1
         lea 16(%sp),%sp
         bra.s 1b
@@ -247,3 +247,12 @@ core_pool_value:
         bne.s 1f
         jmp core_machine_format_value
 1:      rts
+
+| Operands into stock audio code the USB SRAM lender may point at its copy
+| (usb-sram.c): the code above runs only in the MAIN audio interrupt.
+        .section .rodata,"a"
+        .globl core_usb_refs_sample_hooks
+        .align 2
+core_usb_refs_sample_hooks:
+        .long .Lur0+2,.Lur1+2,.Lur2+2
+        .long 0

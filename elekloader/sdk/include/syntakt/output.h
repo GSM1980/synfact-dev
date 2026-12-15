@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Core 2.14, ST_EV_USB_MAIN: void f(int *interleaved), MAIN audio IRQ.
+ * Core 2.15, ST_EV_USB_MAIN: void f(int *interleaved), MAIN audio IRQ.
  * Exactly 32 stereo frames of signed PCM32, native USB MAIN level/polarity.
  * Borrowed and writable for this callback only, before the stock scatter to
  * USB's first two slots. Tracks/other USB slots and physical DACs are untouched.

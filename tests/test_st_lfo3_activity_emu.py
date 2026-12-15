@@ -54,6 +54,11 @@ class Activity(Patchers):
             # COMP construction is a boundary, as Chorus is. Model its real
             # three page interests, never the default all-operation mask.
             self.call('core_native_interest_set',self.bs['comp_native'],(1<<9)|(1<<10)|(1<<11))
+        if 'pf_native' in self.bs:
+            # Performance FX's init is a boundary too. It registers with no
+            # interest (perffx-st/main.c) and asks for pitch or mute
+            # operations only while such an effect is on.
+            self.call('core_native_interest_set',self.bs['pf_native'],0)
         for i,(name,init,subscriptions) in enumerate(self.modules):
             if name=='COMP' and not full_catalog:
                 # Match the reference's observer set for this isolated LFO
@@ -71,6 +76,8 @@ class Activity(Patchers):
         self.run('full')
         if full_catalog and 'comp_native' in self.bs:
             self.call('core_native_interest_set',self.bs['comp_native'],(1<<9)|(1<<10)|(1<<11))
+        if 'pf_native' in self.bs:
+            self.call('core_native_interest_set',self.bs['pf_native'],0)
         self.lfo_route_bit=self.route_bit('lfo3_native')
         if 'chorus_native' in self.bs:
             # Chorus initialization is a boundary in Patchers. Its real UI
@@ -295,10 +302,12 @@ def verify(core,before,after):
     previous=new.word(slot+4)
     new.sr=0x2700;new.call('core_native_interest_set',poly,previous|(1<<17));new.sr=0x2000
     assert new.frame().get('render',0)==0
-    assert bytes(new.u.mem_read(new.sym['core:core_native_interest']+17,1))==b'\x04'
+    # POLY alone on LFO: its bit is its place among the native subscribers.
+    poly_bit=bytes([new.route_bit('poly_native')])
+    assert bytes(new.u.mem_read(new.sym['core:core_native_interest']+17,1))==poly_bit
     new.publish(0,0x7000,0x2f00);assert new.frame()['render']==1
     new.publish(0)
-    assert bytes(new.u.mem_read(new.sym['core:core_native_interest']+17,1))==b'\x04'
+    assert bytes(new.u.mem_read(new.sym['core:core_native_interest']+17,1))==poly_bit
     new.sr=0x2700;new.call('core_native_interest_set',poly,previous);new.sr=0x2000
     assert new.frame().get('dispatch',0)==0;tests+=3
     # Required negative control: dropping a publication update must be caught.

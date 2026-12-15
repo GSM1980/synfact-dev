@@ -164,11 +164,10 @@ or after Chorus, without it). See [livemute-st](../mods/livemute-st/README.md).
 Optional Microtune (core 2.13+) goes before the three MAIN optimization
 modules. Append `--module mods/microtune-st` there to build it into the bank.
 
-Optional Beat Repeat (core 2.14+): add `--module mods/beat-repeat-st` before
-Playhead so the latched effect receives its A–D and NO events first. If the
-bank also includes Performance FX, list `--module mods/perffx-st` before
-Beat Repeat so its TRK shortcuts have priority while its view is open.
-See [Beat Repeat](../mods/beat-repeat-st/README.md).
+Optional Performance FX (core 2.15+): add `--module mods/perffx-st` before the
+other global UI modules so its active page receives A–G and NO first. This
+one entry includes the trig-key effects, MASHUP and Beat Repeat's ring.
+See [Performance FX](../mods/perffx-st/README.md).
 
 ```bash
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \

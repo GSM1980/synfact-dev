@@ -201,6 +201,10 @@ brings its own engine.
   private copy.
 - Compare cursors as unsigned when a limit is large (reference, section 6).
 - Check `st_machine_sample` on every update, because the sample can be replaced.
+- Read control 6, then write `params[0x1a] = 0` in the update: that word is the
+  native drive's dry/wet mix, and above 0 it puts the track through the stock
+  clipper (and a stereo track's R through the native drive on eight buffers).
+  The stock interrupt copies it again every block (reference, "control 6").
 
 ## 6. SYN pages and the UI descriptor
 

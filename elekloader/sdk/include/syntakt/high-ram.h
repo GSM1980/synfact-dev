@@ -24,6 +24,9 @@
                                               * stereo PCM16, 5,760,000 bytes, up to ... */
 #define ST_HIGH_RAM_RECORDER_END 0x45dce400u /* ... here. Unowned up to ... */
 #define ST_HIGH_RAM_CORE 0x46000000u         /* ... the resident core, then */
-#define ST_HIGH_RAM_UPPER 0x46020000u        /* unowned up to ... */
+#define ST_HIGH_RAM_UPPER 0x46020000u        /* end of resident core */
+#define ST_HIGH_RAM_PERFFX 0x46020000u       /* 10 MiB stereo PCM history */
+#define ST_HIGH_RAM_PERFFX_TAKE 0x46a20000u  /* 10 MiB frozen take */
+#define ST_HIGH_RAM_PERFFX_END 0x47420000u   /* unowned up to ... */
 #define ST_HIGH_RAM_END 0x4784f2c0u          /* ... the retired blob's end */
 #endif

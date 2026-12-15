@@ -40,7 +40,7 @@ struct st_machine_host_api {
     void (*clock_snapshot)(unsigned int *);
     void (*additem)(void *,const void *);
     const unsigned int *pool_busy;
-    unsigned int *query_owner;
+    unsigned int *query_owner; /* 0, 1 cursors, 2 System info; core 2.15: | 0x100 System info waits */
     unsigned int (*native_original)(unsigned int,const unsigned int *);
     /* Host API 3: extended-control sender counters, written by the MAIN
      * audio IRQ: {blocks, MAIN timer ticks inside, publications, rows,
@@ -191,5 +191,10 @@ struct st_machine_host_api {
     const struct st_pitch_api *pitch;
     /* API 26: final MAIN output substitution (syntakt/output.h). */
     const struct st_main_output_api *main_output;
+    /* API 27 (core 2.15): nonzero while the USB SRAM lender runs stock audio
+     * code from MAIN SRAM (mods/core-st/README.md): 1 the USB MIDI plan, 2 the
+     * USB AUDIO/MIDI plan. Read-only; it changes from the UI tick and the USB
+     * interrupt. ICACHE LOCK picks its lines. */
+    const volatile unsigned int *usb_sram_lent;
 };
 #endif
