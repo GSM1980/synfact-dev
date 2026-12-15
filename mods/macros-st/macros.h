@@ -91,6 +91,14 @@ u32 macros_mutes(void);
 /* "MACRO 3" or the macro's name; the short form is three characters. */
 void macros_name(const struct macros_set *s,u32 m,char *out9);
 void macros_short_name(const struct macros_set *s,u32 m,char *out4);
+/* leds.c: the trig keys mute tracks (1..12, 13 FX); the trig LEDs show it. */
+struct st_machine_host_api;
+int macros_leds_open(void *app,const struct st_machine_host_api *host);
+void macros_leds_close(void);
+u32 macros_leds_shown(void);
+void macros_mute_key(void *app,u32 k,u32 func);
+void macros_mute_release(void *app);
+u32 macros_mute_marks(void);
 void macros_render(void);
 void macros_blit(void *bitmap);
 #endif

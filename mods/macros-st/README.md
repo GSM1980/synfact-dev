@@ -1,6 +1,6 @@
 # Performance Macros (macros-st)
 
-Version **0.2.2**, Syntakt OS 1.42, core 2.9 or later (host API 20).
+Version **0.3.0**, Syntakt OS 1.42, core 2.9 or later (host API 20).
 A bank module: no firmware site is patched, no AUDIO code.
 
 The Analog Four MKII's PERFORMANCE mode (its manual, section 9.3) on the
@@ -22,7 +22,8 @@ its kit.
 > D0 (the parameter label 40012b24, and through core-st's hook A0 is stale).
 > 0.2.2 declares every pointer-returning native as returning a u32, which both
 > m68k-elf and m68k-linux GCC read from D0; in the built module no firmware
-> call is followed by a read of A0. 0.2.2 has run only in the host tests below.
+> call is followed by a read of A0. 0.3.0 adds track mutes on the trig keys
+> and lights them; 0.2.2 and 0.3.0 have run only in the host tests below.
 
 ## Compared with the A4
 
@@ -35,7 +36,8 @@ its kit.
 | press a knob A–E: choose the track | push a knob A–D: choose the track (push again or YES: back to parameters) |
 | TRACK LEVEL turn: preview; press: bipolar | LEVEL turn: preview; push: bipolar |
 | parameters from all six tracks | parameters from the twelve audio tracks (the FX track is not offered) |
-| copy/clear/paste in the menus; PERF mute (FUNC + QPER); track mutes on [TRIG]; PERFORMANCE MIXER; QUICK PERFORMANCE | not included; the MUTE line shows the sequencer's mutes, read only |
+| track mutes on [TRIG] 1–6 (FUNC held: on release) | trig keys 1–12 the audio tracks, 13 the FX track (FUNC held: on release); the trig LEDs show the mutes |
+| copy/clear/paste in the menus; PERF mute (FUNC + QPER); PERFORMANCE MIXER; QUICK PERFORMANCE | not included |
 | no parameter locks of macros | the same: a macro never records locks |
 
 ## Using it
@@ -55,11 +57,16 @@ closes it and opens this page, with FUNC still held.
 | **A..H** | turn macros 1..8 (0..127; bipolar: -64..+63) |
 | **FUNC + push A..H** | that macro's MODULATION SETUP |
 | **PAGE** | the SETUP menu |
+| **trig 1..12, 13** | mute or unmute track 1..12, the FX track |
+| **FUNC + trig** | mark tracks; they change together when FUNC is released |
 | **NO** | close |
 | TRIG, SYN, FLTR, AMP, LFO | close and go to that page |
 
-TRK, the trig keys, transport, LEVEL and FUNC + YES (quick save) keep their
-native functions on this page. Changing pattern while it is open shows the
+The trig LEDs show the mutes while the page is open: green a playing track,
+dim red a muted one, yellow a track marked with FUNC (trig 13 is FX; 14..16
+are dark). On the other pages of the mode the trig keys do nothing, so no
+trig lands in the pattern. TRK, transport, LEVEL and FUNC + YES (quick save)
+keep their native functions on this page. Changing pattern while it is open shows the
 new pattern's macros. The knobs turn with the firmware's own acceleration;
 the targets are written once per screen tick (30 a second) with the
 combined movement.
@@ -213,5 +220,11 @@ module running:
   sounds at once while the sequencer runs, and that undo, the parameter pages
   and the Kit's "edited" state behave.
 - **The FX track** is not offered as a target track yet.
+- **Mutes and LEDs.** Trig keys call the native mute setter `40020386`
+  (project settings = application + 30h; the MIDI mute CC's path,
+  `4008a2c6`); its notification should reach the screen, MIDI out and the
+  sequencer's copy at the next step. The LED view is perffx-st's, pushed only
+  over the MainScreen; while FUNC is held the OS's own mute view is on top
+  and lights the trigs instead. Check both.
 - **Mirror re-encode** after a macro change (`kit_changed`, half a second
   after the last change) and the record surviving power-off.

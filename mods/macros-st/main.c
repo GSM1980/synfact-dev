@@ -67,6 +67,8 @@
 #define KEY_LEVEL_PUSH 48u              /* core-st README: LEVEL push = 48 */
 #define KEY_PAGE_FIRST 19u               /* TRIG, SYN, FLTR, AMP, LFO: 19..23 */
 #define KEY_PAGE_LAST 23u
+#define KEY_TRIG_FIRST 24u               /* trig keys 1..16: 24..39 */
+#define KEY_TRIG_LAST 39u
 #define KEY_PUSH_FIRST 40u               /* encoder pushes A..H: 40..47 */
 #define KEY_PUSH_LAST 47u
 #define FLAG_PRESS 1u
@@ -262,8 +264,9 @@ static void open_page(void)
 {
     macros_ui.kit=macros_active_kit();macros_ui.row=0;macros_ui.track_mode=0;
     macros_ui.open=1;forget_bases();go(MACROS_PAGE_PERF);
+    macros_leds_open(UI(),host);                /* over a native view: later, see macros_tick */
 }
-static void close_page(void){macros_ui.open=0;macros_ui.track_mode=0;redraw();}
+static void close_page(void){macros_ui.open=0;macros_ui.track_mode=0;macros_leds_close();redraw();}
 static void open_mod(u32 m,u32 back)
 {
     macros_ui.macro=m;macros_ui.column=0;macros_ui.track_mode=0;macros_ui.back=back;
@@ -395,6 +398,12 @@ static int key_open(u32 key,u32 flags,u32 func)
         return 1;
     }
     if(key==KEY_YES && func)return 0;           /* FUNC + YES stays the native quick save */
+    /* Trig keys: track mutes on the PERFORMANCE page (A4 9.3.4); on the
+     * other pages they do nothing, so no trig lands in the pattern. */
+    if(key>=KEY_TRIG_FIRST && key<=KEY_TRIG_LAST){
+        if(press && page==MACROS_PAGE_PERF){macros_mute_key(APP(),key-KEY_TRIG_FIRST,func);redraw();}
+        return 1;
+    }
     switch(page){
     case MACROS_PAGE_PERF:
         if(key==KEY_NO){if(press)close_page();return 1;}
@@ -456,6 +465,8 @@ static int macros_key(void *brain,void *event)
     if(key>=128u)return macros_ui.open!=0;
     bit=1u<<(key&31u);
     if(!(flags&FLAG_PRESS)){
+        /* FUNC released: the tracks marked with FUNC + trig change now */
+        if(key==KEY_FUNC && macros_mute_marks()){macros_mute_release(APP());redraw();}
         if(!(taken[key>>5]&bit))return 0;
         taken[key>>5]&=~bit;return 1;
     }
@@ -536,6 +547,9 @@ static void macros_tick(void *ctrl)
     macros_persist_tick();
     if(tap.pending && ticks-tap.tick>DOUBLE_TAP)tap.pending=0;
     if(!macros_ui.open){request_frame(ctrl);return;}
+    /* The LED view waits while a native view is on top (the FUNC mute view
+     * while FUNC is held, a menu): pushed once the MainScreen is on top. */
+    if(!macros_leds_shown() && !HELD(KEY_FUNC) && macros_leds_open(UI(),host))redraw();
     if((k=macros_active_kit())!=macros_ui.kit){macros_ui.kit=k;forget_bases();enc_reset();redraw();}
     if(macros_ui.page==MACROS_PAGE_PERF && (mutes=macros_mutes())!=drawn_mutes){drawn_mutes=mutes;redraw();}
     request_frame(ctrl);

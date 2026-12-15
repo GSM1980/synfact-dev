@@ -85,9 +85,38 @@ static void ctor(void *b,unsigned w,unsigned h,const void *p,const void *m){(voi
 static void blit(void *t,const void *b,int x,int y,unsigned f){(void)t;(void)b;(void)x;(void)y;(void)f;blits++;}
 #define BITMAP_CTOR ctor
 #define BLIT blit
+/* leds.c's natives: the mute setter on application + 30h, and the LED view. */
+static u32_t mute_mask,mute_sets,leds_pushed,leds_closed,led_colour[17],led_mode[17];
+static unsigned char led_mem[0x100];static void *pushed_view;
+static u32_t muted_fn(void *settings,u32_t t){assert(settings==app_dummy+0x30 && t<13);return mute_mask>>t&1u;}
+static void set_mute_fn(void *settings,u32_t t,u32_t on){assert(settings==app_dummy+0x30 && t<13 && on<2);mute_mask=on?mute_mask|1u<<t:mute_mask&~(1u<<t);mute_sets++;}
+static void *led_manager_fn(void){return led_mem;}
+static void led_set_fn(void *m,u32_t led,u32_t mode,u32_t pal){assert(m==led_mem && led>=1 && led<=16);led_mode[led]=mode;led_colour[led]=pal;}
+static void view_init_fn(void *v,const char *n){(void)v;(void)n;}
+static void view_opaque_fn(void *v,u32_t o){(void)v;assert(o==0);}
+static void view_destroy_fn(void *v){(void)v;}
+static void view_invalidate_fn(void *v){(void)v;}
+static void set_top(void *view);
+static u32_t push_fn(void *m,void *pair,u32_t z){(void)m;(void)z;pushed_view=((void **)pair)[0];set_top(pushed_view);leds_pushed++;return 1;}
+static void view_close_led_fn(void *v){assert(v==pushed_view);leds_closed++;}
+static void release_fn(void *p){(void)p;}
+static const u32_t base_vtable[19];
+#define LED_MANAGER led_manager_fn
+#define LED_SET led_set_fn
+#define VIEW_INIT view_init_fn
+#define VIEW_OPAQUE view_opaque_fn
+#define VIEW_DESTROY view_destroy_fn
+#define VIEW_INVALIDATE view_invalidate_fn
+#define VIEW_CLOSE_LED view_close_led_fn
+#define STACK_PUSH push_fn
+#define SHARED_RELEASE release_fn
+#define BASE_VTABLE base_vtable
+#define MUTED muted_fn
+#define SET_MUTE set_mute_fn
 #include "../mods/macros-st/main.c"
 #include "../mods/macros-st/persist.c"
 #include "../mods/macros-st/ui.c"
+#include "../mods/macros-st/leds.c"
 
 static unsigned char *sound_of(u32_t t){return (unsigned char *)st_kit_sound(t);}
 static u32_t prefs_used,changed[128];
@@ -98,6 +127,10 @@ static int providers;static int (*provider)(unsigned,unsigned *,void *,unsigned 
 static void provider_fn(int (*q)(unsigned,unsigned *,void *,unsigned *)){provider=q;providers++;}
 static const struct st_persistence_api fake_persistence={20,zero,zero,zero,kit_changed_fn,prefs_fn};
 static struct st_machine_host_api fake_host;
+static unsigned char view_heap[0x200];static u32_t allocs;
+static void *alloc_fn(unsigned n){assert(n<=sizeof(view_heap));allocs++;return view_heap;}
+static void free_fn(void *p){(void)p;}
+static const struct st_storage_io fake_storage={0,0,0,alloc_fn,free_fn};
 static struct st_machine_ui_api fake_ui;
 static struct st_smz_api fake_api;
 
@@ -132,7 +165,7 @@ int main(void)
     *(u32_t *)0x444e23f4u=app_at;*(u32_t *)app_at=0x401c5708u;*(u32_t *)(app_at+0x130)=0x401c3694u;
     for(t=0;t<12;t++){models[t].vtable=(u32_t)vtable;models[t].track=t;}
     vtable[0x28/4]=(u32_t)getter;
-    *(u32_t *)(root+0x40+0x18)=(u32_t)node;
+    *(u32_t *)(root+0x40+0x18)=(u32_t)node;*(u32_t *)(root+0x40+0x1c)=(u32_t)node;
     *(u32_t *)main_view=0x401c849cu;set_top(main_view);
     play_kit(0);
     for(t=0;t<12;t++)sound_of(t)[0xa2]=(unsigned char)(t<8?1:30);   /* machine types */
@@ -146,7 +179,7 @@ int main(void)
         if(e&ST_EV_PRE || e==ST_EV_NATIVE)fake_api.version=3;}
      assert(fake_api.version==1);}
     /* The bank refuses an older host; then binds as a provider. */fake_api.ui=&fake_ui;fake_ui.version=10;fake_ui.host=&fake_host;
-    fake_host.version=19;fake_host.persistence=&fake_persistence;fake_host.parameter_provider=provider_fn;
+    fake_host.storage=&fake_storage;fake_host.version=19;fake_host.persistence=&fake_persistence;fake_host.parameter_provider=provider_fn;
     assert(macros_module.init(&fake_api)!=0);
     fake_host.version=25;
     assert(macros_module.init(&fake_api)==0 && providers==1 && provider==macros_query);
@@ -167,6 +200,12 @@ int main(void)
     assert(release(7)==1);                     /* its release is consumed */
     assert(!release(1));                       /* FUNC stays native */
     set_top(main_view);
+    /* The LED view: not over the routing view or while FUNC is held (its
+     * mute view); pushed at the first tick with the MainScreen on top. */
+    assert(!leds_pushed && !macros_leds_shown());
+    held[1]=1;tick(1);assert(!leds_pushed);held[1]=0;
+    tick(1);assert(leds_pushed==1 && allocs==1 && pushed_view==view_heap+16 && macros_leds_shown());
+    tick(1);assert(leds_pushed==1);
     composes=0;draw();assert(blits==1);
     /* A fast turn between two frames: no frame from inside the events,
      * one frame request at the next tick, none after that. */
@@ -179,7 +218,24 @@ int main(void)
     /* While open: TRK, trigs, transport and LEVEL stay native on the
      * PERFORMANCE page; arrows, YES and plain pushes are ours. */
     assert(macros_ui.page==MACROS_PAGE_PERF);
-    assert(!press(2,0) && !release(2) && !press(24,0) && !press(10,0));
+    assert(!press(2,0) && !release(2) && !press(10,0));
+    /* Trig keys mute (A4 9.3.4): trig 1 track 1, trig 13 FX; their releases are ours. */
+    assert(press(24,0)==1 && mute_mask==1u && release(24)==1);
+    assert(press(36,0)==1 && mute_mask==(1u|1u<<12) && release(36)==1);
+    assert(press(24,0)==1 && mute_mask==1u<<12 && release(24)==1);
+    assert(press(37,0)==1 && press(39,0)==1 && mute_mask==1u<<12);   /* 14..16: nothing */
+    /* FUNC + trig marks; the marks change together on FUNC's release. */
+    mute_sets=0;held[1]=1;
+    assert(press(26,1)==1 && press(27,1)==1 && press(27,1)==1 && press(36,1)==1 && !mute_sets);
+    assert(macros_mute_marks()==(1u<<2|1u<<12));
+    /* LEDs: green playing, dim red muted, yellow marked, 14..16 unlit. */
+    mutes_fake=1u<<12|1u<<5;
+    led_paint(pushed_view+LED_VIEW_BYTES,0,0);
+    assert(led_colour[1]==9 && led_colour[6]==4 && led_colour[3]==23 && led_colour[13]==23);
+    assert(led_mode[14]==1 && led_mode[16]==1 && led_mode[1]==2);
+    held[1]=0;assert(!release(1));               /* FUNC's release stays native */
+    assert(mute_sets==2 && mute_mask==1u<<2 && !macros_mute_marks());
+    mutes_fake=0;
     assert(press(14,0)==1 && release(14)==1 && press(40,0)==1 && release(40)==1);
     assert(enc(9,3)==0);                       /* LEVEL: native here */
     assert(press(48,0)==0);                    /* LEVEL push: native here */
@@ -238,6 +294,7 @@ int main(void)
      * its centre (64 shown as 0) with no change to the sound; then it moves
      * its targets both ways; back to unipolar from +20 first returns them. */
     assert(press(42,1)==1 && macros_ui.page==MACROS_PAGE_MOD);
+    {u32_t m=mute_mask;assert(press(24,0)==1 && release(24)==1 && mute_mask==m);}   /* trigs: nothing here */
     t=sets;assert(press(48,0)==1 && (macros_live[0].bipolar&4) && macros_live[0].value[2]==64);
     assert(sets==t && value(0,1)==0x2000 && value(5,1)==0x0300);
     assert(enc(9,-10)==1 && value(0,1)==0x2000-((63*10*2/127+1)<<8)); /* -9.92 steps -> -10 */
@@ -320,6 +377,7 @@ int main(void)
     /* FUNC + NO in MODULATION SETUP clears the column last used. */
     play_kit(0);tick(1);
     assert(press(42,1)==1 && macros_ui.page==MACROS_PAGE_MOD);
+    {u32_t m=mute_mask;assert(press(24,0)==1 && release(24)==1 && mute_mask==m);}   /* trigs: nothing here */
     macros_ui.column=0;
     assert(key(13,3)==1 && macros_live[0].dest[2][0].track==MACROS_NONE && macros_live[0].dest[2][0].slot==0);
     /* The mute display follows the sequencer: a change redraws the page. */
@@ -328,6 +386,7 @@ int main(void)
 
     /* A parameter page key closes the page and goes native. */
     assert(press(21,0)==0 && !macros_ui.open);
+    assert(leds_closed==1 && !macros_leds_shown());
     blits=0;draw();assert(blits==0);
     /* Encoders are native again. */
     assert(enc(1,1)==0);

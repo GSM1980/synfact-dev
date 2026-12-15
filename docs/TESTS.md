@@ -560,7 +560,9 @@ tap of FX (key 7) and the close of the routing view,
 every page's keys and knobs (PERFORMANCE, SETUP, CONFIGURE, MODULATION
 SETUP, RENAME), LEVEL preview, bipolar switching without a jump, names,
 offsets from the base with clamping and return, the base after an outside
-edit, pattern changes, the mute line's redraw and page keys. No firmware executes;
+edit, pattern changes, the mute line's redraw and page keys, track mutes on the trig keys (FUNC
+marks applied on release, 14..16 and the other pages inert) and the LED view
+(pushed only over the MainScreen and without FUNC held; the LED colours). No firmware executes;
 the native setter, close and label calls are the unit's to confirm
 ([README](../mods/macros-st/README.md#what-still-needs-a-unit)).
 
