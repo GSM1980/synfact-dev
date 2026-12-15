@@ -256,23 +256,69 @@ en una OS stock. "Guardar como" copia el fichero con un id nuevo.
 **Transfer no lo exporta**: una copia `.stprj` lleva solo 1–64. La web
 tendría que ofrecer la copia del fichero extra.
 
-### Fichero de trabajo (por decidir)
+### Copia de trabajo: opción C, con el espejo nativo (decidido)
 
-Lo que el stock hace con 1–64: cada edición acaba en una copia de trabajo
-(espejos del patrón y la imagen de estado en `0f400000`/`0f800000`), así que
-un apagado sin guardar no pierde nada. Para 65–128 hay cuatro opciones:
+**Cómo lo hace el stock (OS 1.42, estático).** Cada objeto guardable es un
+`ValueWithMirror`: el valor vivo y una copia codificada, el espejo. El de
+patrón es `Pattern::updateMirror` (`400166ea`, entrada del vtable en
+`401c483c`). Cuando el patrón cambia, encola un trabajo con nombre
+(`400bdc48`) que lo codifica con el códec nativo (formato
+`patternStorage_v11`, el `11` que comprueba el decodificador) en su hueco de
+la **imagen de estado en RAM**: `40653404`, 3E6714h B, un contenedor de
+proyecto con su cabecera `COKI`, justo antes de los patrones vivos
+(`40a39b34`). Los p-locks tienen su propio espejo
+(`patternParamLocksStorage_v0`).
 
-| opción | qué hace | escrituras | riesgo |
-|---|---|---|---|
-| A. Solo al guardar el proyecto | nada entre guardados | ninguna | un apagado pierde lo editado en 5–8, a diferencia de 1–4 |
-| B. Copia con retardo | escribir el patrón editado unos segundos después de la última edición o al cambiar de patrón, en una zona fija del hueco (A/B) | ~13–35 KB por ráfaga de edición | apagar dentro del retardo pierde esa ráfaga |
-| C. Con el espejo nativo | cuando el stock escribe el espejo de un patrón editado, escribir también su mitad B | mismo ritmo que el stock | ninguno nuevo; hay que localizar el trabajo de espejo de patrón (el de kit, `4001082e`, sí está) |
-| D. En el apagado | el stock guarda su imagen de estado al cortar la alimentación (`400bcf02`); añadir ahí los patrones cambiados | mínimas | el tiempo disponible al cortar no se conoce |
+Esa imagen no va a la eMMC en cada edición:
 
-Mi preferencia es C (coherente con 1–64 y sin temporizadores), con B como
-alternativa si el trabajo de espejo resulta difícil de seguir. Reservar
-~10 MiB del hueco para la copia de trabajo (dos copias del peor caso
-real de un proyecto) deja 182 MiB para los proyectos.
+- al arrancar, `400bd74e` (llamada desde `4008271e`, tras iniciar la eMMC)
+  la lee y la reescribe en la copia A (`0f400000`) y la verifica con la B
+  (`400bd608`);
+- `400bcd00..400bd4ff` escribe con eSDHC y DMA directos, sin pasar por las
+  primitivas (`fc0cc0xx`, `fc0457xx`), por trozos de 32 KiB desde un búfer de
+  rebote. Coincide con las "rutas de corte de alimentación" del estudio de la
+  1.41: es el guardado al apagar. Qué lo dispara y cuánto tiempo tiene no
+  está comprobado.
+
+Prueba en la unidad: Playhead (build 9 y 10) necesitó volver a codificar el
+espejo del kit para que un modo sobreviviera a un apagado sin guardar, y con
+eso bastó.
+
+**Diseño.**
+
+1. **Disparador**: el gancho de codificación de state-st
+   (`lfo3_pattern_encode_body`, `400a826c`) ya ve cada codificación de un
+   espejo. Si el destino es el hueco del patrón k en la imagen
+   (`40653404 + cabecera + 200h + k × 5C00h`, el mismo criterio de "hueco
+   conocido" que usa state-st) y el patrón k tiene datos en 65–128, se
+   codifica también su mitad B en una **imagen de trabajo en RAM alta** y se
+   marca k como sucio. Coste: una codificación nativa más por trabajo de
+   espejo, solo en patrones con más de 64 pasos, en la tarea de UI.
+2. **Volcado a la eMMC**: dos niveles.
+   - **C-a, ahora**: desde la tarea de UI, escribir el registro del patrón
+     sucio en la zona de trabajo del hueco, como mucho una vez por patrón
+     cada pocos segundos (se agrupan las ráfagas: girar un mando sobre un
+     lock produce muchos trabajos de espejo). No depende del apagado. Un
+     corte justo después de editar pierde esos segundos, cosa que al stock no
+     le pasa.
+   - **C-b, después**: añadir los patrones sucios al guardado del apagado,
+     detrás del stock. Así se igualaría al stock del todo, pero antes hay que
+     medir en la unidad el tiempo que da el corte de alimentación y localizar
+     el disparador. Si no da tiempo, el CRC descarta el registro a medias y
+     queda C-a.
+3. **Zona de trabajo**: un anillo de registros en el hueco (~10 MiB), cada
+   uno con el patrón, el id del proyecto de trabajo, un número de secuencia y
+   un CRC. Gana el último válido de cada patrón. El anillo reparte el
+   desgaste y hace atómica cada escritura. Al ritmo de C-a son como mucho
+   unos 10 KB/s mientras se edita sin parar.
+4. **Arranque**: fichero del proyecto y, encima, los registros de trabajo con
+   el id de ese proyecto. **Guardar el proyecto**: los registros pasan al
+   fichero y el anillo empieza una generación nueva. **Recargar** (FUNC + NO,
+   recargar proyecto): se vuelve a leer del fichero y se descartan los
+   registros.
+
+Lo que falta para C-b: el disparador del guardado al apagar y su tiempo, y
+qué escribe exactamente (longitud y destino) la rutina de `400bcd00`.
 
 ## Coste en MAIN
 
@@ -328,12 +374,13 @@ System info (MAIN y pico) en un proyecto con 12 pistas a 128 pasos.
 
 1. Lo que falta del firmware: Page Loop nativo (volcado en la unidad),
    contador de vueltas, trabajo de espejo de patrón, límite de 79 carriles,
-   LEDs de página (ids 40..44 sin nombre en la tabla de LEDs).
+   LEDs de página (ids 40..44 sin nombre en la tabla de LEDs), y para la
+   copia de trabajo C-b, el disparador y el tiempo del guardado al apagar.
 2. Prototipo de reproducción: longitud virtual fija a 128 en una pista, mitad
    B rellena con un patrón de prueba, sin edición ni guardado. Medir MAIN.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
 4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,
-   copia de trabajo según la opción elegida.
+   copia de trabajo C-a (anillo, disparada por el espejo nativo).
 5. Bucle de 8 páginas, condiciones, cambio de patrón, canción, grabación en
    vivo.
 6. Doble de carriles en 1–64 (opcional).
