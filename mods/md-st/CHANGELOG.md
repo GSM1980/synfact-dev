@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.4.1.
 ## 0.4.1 (2026-12-15)
 
 - MD 0.4.1, SY MnM 0.9.1, SP WAVETBL 0.1.1: control 6 keeps the native drive dry (`366e9af`, 2026-12-15)
+- Changelogs: core 2.15.0, Performance FX 0.8.0, Samplers 1.6.3, System info 1.3.1, ICACHE LOCK 0.2.0, Chorus 1.2.4, MD 0.4.1, SY MnM 0.9.1, SP WAVETBL 0.1.1 (`16a5f6f`, 2026-12-15)
 
 ## 0.4 (2026-12-01)
 

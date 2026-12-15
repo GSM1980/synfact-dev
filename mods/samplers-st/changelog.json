@@ -13,6 +13,11 @@
           "subject": "Samplers 1.6.3: WERP and SLICE find each point once, the search in assembly, the loop crossfade in runs; control 6 keeps the stock drive dry"
         },
         {
+          "sha": "16a5f6f",
+          "date": "2026-12-15",
+          "subject": "Changelogs: core 2.15.0, Performance FX 0.8.0, Samplers 1.6.3, System info 1.3.1, ICACHE LOCK 0.2.0, Chorus 1.2.4, MD 0.4.1, SY MnM 0.9.1, SP WAVETBL 0.1.1"
+        },
+        {
           "sha": "ae9f021",
           "date": "2026-12-07",
           "subject": "Snapshot Beat Repeat worktree for integration"
