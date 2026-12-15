@@ -1,6 +1,10 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.16.0.
+Generated from git history by `tools/changelog.py`. Latest version: 2.16.1.
+
+## 2.16.1 (2026-12-15)
+
+- Route external input and FX track to Chorus (`66891eb`, 2026-12-15)
 
 ## 2.16.0 (2026-12-15)
 
@@ -9,6 +13,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.16.0.
 - Core 2.16.0: the SMZ4 bank is validated once, in RAM (`821cd4a`, 2026-12-15)
 - Changelogs: core 2.16.0 bank load (`b91844d`, 2026-12-15)
 - Core 2.16.0: boot sender timing in /mod-status words 29..31 (`db82d2e`, 2026-12-15)
+- Changelogs: core 2.16.0 (`b23d870`, 2026-12-15)
 
 ## 2.15.1 (2026-12-15)
 

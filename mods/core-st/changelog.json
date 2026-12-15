@@ -1,8 +1,19 @@
 {
   "id": "core",
   "title": "core",
-  "latest": "2.16.0",
+  "latest": "2.16.1",
   "entries": [
+    {
+      "version": "2.16.1",
+      "date": "2026-12-15",
+      "commits": [
+        {
+          "sha": "66891eb",
+          "date": "2026-12-15",
+          "subject": "Route external input and FX track to Chorus"
+        }
+      ]
+    },
     {
       "version": "2.16.0",
       "date": "2026-12-15",
@@ -31,6 +42,11 @@
           "sha": "db82d2e",
           "date": "2026-12-15",
           "subject": "Core 2.16.0: boot sender timing in /mod-status words 29..31"
+        },
+        {
+          "sha": "b23d870",
+          "date": "2026-12-15",
+          "subject": "Changelogs: core 2.16.0"
         }
       ]
     },
