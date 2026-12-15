@@ -39,6 +39,7 @@ extra que Transfer no exporta.
 | Contador de paso por pista: **un byte** (`43bd83fc + t`); avance `+1`, comparar con la longitud, volver a 0 (`4008d16c..4008d198`) | desensamblado |
 | La preparación del trig recibe el **puntero del patrón** y el paso; la recogida de locks es `base + paso × 144` (`4008b8a8`) | Playhead `seq-direction.s`, desensamblado |
 | Sitios que consumen el paso: `4008cf00`, `4008cf14` (trig), `4008c204` (arranque a mitad), `4008d1b8` (copia para la UI y la grabación en vivo), `4008b746` (LEDs) | Playhead README |
+| La preparación del trig (`4008b8fa`, `4008bcec`) lee todo a partir del puntero de patrón que recibe, también la cabecera (`+21374h`, `+21379h`): un patrón sombra con la forma completa de un patrón vale | código, `4008b8fa..4008b95c` |
 
 Consecuencias directas:
 
@@ -161,10 +162,10 @@ la longitud. Candidato: la petición de salto por pista del secuenciador
 (`43bd84ac`, un bit por pista, leído en `4008d10c`: al avanzar, la pista toma
 su siguiente paso de una tabla en `43bd83bc + 0xD7 + 2t` en vez de sumar 1).
 Un bucle de páginas podría aplicarse así. Un usuario de Elektronauts cuenta
-que "reload" borra la selección, lo que apunta a que vive en el patrón. Lo más
-rápido es una medida en la unidad: volcar con `tools/probes/memory-probe-st`
-la cabecera del patrón (`+21360..+213A8`) y el estado del secuenciador
-(`43bd83bc..43bd8540`) antes y después de activar un bucle.
+que "reload" borra la selección, lo que apunta a que vive en el patrón. Lo
+localiza la medida 1 de la sonda ("Medidas en el equipo"): copia exacta del
+patrón que suena, del estado del secuenciador y de las variables de la UI, y
+un hash de toda la RAM, antes y después de activar un bucle.
 
 ### Doble de p-locks
 
@@ -274,11 +275,22 @@ Esa imagen no va a la eMMC en cada edición:
 - al arrancar, `400bd74e` (llamada desde `4008271e`, tras iniciar la eMMC)
   la lee y la reescribe en la copia A (`0f400000`) y la verifica con la B
   (`400bd608`);
-- `400bcd00..400bd4ff` escribe con eSDHC y DMA directos, sin pasar por las
-  primitivas (`fc0cc0xx`, `fc0457xx`), por trozos de 32 KiB desde un búfer de
-  rebote. Coincide con las "rutas de corte de alimentación" del estudio de la
-  1.41: es el guardado al apagar. Qué lo dispara y cuánto tiempo tiene no
-  está comprobado.
+- **al apagar la escribe entera.** El mismo arranque registra dos
+  manejadores de interrupción (`400bd86e`/`400bd87e`, vía `40002022` y
+  `40002016`, en `405d3770` y `405d376c`); los vectores `40001d5e` y
+  `40001d34` limpian su bandera (bits 30 y 29 de `fc050014`) y los llaman.
+  El de `400bcf7a` es el guardado al apagar: si la imagen está lista
+  (`43be3154`, que pone `400bd8a0`) y el índice de copia (`402cbc3c`) es 0 o
+  1, escribe los 3E6714h B de `40653404` en trozos de 32 KiB
+  (`400bce58`: copia a un búfer de rebote sin caché, `4d82f080`, y CMD25 con
+  eSDHC y DMA directos, sin las primitivas) en la copia elegida
+  (`401c149c[índice]`: A en `0f400000`, B en `0f800000`). Después lee los
+  primeros 32 KiB de la otra copia (`402cbc40`), pone a cero su primer byte y
+  los reescribe: así la otra queda inválida y gana la recién escrita.
+  Luego para la tarjeta, espera y, si la alimentación no ha vuelto
+  (`4000202e`), se queda en un bucle hasta que se apaga.
+- Son unos **4 MiB en cada apagado**. Cuánto más da tiempo a escribir
+  detrás no se puede saber sin la unidad: lo mide la sonda (abajo).
 
 Prueba en la unidad: Playhead (build 9 y 10) necesitó volver a codificar el
 espejo del kit para que un modo sobreviviera a un apagado sin guardar, y con
@@ -317,8 +329,12 @@ eso bastó.
    recargar proyecto): se vuelve a leer del fichero y se descartan los
    registros.
 
-Lo que falta para C-b: el disparador del guardado al apagar y su tiempo, y
-qué escribe exactamente (longitud y destino) la rutina de `400bcd00`.
+Para C-b ya se sabe el disparador, qué escribe el stock y dónde iría lo
+nuestro: un gancho en `400bd3fa`, cuando el stock ya ha escrito su imagen y
+ha invalidado la otra copia, que escribe los registros sucios con el mismo
+`400bce58`. Si el corte llega a mitad, el stock ya está completo y nuestro
+registro cortado lo descarta su CRC. Falta el margen de tiempo: lo mide la
+prueba de apagado de la sonda, con ese mismo gancho.
 
 ## Coste en MAIN
 
@@ -347,19 +363,25 @@ System info (MAIN y pico) en un proyecto con 12 pistas a 128 pasos.
    longitud que fija el modo canción en `4008c45e`/`4008d6ca`). El punto de
    cambio de patrón es `43bd8450` (`4008d4ac..4008d4d8`). Para 128 pasos el
    gancho va en esas dos comparaciones. Localizado, sin probar.
-3. **Condiciones por vuelta** (A:B, 1ST): si el contador de vueltas avanza en
-   el envoltorio nativo, contaría dos vueltas por cada 128. El segundo
-   contador del avance (`a5`, comparado con el byte `+458h` de la pista)
-   puede ser este; sin confirmar.
+3. **Condiciones por vuelta** (A:B, 1ST): **localizado.** El contador es un
+   u32 por pista en `444db318 + 4 × t`. Lo incrementa `4011861a(t)`, que el
+   avance llama cada vez que una pista vuelve al paso 0 (`4008d1c2`, con la
+   dirección cargada como inmediato en `4008d0a6`); también copia y limpia
+   dos bytes por pista (`444db2fb`, `444db308`). El evaluador de condiciones
+   (`40118398`) lee ese contador. Con 128 pasos la pista nativa vuelve a 0
+   dos veces por vuelta virtual: el arreglo es cambiar ese inmediato por un
+   envoltorio que solo llama a `4011861a` en el final virtual.
 4. **Modo canción**: usa `43bd8524/8528` (arriba); las filas cuentan pasos
    de patrón.
-5. **Page Loop nativo**: sin localizar (ver "Interfaz"); se resuelve con un
-   volcado en la unidad.
+5. **Page Loop nativo**: sin localizar en el código (ver "Interfaz"); lo
+   localiza la sonda con dos instantáneas.
 6. **Mapa del bloque de pista**: hecho (arriba).
 7. **Límite de creación de carriles** (79): sigue sin localizar. No está en
    el setter de locks (`4001760a`, que solo marca la bandera de carril en
-   `+2400h`); estará en el camino de la UI que crea un lock. Solo hace falta
-   para doblar los locks dentro de 1–64.
+   `+2400h`), y no hay ninguna constante 79 u 80 en el código de la matriz
+   (`40016e00..40018400`); estará en el camino de la UI que crea un lock y
+   pregunta el total. La sonda traza quién llama al total y al recuento de
+   filas. Solo hace falta para doblar los locks dentro de 1–64.
 8. **Copias de patrón, borrar, recargar (FUNC + NO), deshacer, SysEx de
    patrón**: cada uno debe llevar o limpiar la mitad B. state-st ya ve copia,
    borrado y decodificación; el SysEx no la llevará.
@@ -370,12 +392,105 @@ System info (MAIN y pico) en un proyecto con 12 pistas a 128 pasos.
 10. **Compatibilidad**: sin el mod o en una OS stock el proyecto abre con
     1–64; las pistas > 64 se ven con 64.
 
+## Medidas en el equipo (sonda)
+
+Lo que el código no deja ver se mide con una sonda de prueba,
+[`tools/probes/seq-probe-st`](../tools/probes/seq-probe-st/README.md): un
+módulo que no va nunca en un banco de publicación. Se instala con un banco
+de prueba completo (todos los mods y la sonda) sobre el core 2.16.0 que ya
+está en la unidad. Añade una fila **SEQ PROBE** en SETTINGS, junto a System
+info, que abre una lista a pantalla completa: ENC A o arriba/abajo para
+moverse, YES para actuar sobre la fila, ENC B para cambiar valores de la
+prueba de LEDs y NO para salir.
+
+Solo lee, salvo la medida 6, que es opcional y escribe en el hueco de la
+eMMC. Conviene usar un proyecto de prueba y hacer una foto de la pantalla
+donde se indica.
+
+**1. Page Loop nativo** (dónde guarda las páginas)
+
+1. Patrón de 64 pasos (4 páginas), parado, sin Page Loop.
+2. SEQ PROBE → `SNAP A` → YES. Esperar sin tocar nada a que diga `A READY`
+   (unos segundos: copia y vuelve a copiar para saber qué cambia solo).
+3. NO. Activar Page Loop en las páginas 1 y 2.
+4. SEQ PROBE → `SNAP B` → YES. Esperar `DIFF READY`. Bajar con ENC A y hacer
+   fotos de todas las filas hasta `TRACE`: las de dirección son bytes que
+   cambiaron (dirección, longitud, antes, después); las `BLK` son bloques de
+   1 KiB del resto de la RAM.
+5. Repetir dos veces más desde el paso 2, cambiando a páginas 2 y 3, y luego
+   quitando el loop. Lo que cambie las tres veces de forma coherente es la
+   máscara.
+6. Si no aparece en las filas de bytes y sí en un `BLK`, YES sobre ese `BLK`
+   (hasta 3) y repetir: en la siguiente vuelta ese bloque sale byte a byte.
+
+**2. LEDs de página**
+
+1. SEQ PROBE → `TRACE` → YES (`ON`; pone los contadores a cero). NO.
+2. Con el patrón de 64 pasos, pulsar PAGE para recorrer las 4 páginas dos
+   veces. Luego darle a PLAY unos compases y parar.
+3. SEQ PROBE: fotos de las filas `LED` (id, modo, paleta, quién lo llamó,
+   veces).
+4. `LED TEST ID`: con ENC B elegir 40, YES, y anotar qué LED se enciende.
+   Igual con 41 a 44 y con cualquier id que haya salido en el paso 3.
+   `LED TEST MODE` 0 lo apaga.
+
+**3. Ritmo del espejo del patrón**
+
+1. `TRACE` → YES dos veces (OFF y ON: contadores a cero). NO.
+2. Mantener un trig y girar un mando sin parar unos 5 segundos.
+3. SEQ PROBE: foto de `MIRROR`, `JOBS` y las filas `S1` y `S4`.
+4. Repetir con un mando sin trig (cambio de sonido normal) y con una
+   edición de trigs (poner y quitar unos cuantos).
+
+**4. Límite de 79 carriles** (solo si se quiere el desbordamiento en 1–64)
+
+1. `TRACE` a cero como en el 3.
+2. En un patrón, crear locks en parámetros distintos (todos los mandos de
+   SYN, FLTR, AMP y LFO de varias pistas) hasta que la unidad no deje crear
+   más.
+3. Intentar uno más y entrar en SEQ PROBE: fotos de `LANES ROWS LED` y de las
+   filas `S2`, `S3` y `R`.
+4. `TRACE` → OFF.
+
+**5. Hueco de la eMMC** (solo lectura)
+
+1. `GAP SCAN` → YES. Lee los 192 MiB del hueco en trozos de 32 KiB; sigue
+   aunque se salga de la lista.
+2. Cuando diga `192/192M`, fotos de `GAP SCAN` y de las filas `USED`
+   (ventanas de 512 KiB que no están en blanco y su primera palabra).
+
+**6. Margen al apagar** (opcional, **escribe en la eMMC**)
+
+Escribe 128 trozos numerados de 32 KiB (4 MiB) en `0f000000..0f3fffff`, el
+final del hueco, justo antes de la copia A del estado, en el momento del
+apagado y **después** de que el stock haya terminado su propia escritura. Lo
+hace con la misma rutina del stock. Al encender se cuentan los trozos que
+llegaron: es lo que se puede añadir al guardado al apagar (la opción C-b).
+Si la alimentación se acaba a mitad de un trozo nuestro, lo del stock ya está
+escrito; el riesgo es el mismo que el stock corre en cada apagado, pero con
+la prueba es más probable que el corte llegue a mitad de una escritura. No
+se arma si esa zona tiene datos que no sean de la sonda.
+
+1. Hecha la medida 5, `HOLDUP` → YES (`ARMED`).
+2. Apagar con el interruptor, como siempre.
+3. Encender, SEQ PROBE → `HOLDUP READ` → YES. Foto: trozos que llegaron,
+   `OK` si el último está entero o `PART` si se cortó, y ticks del primero al
+   último.
+4. Repetir 2 o 3 veces (hay que volver a armar cada vez).
+
+**7. Temporizador.** Foto de la fila `DTMR`: con ella paso los ticks de las
+medidas 3 y 6 a milisegundos.
+
+Con las fotos cierro el diseño: máscara del Page Loop y cómo ampliarla a 8
+páginas, ids de LED, agrupación de la copia de trabajo, ubicación definitiva
+de la zona de trabajo en el hueco y si C-b entra en el margen del apagado.
+
 ## Orden de trabajo sugerido
 
-1. Lo que falta del firmware: Page Loop nativo (volcado en la unidad),
-   contador de vueltas, trabajo de espejo de patrón, límite de 79 carriles,
-   LEDs de página (ids 40..44 sin nombre en la tabla de LEDs), y para la
-   copia de trabajo C-b, el disparador y el tiempo del guardado al apagar.
+1. Lo que falta del firmware, con la sonda (sección siguiente): Page Loop
+   nativo, LEDs de página, ritmo del espejo de patrón, contenido del hueco,
+   margen del apagado y, si se quiere el desbordamiento en 1–64, el límite de
+   79 carriles.
 2. Prototipo de reproducción: longitud virtual fija a 128 en una pista, mitad
    B rellena con un patrón de prueba, sin edición ni guardado. Medir MAIN.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
