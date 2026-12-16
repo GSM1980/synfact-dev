@@ -902,7 +902,13 @@ static int arp_view_key(void *app,const void *event)
                     }else if(!foreground || !arp_follow_page())return 0;
                     else if(!arp_page){
                         arp_trig_page(1);arp_cancel_steps();arp_enc_reset();arp_dirty();
-                    }else trig=arp_trig_close();
+                    }else{
+                        /* 1.11.4: on to the acid generator's page when it
+                         * follows ARP's (syntakt/trig-pages.h), else page 1. */
+                        trig=arp_trig_close();
+                        if(trig && st_trig_has_gen(trig))
+                            arp_trig_index(trig,st_trig_first(st_trig_mask(trig),ST_TRIG_GEN));
+                    }
                     arp_trig_popup(trig);
                 }
             }

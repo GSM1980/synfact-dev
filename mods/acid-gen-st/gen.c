@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * SY ACID's line generator (gen.h). Original code; the behaviour it aims
+ * The acid line generator (gen.h). Original code; the behaviour it aims
  * for (a hypnotic 303 line that circles its root, with accents and slides,
  * and a mutation that keeps most of it) was inspired by Iftah's "Sting".
  */

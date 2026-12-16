@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Host driver for SY ACID's generator (mods/acid-st/gen.c), for
+ * Host driver for ACID GEN's generator (mods/acid-gen-st/gen.c), for
  * tests/test_acid_gen.py. One command per line on stdin:
  *   g length track_note mask root density accent slide range octave mutate seed
  *   m (same fields; mutates the last line)

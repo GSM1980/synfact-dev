@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""SY ACID's line generator (mods/acid-st/gen.c), built for the host: lines
+"""ACID GEN's line generator (mods/acid-gen-st/gen.c), built for the host: lines
 stay in the scale and the range, DENS/ACC%/SLD%/OCT%/MUT% do what they say,
 the same seed gives the same line, slides follow trigs, and long tracks
 repeat a 16-step cell. No device, no firmware.
@@ -25,8 +25,8 @@ def check(ok, what):
 
 def build(cc, out):
     exe = out / 'acid_gen_host'
-    subprocess.run([cc, '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'mods/acid-st'), '-o', str(exe),
-                    str(ROOT / 'tests/acid_gen_host.c'), str(ROOT / 'mods/acid-st/gen.c')], check=True)
+    subprocess.run([cc, '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'mods/acid-gen-st'), '-o', str(exe),
+                    str(ROOT / 'tests/acid_gen_host.c'), str(ROOT / 'mods/acid-gen-st/gen.c')], check=True)
     return exe
 
 
