@@ -52,6 +52,20 @@ def disabled_cone():
                 col[y]=0
     return img
 
+def routing_icon():
+    img=blank(ROUTE_SIZE,ROUTE_SIZE)
+    last=ROUTE_SIZE-1
+    for edge in (0,last):
+        hline(img,1,last-1,edge)
+        vline(img,edge,1,last-1)
+    center=ROUTE_SIZE//2
+    for y in range(2,last-1):
+        half=(last-2-y)//2
+        put(img,center-half,y)
+        put(img,center+half,y)
+    hline(img,center-4,center+4,2)
+    return img
+
 def words(img):
     return [sum(1<<(31-y) for y,pixel in enumerate(col) if pixel) for col in img]
 
@@ -76,7 +90,7 @@ def main():
           +table('chorus_cone_bits',[cone(l) for l in range(15)],cone_padding)
           +table('chorus_cone_disabled_bits',[disabled_cone()])
           +f'#define CHORUS_ROUTE_SIZE {ROUTE_SIZE}\n'
-          +table('chorus_route_bits',[cone(ROUTE_SIZE-3,ROUTE_SIZE,ROUTE_SIZE)]))
+          +table('chorus_route_bits',[routing_icon()]))
     (Path(__file__).resolve().parents[1]/'widgets.h').write_text(text,encoding='ascii',newline='\n')
 
 if __name__=='__main__':main()

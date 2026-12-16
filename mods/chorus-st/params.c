@@ -4,7 +4,8 @@
  * boot path restores it without the FX codecs, so the record must hold the
  * values themselves; a handle into file-owned RAM did not survive a reboot.
  * Seven 1.41-unused FX words carry one value each (0x8000|Q8, bit 15 clear =
- * default). Word 0 is the old marker or an atomically published routing word.
+ * default). Word 0 holds the atomically published routing word; the legacy
+ * marker still identifies stored parameter values.
  * Each value is one aligned word, so
  * the IRQ never sees a partially updated setting. Copies, undo and the
  * MRAM dump copy plain values.
@@ -14,9 +15,13 @@ typedef int s32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 #include "ids.h"
+#include <syntakt/persist.h>
 #define FIRST CHORUS_ID
 #define MARK 0x4332u
 #define VALID 0x8000u
+#define KIT_FX_OFFSET 0xdceu
+#define LIVE_KIT_BASE 0x41ad6134u
+#define LIVE_KIT_SIZE 0x1618u
 /* The seven existing settings retain full Q8. The two send controls use the
  * native 0..127 positions and share the marker word with the route bit. */
 #define ROUTE_MASK 0x7fffu
@@ -29,6 +34,7 @@ static const u16 defaults[7]={0x7f00,0x2000,0,0x7f00,0,0,0x6400};
  */
 static const u8 slot[7]={0x1a,0x24,0x27,0x29,0x2a,0x37,0x46};
 #define DATA __attribute__((section(".data")))
+const struct st_persistence_api *chorus_persistence DATA=0;
 static u32 marked(const volatile u16 *fx,u32 marker)
 {
     return marker==MARK || ((marker&VALID) && (fx[slot[0]]&fx[slot[1]]&VALID));
@@ -38,8 +44,7 @@ u32 chorus_routing(const volatile u16 *fx)
     u32 marker=fx?fx[0]:0;
     if((marker&VALID) && (fx[slot[0]]&VALID) && (fx[slot[1]]&VALID))
         return marker&ROUTE_MASK;
-    /* The old in-memory marker also represents an explicit PRE with no sends. */
-    return marker==MARK?0:CHORUS_ROUTE_POST;
+    return CHORUS_ROUTE_POST;
 }
 /* Also hot.c's, when the Kit's record or one of its words changed. */
 void chorus_decode(const u16 *fx,u16 *out)
@@ -59,18 +64,18 @@ static void store(u16 *fx,const u16 *values,u32 routing)
     /* Values first, marker last: until then readers see defaults or the
      * previous routing. The two send gains and PRE/POST change together. */
     for (i=0;i<7;i++) dest[slot[i]]=(u16)(VALID|values[i]);
-    dest[0]=(u16)(routing?VALID|routing:MARK);
+    dest[0]=(u16)(VALID|routing);
 }
 static u16 *model_fx(void *model)
 {
     /* The native global-parameter model is a compact GlobalParams object,
      * not a Sound with a 0x62-byte header. Its bytes must not hold our tags.
-     * Native 400a342c publishes the current Kit at 800030b8 and its linear
+     * Native 400a34a4 publishes the current Kit at 800030b8 and its linear
      * 71-word FX record at kit+0xdce. The latter is what the FX codecs own.
      */
     u8 *kit=*(u8 *volatile *)0x800030b8u;
     (void)model;
-    return kit?(u16 *)(kit+0xdce):*(u16 *volatile *)0x800030bcu;
+    return kit?(u16 *)(kit+KIT_FX_OFFSET):*(u16 *volatile *)0x800030bcu;
 }
 /* The two sends and PRE/POST are Kit controls. An FX lock publishes its
  * own working record, but has no Chorus send or routing fields of its own. */
@@ -131,9 +136,14 @@ u32 chorus_route_pre(void)
 void chorus_toggle_route(void)
 {
     u16 values[7],*fx=model_fx(0);
+    u32 offset;
     if(!fx)return;
     chorus_decode(fx,values);
     edit(fx,values,chorus_routing(fx)^CHORUS_ROUTE_POST);
+    /* Update the native Kit mirrors that the project restores at boot. */
+    offset=(u32)fx-(LIVE_KIT_BASE+KIT_FX_OFFSET);
+    if(chorus_persistence && offset<128u*LIVE_KIT_SIZE && !(offset%LIVE_KIT_SIZE))
+        chorus_persistence->kit_changed(offset/LIVE_KIT_SIZE);
 }
 /* FX v2 has 69 serialized words, three unused words (4,6c,8c),
  * then eight explicitly zeroed extension bytes (94..9b). The seven

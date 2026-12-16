@@ -2,6 +2,12 @@
 
 ## Native 48 kHz
 
+Version **1.3.5** draws a hollow Chorus triangle inside the standard routing
+frame. In PRE the stock indicator inverts the interior and connects the
+arrow to the top edge. TRIG 13 refreshes the native Kit mirrors so the
+selected route survives power cycling. A legacy RAM marker without an
+explicit route defaults to POST. Encoded Kits retain their saved route.
+
 Version **1.3.4** shows the unavailable FX TRK CHO send as a dotted,
 unfilled triangle labelled CHO on AMP 1 while the Chorus return is in PRE.
 FUNC + FX uses the Chorus triangle in its routing cell. Kits without

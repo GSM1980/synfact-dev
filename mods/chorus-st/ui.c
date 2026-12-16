@@ -11,6 +11,7 @@
 #include <syntakt/native.h>
 #include <syntakt/host.h>
 #include <syntakt/mix.h>
+#include <syntakt/persist.h>
 #include "ids.h"
 typedef st_u32 u32;
 typedef int s32;
@@ -36,8 +37,9 @@ static char text[20] DATA={0};
 static u32 widget[7] DATA={0};
 static u32 route_icon[7] DATA={0};
 extern u32 chorus_route_pre(void);
+extern const struct st_persistence_api *chorus_persistence;
 
-/* The routing menu uses the Chorus triangle in its 13 x 13 icon cell. */
+/* Stock draws the arrow and inverts the interior when this return is in PRE. */
 void chorus_route_draw(void *frame,s32 x,s32 y)
 {
     const u32 *bits=chorus_route_bits[0];
@@ -207,6 +209,7 @@ int chorus_ui_init(const struct st_smz_api *api)
     static const u32 fx_row[4]={CHORUS_FX_SEND,151,152,153};
     if(!api || !api->ui || api->ui->version<7 || !(host=api->ui->host) || host->version<12){chorus_refused=1;return 0;}
     routing=host->version>=ST_FX_MIXER_HOST_API;
+    chorus_persistence=host->version>=20?host->persistence:0;
     chorus_shared_globals=host->version>=16;
     host->parameter_provider(query);                     /* the settings' codec, always */
     chorus_refused=chorus_install(routing);                     /* stock bytes differ: no controls */

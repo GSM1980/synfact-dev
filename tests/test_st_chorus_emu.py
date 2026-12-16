@@ -635,8 +635,7 @@ def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
     c.write(mixer+0x746, [0x4000, 0x7f00], 'H')
     record = settings_record([0x7f00, 0x2000, 0, 0x7000, 0x4000 if cross_sends else 0,
                               0x4000 if cross_sends else 0, 0x6400])
-    if route or input_send or fx_send:
-        record[0] = 0x8000 | route << 14 | fx_send << 7 | input_send
+    record[0] = 0x8000 | route << 14 | fx_send << 7 | input_send
     c.write(FX_RECORD, record, 'H')
     if playing_lock:
         # The native FX record may change under a sequencer lock. The
@@ -644,7 +643,7 @@ def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
         kit = DATA+0x5000
         c.write(kit+0xdce, record, 'H')
         c.write(KIT_POINTER, [kit], 'I')
-        record[0] = 0x4332
+        record[0] = 0x8000
         c.write(FX_RECORD, record, 'H')
     c.write(FX_POINTER, [FX_RECORD], 'I')
     result = []
