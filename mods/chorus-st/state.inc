@@ -6,6 +6,7 @@
 | The block's buffers are in the bank's DDR (dsp.c: chorus_in, chorus_up,
 | chorus_wet), as 1.1's: written before they are read in each block, they
 | cost less there than the code would.
+        .include "rate.inc"
         .equ S_TGT,0            | 12 track send gains, from ev_track_send
         .equ S_CUR,48           | 12 gains of the last mixed block
         .equ S_TMASK,96         | tracks with a target gain
@@ -51,4 +52,20 @@
         .equ K_BUILD,24
         .equ K_MOD,28
         .equ STATE_SIZE,468
-        .equ RING_WORDS,304     | 256 + a mirror of its first 48
+
+| At 48 kHz, the mono input and wet can use space released by the FIR code.
+| At 24 kHz, keep the same absolute references and input history.
+        .macro LOAD_INPUT reg
+        .if CHORUS_NATIVE_48
+        movea.l chorus_samples_in,\reg
+        .else
+        lea chorus_in+96,\reg
+        .endif
+        .endm
+        .macro LOAD_WET reg
+        .if CHORUS_NATIVE_48
+        movea.l chorus_samples_wet,\reg
+        .else
+        lea chorus_wet,\reg
+        .endif
+        .endm

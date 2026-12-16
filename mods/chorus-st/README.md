@@ -1,5 +1,37 @@
 # Chorus
 
+## 24/48 kHz A/B
+
+Version **1.3.1** groups the final ADC sum into four samples and copies the
+ADC block directly into the input when no audio track sends to Chorus.
+Both preserve the existing sum, saturation and silence detection. The
+default bank is **A (24 kHz)** with the original conversion filters.
+
+The experimental bank **B (48 kHz, 1.3.1-ab48)** feeds the native mixer
+input directly to the Digitone's 48 kHz HPF and two interpolated taps.
+It preserves delay times in seconds, the modulation cadence and phase,
+the Kit controls and the return routing. The power-of-two ring holds 512
+samples plus its wrap mirror. Removing the conversion FIRs changes the
+response of the wet signal. The released space in the existing Chorus
+SRAM window holds the 128-byte mono input and 256-byte stereo wet block.
+The checked placement falls back to DDR if that window is occupied.
+
+Both use **core 2.16.1**. Build A with the standard bank command. To
+reproduce B, copy `mods/chorus-st` and its imported tables into an ignored
+build directory, set `CHORUS_NATIVE_48` to 1 in the copy of `rate.inc`,
+set its manifest version to `1.3.1-ab48` and point the bank's Chorus
+`--module` argument to that copy. Keep the other machines and modules in
+the same order.
+
+On the unit, use the same project, pattern, sends, return routing, USB mode
+and monitor settings for A, B and A again. After loading each bank, restart
+and play at least ten seconds before reading **M%** and **MPK%** in
+System Info with meters enabled. Compare the sound with the same settings.
+One useful pair of measurements is tracks through VOL only, and the same
+pattern with IN L/R and FX TRK sending to Chorus. FX TRK needs POST.
+
+## 1.3.0 routing
+
 Version **1.3.0**, with core **2.16.1** or later, adds the **Chorus** icon and
 PRE/POST return on **FUNC + FX, TRIG 13**. PRE returns through the analog FX
 block. POST returns to the physical MAIN mix and USB MAIN, and enables the

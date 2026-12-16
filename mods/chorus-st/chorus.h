@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Synfact chorus, MAIN only: V56's DSP on a mono send. 32 frames at 48 kHz
- * in; mono at 24 kHz through the HPF and one delay ring; two modulated taps
- * make the stereo wet; 32 stereo frames at 48 kHz out. Since 1.2 the
+ * in; mono through the HPF and one delay ring; two modulated taps make
+ * 32 stereo frames at 48 kHz out. Since 1.2 the
  * per-block path is assembly (hot.s, kernels.s) on one state block. */
 typedef unsigned int u32;
 typedef int s32;
@@ -36,7 +36,6 @@ struct chorus_state {
     void *k[8];                    /* kernel addresses: kept by the reset */
 };
 #define CHORUS_KERNELS 8
-#define CHORUS_RING 304            /* 256 samples and a mirror of the first 48 */
 #define OFF(f) __builtin_offsetof(struct chorus_state,f)
 _Static_assert(OFF(current)==48 && OFF(target_mask)==96 && OFF(groups)==120 && OFF(return_gain)==124 &&
                OFF(desired)==136 && OFF(hp)==148 && OFF(hpf_c)==156 && OFF(phase)==160 && OFF(previous_triangle)==176 &&
@@ -46,12 +45,14 @@ _Static_assert(OFF(current)==48 && OFF(target_mask)==96 && OFF(groups)==120 && O
 _Static_assert(sizeof(struct chorus_state)<=CHORUS_SRAM_END-CHORUS_SRAM_AT,"state outgrew its SRAM window");
 extern struct chorus_state chorus_ddr_state;
 extern struct chorus_state *chorus_ch;      /* the one in use */
-extern s32 chorus_ring[CHORUS_RING];
+extern const u32 chorus_sample_rate,chorus_ring_words;
+extern s32 chorus_ring[];
 /* The block's buffers, in the bank's DDR: 24 + 32 mono samples at 48 kHz,
  * 8 + 16 stereo frames at 24 kHz, the block's wet (32 stereo frames; first
  * the decimator's partial sums). */
 extern s32 chorus_in[56],chorus_up[48],chorus_wet[64];
-extern const s32 chorus24_decimator_coeffs[],chorus24_up_coeffs[],chorus24_hpf24[],chorus24_lut[];
+extern s32 *chorus_samples_in,*chorus_samples_wet;
+extern const s32 chorus24_decimator_coeffs[],chorus24_up_coeffs[],chorus24_lut[];
 /* hot.s, the per-block path between chorus_hot_c and chorus_hot_c_end: its
  * four entries, through these: the SRAM copy when chorus_place made one. */
 struct st_track_sends;

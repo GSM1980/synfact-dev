@@ -32,7 +32,7 @@ chorus_hot_code:
 chorus_k_mixs:
         move.l %a6,-(%sp)
         lea S_REC(%a6),%a1
-        lea chorus_in+96,%a0
+        LOAD_INPUT %a0
         pea 128(%a0)                            | the end
         moveq #1,%d0
         cmp.l S_NGRP(%a6),%d0
@@ -118,7 +118,7 @@ chorus_rewind:
         move.l S_WPOS(%a6),\tmp
         sub.l \pos,\tmp
         subq.l #1,\tmp
-        andi.l #255,\tmp
+        andi.l #RING_SIZE-1,\tmp
         addq.l #1,\tmp
         movea.l #chorus_ring,\ptr
         lea (0,\ptr,\tmp\().l*4),\ptr
@@ -133,11 +133,11 @@ chorus_k_delay:
         move.l S_POS(%a6),%d0
         move.l S_POS+4(%a6),%d4
         sub.l %d0,%d4
-        asr.l #4,%d4
+        asr.l #CHORUS_BLOCK_SHIFT,%d4
         move.l S_POS+8(%a6),%d1
         move.l S_POS+12(%a6),%d5
         sub.l %d1,%d5
-        asr.l #4,%d5
+        asr.l #CHORUS_BLOCK_SHIFT,%d5
         move.l #0x400000,%d2                    | both steps in [-2^22, 2^22)?
         move.l %d4,%d3
         add.l %d2,%d3
@@ -159,8 +159,12 @@ chorus_k_delay:
         move.l (%sp)+,%d4
         move.l (%sp)+,%d0
         bsr .Ltap                               | L
+        .if CHORUS_NATIVE_48
+        LOAD_WET %a0
+        .else
         lea chorus_up+64,%a0
-        lea 128(%a0),%a2
+        .endif
+        lea (8*CHORUS_BLOCK)(%a0),%a2
 .Ldl:   sub.l %d4,%d6
         add.l %d4,%d2
         bmi.s .Lwl
@@ -208,6 +212,9 @@ chorus_k_delay:
 | at once instead (bus = sat(bus + g x wet), the EMAC starting at the bus
 | value, as chorus_k_ret): ev_main_mix's VOL, when it is the only return.
 chorus_k_up:
+        .if CHORUS_NATIVE_48
+        rts                             | the reserved kernel slot is unused
+        .else
         move.l %a6,-(%sp)
         movea.l %d0,%a4
         UP_COEFFS
@@ -309,6 +316,7 @@ chorus_k_up:
         mac.l %d1,%d0,%acc1
         rts
 
+        .endif
 chorus_hot_code_end:
         COEFF_TABLES
 
@@ -330,7 +338,7 @@ chorus_hot_code_end:
         .endm
         .globl chorus_k_mixr
 chorus_k_mixr:
-        lea chorus_in+96,%a0
+        LOAD_INPUT %a0
         move.l S_NGRP(%a6),%d7
         lea 128(%a0),%a1
         move.l %a1,S_END(%a6)
@@ -432,14 +440,20 @@ chorus_k_build:
 
 | Asleep, D7 = the tracks with a send: D0 = 1 when one of them has a nonzero
 | sample this block.
-| The ring's mirror (w < 48): entries 256..303 copy 0..47, so the delay reads
-| past 255 without masking. A0 = &ring[w]. May change D0-D7.
+| Copy the block to the ring's mirror, so the delay reads across wrap
+| without masking. A0 = &ring[w]. May change D0-D7.
         .globl chorus_cold_mirror
 chorus_cold_mirror:
         movem.l (%a0),%d0-%d7
-        movem.l %d0-%d7,1024(%a0)
+        movem.l %d0-%d7,(4*RING_SIZE)(%a0)
         movem.l 32(%a0),%d0-%d7
-        movem.l %d0-%d7,1056(%a0)
+        movem.l %d0-%d7,(4*RING_SIZE+32)(%a0)
+        .if CHORUS_NATIVE_48
+        movem.l 64(%a0),%d0-%d7
+        movem.l %d0-%d7,(4*RING_SIZE+64)(%a0)
+        movem.l 96(%a0),%d0-%d7
+        movem.l %d0-%d7,(4*RING_SIZE+96)(%a0)
+        .endif
         rts
 
         .globl chorus_cold_wake
@@ -543,7 +557,7 @@ chorus_cold_decode:
         bls.s 2f
         move.l #0x7f00,%d0
 2:      lsr.l #8,%d0
-        movea.l #chorus24_hpf24,%a0
+        movea.l #chorus_hpf_coeffs,%a0
         move.l (0,%a0,%d0.l*4),%d0
         move.l %d0,S_HPC(%a6)
         movea.l (%sp)+,%a2
@@ -618,7 +632,7 @@ chorus_adc_mix:
 | Add the other sources to the track sum, returning its base in A0.
         .globl chorus_cold_inputs
 chorus_cold_inputs:
-        lea chorus_in+96,%a0
+        LOAD_INPUT %a0
         tst.l chorus_input_live
         beq.s 1f
         move.l %a0,-(%sp)
@@ -626,15 +640,48 @@ chorus_cold_inputs:
         movea.l (%sp)+,%a0
 1:      rts
 
-| No track with a send: a silent block in.
-        .globl chorus_cold_silence
-chorus_cold_silence:
-        lea chorus_in+96,%a0
-        moveq #0,%d0
-        moveq #31,%d1
-1:      move.l %d0,(%a0)+
-        subq.l #1,%d1
-        bpl.s 1b
+| Add a full ADC block with the existing signed saturation. Group four
+| samples for the loads and stores, leaving the two source mixes unchanged.
+        .globl chorus_add_inputs
+chorus_add_inputs:
+        lea -12(%sp),%sp
+        movem.l %d2-%d4,(%sp)
+        movea.l 16(%sp),%a0
+        lea chorus_adc_input,%a1
+        moveq #8,%d4
+1:      movem.l (%a0),%d0-%d3
+        .irp r,d0,d1,d2,d3
+        add.l (%a1)+,%\r
+        sats.l %\r
+        .endr
+        movem.l %d0-%d3,(%a0)
+        lea 16(%a0),%a0
+        subq.l #1,%d4
+        bne.s 1b
+        movem.l (%sp),%d2-%d4
+        lea 12(%sp),%sp
+        rts
+
+| No track samples to sum. Copy the ADC block into the input, or clear
+| the input during a tail. Both return the base in A0 for the scan.
+        .globl chorus_cold_input_only
+chorus_cold_input_only:
+        LOAD_INPUT %a0
+        tst.l chorus_input_live
+        beq.s 1f
+        lea chorus_adc_input,%a1
+        .irp n,0,32,64,96
+        movem.l \n(%a1),%d0-%d7
+        movem.l %d0-%d7,\n(%a0)
+        .endr
+        rts
+1:
+        .irp r,d0,d1,d2,d3,d4,d5,d6,d7
+        moveq #0,%\r
+        .endr
+        .irp n,0,32,64,96
+        movem.l %d0-%d7,\n(%a0)
+        .endr
         rts
 
 | Silence in: count quiet blocks while the wet is below 512 (-132 dBFS)
@@ -659,7 +706,7 @@ chorus_cold_quiet:
 | D0 = 1 when the wet has a sample above 512 (-132 dBFS) either way.
         .globl chorus_cold_audible
 chorus_cold_audible:
-        lea chorus_wet,%a0
+        LOAD_WET %a0
         moveq #63,%d1
 1:      move.l (%a0)+,%d0
         cmpi.l #512,%d0
@@ -678,7 +725,7 @@ chorus_cold_audible:
 chorus_cold_sleep:
         moveq #1,%d0
         move.l %d0,S_IDLE(%a6)
-        lea chorus_wet,%a0
+        LOAD_WET %a0
         moveq #0,%d0
         moveq #63,%d1
 1:      move.l %d0,(%a0)+
@@ -697,7 +744,7 @@ chorus_cold_sleep:
 | bus, then a saturating add (1.1's chorus_ramp_return). May change D0-D5/A0.
         .globl chorus_cold_ramp_return
 chorus_cold_ramp_return:
-        lea chorus_wet,%a0
+        LOAD_WET %a0
         moveq #32,%d5
 1:      add.l %d2,%d0
         move.l (%a0)+,%d1
@@ -734,14 +781,22 @@ chorus_cold_delay:
         move.l S_WPOS(%a6),-(%sp)
         pea S_POS(%a6)
         pea chorus_ring
+        .if CHORUS_NATIVE_48
+        move.l chorus_samples_wet,-(%sp)
+        .else
         pea chorus_up+64
-        jsr chorus24_delay
+        .endif
+        jsr chorus_delay_slow
         lea 16(%sp),%sp
         rts
 
-| chorus24_delay(out, ring, positions[2][2], w): 1.1's kernel, unchanged.
+| chorus_delay_slow(out, ring, positions[2][2], w), at the chosen rate.
+        .globl chorus_delay_slow
+        .if !CHORUS_NATIVE_48
         .globl chorus24_delay
 chorus24_delay:
+        .endif
+chorus_delay_slow:
         lea -44(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
         move.l 48(%sp),%a0
@@ -751,9 +806,9 @@ chorus24_delay:
         move.l (%a2)+,%a4
         move.l (%a2),%d0
         sub.l %a4,%d0
-        asr.l #4,%d0
+        asr.l #CHORUS_BLOCK_SHIFT,%d0
         move.l %d0,%a5
-        moveq #16,%d7
+        moveq #CHORUS_BLOCK,%d7
 delay_loop0:
         add.l %a5,%a4
         move.l %a4,%d2
@@ -765,7 +820,7 @@ delay_loop0:
         lsr.l #1,%d2
         move.l %d4,%d0
         sub.l %d3,%d0
-        andi.l #255,%d0
+        andi.l #RING_SIZE-1,%d0
         lea (%a1,%d0.l*4),%a3
         move.l #0x7fffffff,%d6
         sub.l %d2,%d6
@@ -789,9 +844,9 @@ delay_loop0:
         move.l (%a2)+,%a4
         move.l (%a2),%d0
         sub.l %a4,%d0
-        asr.l #4,%d0
+        asr.l #CHORUS_BLOCK_SHIFT,%d0
         move.l %d0,%a5
-        moveq #16,%d7
+        moveq #CHORUS_BLOCK,%d7
 delay_loop1:
         add.l %a5,%a4
         move.l %a4,%d2
@@ -803,7 +858,7 @@ delay_loop1:
         lsr.l #1,%d2
         move.l %d4,%d0
         sub.l %d3,%d0
-        andi.l #255,%d0
+        andi.l #RING_SIZE-1,%d0
         lea (%a1,%d0.l*4),%a3
         move.l #0x7fffffff,%d6
         sub.l %d2,%d6

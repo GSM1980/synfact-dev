@@ -11,15 +11,9 @@ u32 chorus_routes_available DATA=0;
 s32 *chorus_delay_bus DATA=ST_FX_SEND_BUS;
 s32 *chorus_reverb_bus DATA=ST_FX_SEND_BUS;
 s32 *chorus_return_bus DATA=ST_FX_TRACK_BUS;
-static s32 input[32] DATA={0};
+s32 chorus_adc_input[32] DATA __attribute__((aligned(16)))={0};
 static s32 gain[2][2] DATA={{0,0},{0,0}};
 u32 chorus_input_live DATA=0;
-
-static inline s32 sat_add(s32 a,s32 b)
-{
-    __asm__ volatile ("add.l %1,%0\n\tsats.l %0" : "+d"(a) : "d"(b) : "cc");
-    return a;
-}
 
 extern u32 chorus_adc_mix(s32 *,const s32 *,const s32 *,s32,s32,s32,s32,u32);
 
@@ -36,17 +30,10 @@ static u32 input_send(const s32 *left,const s32 *right,u32 raw,s32 pan,u32 sourc
     if(pan>0x4000)l=(l*(0x7f00-pan))/0x3f00;
     s32 dl=(l-gl)/32,dr=(r-gr)/32;
     /* Q16 to Q31, with 1/2 for the mono sum. */
-    u32 active=chorus_adc_mix(input,left,right,gl*16384,gr*16384,dl*16384,dr*16384,add);
+    u32 active=chorus_adc_mix(chorus_adc_input,left,right,gl*16384,gr*16384,dl*16384,dr*16384,add);
     gain[source][0]=l;
     gain[source][1]=r;
     return active!=0;
-}
-
-/* The hot mixer calls this after its twelve track sends. When the added
- * inputs are silent, neither the samples nor the old DSP path change. */
-void chorus_add_inputs(s32 *mono)
-{
-    for(u32 f=0;f<32;f++)mono[f]=sat_add(mono[f],input[f]);
 }
 
 void chorus_bind_main_output(const struct st_machine_host_api *host)

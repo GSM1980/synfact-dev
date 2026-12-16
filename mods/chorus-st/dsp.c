@@ -4,10 +4,11 @@
 #include "chorus.h"
 struct chorus_state chorus_ddr_state DATA __attribute__((aligned(16)));
 struct chorus_state *chorus_ch DATA=&chorus_ddr_state;
-s32 chorus_ring[CHORUS_RING] DATA={0};
 s32 chorus_in[56] DATA __attribute__((aligned(16)))={0};
 s32 chorus_up[48] DATA __attribute__((aligned(16)))={0};
 s32 chorus_wet[64] DATA __attribute__((aligned(16)))={0};
+s32 *chorus_samples_in DATA=chorus_in+24;
+s32 *chorus_samples_wet DATA=chorus_wet;
 static const struct chorus_entries ddr_entries={chorus_hot_sends,chorus_hot_before_delay,
     chorus_hot_before_reverb,chorus_hot_master_return};
 struct chorus_entries chorus_e DATA={chorus_hot_sends,chorus_hot_before_delay,
@@ -16,6 +17,8 @@ struct chorus_entries chorus_e DATA={chorus_hot_sends,chorus_hot_before_delay,
 static void (*const kernels[CHORUS_KERNELS])(void)={chorus_k_mixs,chorus_k_mixr,chorus_k_dec,
     chorus_k_delay,chorus_k_up,chorus_k_ret,chorus_k_build,chorus_k_mod};
 extern void chorus_sync(void);
+extern u32 chorus_lock(void);
+extern void chorus_unlock(u32);
 static int zero(u32 at,u32 end)
 {
     const volatile u32 *w=(const volatile u32 *)at;u32 i;
@@ -79,8 +82,10 @@ static void tables(void)
  * code (the state and its code go together). */
 u32 chorus_place(void)
 {
-    u32 placed=0;
+    u32 placed=0,buffers;
     chorus_ch=&chorus_ddr_state;chorus_e=ddr_entries;kernels_placed=0;
+    chorus_samples_in=chorus_in+24;
+    chorus_samples_wet=chorus_wet;
     if(HOT_C_AT+HOT_C_BYTES<=CHORUS_SRAM_END && zero(CHORUS_SRAM_AT,CHORUS_SRAM_END) &&
        copy(HOT_C_AT,chorus_hot_c,HOT_C_BYTES))placed|=5;
     if(ST_SRAM_CHORUS_CODE+HOT_K_BYTES<=ST_SRAM_CHORUS_CODE_END && zero(ST_SRAM_CHORUS_CODE,ST_SRAM_CHORUS_CODE_END) &&
@@ -93,6 +98,13 @@ u32 chorus_place(void)
         chorus_e.before_delay=moved(chorus_hot_before_delay,chorus_hot_c,HOT_C_AT);
         chorus_e.before_reverb=moved(chorus_hot_before_reverb,chorus_hot_c,HOT_C_AT);
         chorus_e.master_return=moved(chorus_hot_master_return,chorus_hot_c,HOT_C_AT);
+        /* In B, removing the FIR code releases room inside the same
+         * verified window. The ring and the fallback stay in DDR. */
+        buffers=(HOT_C_AT+HOT_C_BYTES+15u)&~15u;
+        if(chorus_sample_rate==48000 && buffers+96u*sizeof(s32)<=CHORUS_SRAM_END){
+            chorus_samples_in=(s32 *)buffers;
+            chorus_samples_wet=chorus_samples_in+32;
+        }
     }
     tables();
     return placed;
@@ -106,7 +118,11 @@ void chorus_check_code(void)
     if(++ticks%60u)return;
     if(kernels_placed && !same(ST_SRAM_CHORUS_CODE,chorus_hot_code,HOT_K_BYTES)){kernels_placed=0;tables();}
     if(chorus_ch==SRAM_STATE && !same(HOT_C_AT,chorus_hot_c,HOT_C_BYTES)){
+        u32 sr=chorus_lock();
+        chorus_samples_in=chorus_in+24;
+        chorus_samples_wet=chorus_wet;
         chorus_e=ddr_entries;chorus_ch=&chorus_ddr_state;
+        chorus_unlock(sr);
     }
 }
 /* Offsets the emulator tests read (index 8: position); 0 for what moved. */
@@ -117,12 +133,16 @@ const u32 chorus24_layout[]={sizeof(struct chorus_state),0u,0u,0u,0u,OFF(hp),OFF
 void chorus_state_reset(struct chorus_state *s)
 {
     u32 i,*w=(u32 *)s;
+    s32 delay=(chorus24_lut[0]>>1)-(3<<22);
     for(i=0;i<OFF(k)/4;i++)w[i]=0;
-    for(i=0;i<CHORUS_RING;i++)chorus_ring[i]=0;
-    for(i=0;i<56;i++)chorus_in[i]=0;
-    for(i=0;i<48;i++)chorus_up[i]=0;
-    for(i=0;i<64;i++)chorus_wet[i]=0;
-    s->previous_delay[0]=s->previous_delay[1]=(chorus24_lut[0]>>1)-(3<<22);
+    for(i=0;i<chorus_ring_words;i++)chorus_ring[i]=0;
+    if(chorus_sample_rate==24000){
+        for(i=0;i<24;i++)chorus_in[i]=0;
+        for(i=0;i<48;i++)chorus_up[i]=0;
+    }else delay*=2;
+    for(i=0;i<32;i++)chorus_samples_in[i]=0;
+    for(i=0;i<64;i++)chorus_samples_wet[i]=0;
+    s->previous_delay[0]=s->previous_delay[1]=delay;
     s->idle=1;s->initialized=1;
 }
 void chorus_dsp_reset(void) {chorus_state_reset(chorus_ch);}

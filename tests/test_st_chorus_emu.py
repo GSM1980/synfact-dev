@@ -292,6 +292,53 @@ def kernel(c, fn, state, **regs):
     return c.call(fn)
 
 
+def bank_rate(bank):
+    image, symbols = load_bank(bank)
+    if 'chorus_sample_rate' not in symbols:
+        return 24000
+    return struct.unpack_from('>I', image, symbols['chorus_sample_rate'] - BANK_BASE)[0]
+
+
+def test_delay(c, symbols, st, ring, out, frames, rnd):
+    """Compare both delay paths and the interpolation oracle at either rate."""
+    ring_size, mirror = (256, 48) if frames == 16 else (512, 64)
+    rate_scale = frames // 16
+    shift = frames.bit_length() - 1
+    direct = symbols.get('chorus_delay_slow', symbols.get('chorus24_delay'))
+    out2, positions = DATA + 0x3000, DATA + 0x4000
+    worst = 0
+    for case in range(120):
+        samples = [rnd.randrange(-2**29, 2**29) for _ in range(ring_size)]
+        c.write(ring, samples + samples[:mirror])
+        w = frames * rnd.randrange(16)
+        nodes = []
+        for _ in range(2):
+            lo, hi = 60 * rate_scale << 22, 240 * rate_scale << 22
+            start = rnd.randrange(100 * rate_scale << 22, 200 * rate_scale << 22)
+            limit = frames << 22
+            delta = (rnd.randrange(-4*limit,4*limit) if case % 4 == 3 else
+                     rnd.choice((rnd.randrange(-limit+frames,limit-frames),
+                                 rnd.randrange(-2**22,2**22),limit-frames,-limit)))
+            target = min(hi, max(lo, start + delta))
+            nodes.extend([start, target])
+        c.write(st + 200, nodes)
+        c.write(st + 216, [w])
+        kernel(c, symbols['chorus_k_delay'], st)
+        actual = c.read(out, 2 * frames)
+        c.write(positions, nodes)
+        c.call(direct, out2, ring, positions, w)
+        assert c.read(out2, 2 * frames) == actual, ('delay differs from slow path', case, nodes)
+        for ch in range(2):
+            pos, step = nodes[2 * ch], (nodes[2 * ch + 1] - nodes[2 * ch]) >> shift
+            for frame in range(frames):
+                pos += step
+                index, frac = (w + frame - (pos >> 22)) % ring_size, (pos & 0x3fffff) / 2**22
+                ref = clamp(round(2 * ((1 - frac) * samples[(index + 1) % ring_size] + frac * samples[index])))
+                worst = max(worst, abs(actual[2 * frame + ch] - ref))
+    assert worst <= 8, worst
+    return worst
+
+
 def test_kernels(bank, rnd):
     """chorus-st 1.2's kernels, called on the DDR state block (the SRAM copies are the same bytes)."""
     image, s = load_bank(bank)
@@ -348,35 +395,7 @@ def test_kernels(bank, rnd):
                   for j in range(16)]
         worst['decimate'] = max(worst.get('decimate', 0), max(abs(a - b) for a, b in zip(c.read(ring + 4 * w, 16), expect)))
     assert worst['decimate'] <= 10, worst
-    # The two-tap delay: each tap moves linearly from its node to the next over 16 frames.
-    # Small steps take the fast loop, a sample a sample or more 1.1's loop (chorus24_delay):
-    # both must equal 1.1's loop, and an oracle.
-    out2 = DATA + 0x3000
-    for case in range(120):
-        r = [rnd.randrange(-2**29, 2**29) for _ in range(256)]
-        c.write(ring, r + r[:48])
-        w = 16 * rnd.randrange(16)
-        big = case % 4 == 3
-        nodes = []
-        for ch in (0, 1):
-            a0 = rnd.randrange(100 << 22, 200 << 22)
-            d = rnd.randrange(-2**28, 2**28) if big else rnd.choice((rnd.randrange(-2**26 + 16, 2**26 - 16),
-                                                                     rnd.randrange(-2**22, 2**22), 2**26 - 16, -2**26))
-            nodes += [a0, max(60 << 22, min(240 << 22, a0 + d))]
-        c.write(st + 200, nodes); c.write(st + 216, [w])
-        kernel(c, s['chorus_k_delay'], st)
-        got = c.read(up + 64, 32)
-        c.write(DATA + 0x4000, nodes)
-        c.call(s['chorus24_delay'], out2, ring, DATA + 0x4000, w)
-        assert c.read(out2, 32) == got, ('delay differs from 1.1', case, nodes)
-        for ch in (0, 1):
-            pos, step = nodes[2 * ch], (nodes[2 * ch + 1] - nodes[2 * ch]) >> 4
-            for f in range(16):
-                pos += step
-                idx, frac = (w + f - (pos >> 22)) & 255, (pos & 0x3fffff) / 2**22
-                e = clamp(round(2 * ((1 - frac) * r[(idx + 1) & 255] + frac * r[idx])))
-                worst['delay'] = max(worst.get('delay', 0), abs(got[2 * f + ch] - e))
-    assert worst['delay'] <= 8, worst
+    worst['delay'] = test_delay(c, s, st, ring, up + 64, 16, rnd)
     # The reconstructor: odd frames the halfband's eight taps, even frames a copy; fused,
     # each output returned at once (bus + g x wet, as chorus_k_ret on the wet).
     cu = c.read(s['chorus24_up_coeffs'], 8)
@@ -595,12 +614,15 @@ def test_reference(bank, reference, rnd, blocks, repeat=False):
 
 
 def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
-                  delay_to_reverb=0, cross_sends=False):
+                  delay_to_reverb=0, cross_sends=False, ddr=False, tracks=True):
     image, symbols = load_bank(bank)
     c = Cpu()
     c.map(BANK_BASE, image)
     c.uc.mem_write(symbols['chorus_sync'], b'\x4e\x75')
-    assert c.call(symbols['chorus_place']) == 7
+    if ddr:
+        c.write(0x80007ff0, [1])
+        c.write(0x8000ff90, [1])
+    assert c.call(symbols['chorus_place']) == (0 if ddr else 7)
     c.call(symbols['chorus_dsp_reset'])
     host, mixer = DATA+0x3000, DATA+0x4000
     direct_bus = 0x8000dfd0
@@ -625,7 +647,7 @@ def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
         # Keep one existing track active in all cases to measure incremental
         # cost when the shared Chorus is already drawing CPU.
         c.write(0x80003d50, x)
-        c.write(MIX_RECORDS+106, [0x6000], 'H')
+        c.write(MIX_RECORDS+106, [0x6000 if tracks else 0], 'H')
         rows = [0xc0000000, 0xc0000000, MIX_RECORDS, 0]
         for track in range(1,12):
             rows.extend([0, 0, MIX_RECORDS+142*track, 0])
@@ -663,6 +685,58 @@ def test_native_usb_mix(core, direct):
     assert c.read(adc_bus,64) == expected
 
 
+def test_native_48(bank, rnd):
+    image, s = load_bank(bank)
+    c = Cpu()
+    c.map(BANK_BASE, image)
+    c.uc.mem_write(s['chorus_sync'], b'\x4e\x75')
+    assert c.call(s['chorus_place']) == 7
+    c.call(s['chorus_dsp_reset'])
+    st, ring = c.read(s['chorus_ch'], 1, 'I')[0], s['chorus_ring']
+    inp = c.read(s['chorus_samples_in'], 1, 'I')[0]
+    wet = c.read(s['chorus_samples_wet'], 1, 'I')[0]
+    assert 0x800077c0 <= inp < wet == inp + 128 <= 0x80007f00
+    assert c.read(s['chorus_ring_words'], 1, 'I') == (576,)
+    error = test_delay(c, s, st, ring, wet, 32, rnd)
+    c.call(s['chorus_dsp_reset'])
+    # With one source and an empty ring, the first HPF block directly
+    # matches the donor's 48 kHz one-pole recurrence, without a FIR stage.
+    coefficients = (ROOT / 'mods/chorus-st/imported/hpf.bin').read_bytes()
+    position = 51
+    a = struct.unpack_from('>i', coefficients, 4 * position)[0]
+    c.write(FX_POINTER, [FX_RECORD], 'I')
+    c.write(FX_RECORD, settings_record([0x7f00, 0x2000, position << 8, 0x7f00, 0, 0, 0x6400]), 'H')
+    c.write(s['chorus_input_live'], [1])
+    signal = [rnd.randrange(-2**26, 2**26) for _ in range(32)]
+    c.write(s['chorus_adc_input'], signal)
+    c.write(st + 104, [0])       # The ADC send has woken the chorus.
+    before_delay = c.read(s['chorus_e'] + 4, 1, 'I')[0]
+    c.call(before_delay)
+    assert c.read(st + 156, 1) == (a,)
+    assert c.read(st + 216, 1) == (32,)
+    x_prev = y_prev = 0
+    weight = (a >> 1) + (1 << 30)
+    for x, actual in zip(signal, c.read(ring,32)):
+        ref = ((x - x_prev)*weight + y_prev*a) >> 31
+        assert abs(actual-ref) <= 3, (x,actual,ref)
+        x_prev,y_prev = x,actual
+    c.write(s['chorus_input_live'], [0])
+    reverb, master = c.read(s['chorus_e'] + 8, 2, 'I')
+    for _ in range(192):
+        c.call(before_delay)
+        c.call(reverb)
+        c.call(master)
+    assert c.read(st+104,1) == (1,), 'the 48 kHz tail must sleep'
+    # Both the digital track mix and the ADC-only path are exact with
+    # either SRAM placement or DDR fallback.
+    for tracks in (True,False):
+        fast = routed_blocks(bank,1,96,96,cross_sends=True,tracks=tracks)
+        fallback = routed_blocks(bank,1,96,96,cross_sends=True,ddr=True,tracks=tracks)
+        assert [x[:4] for x in fast] == [x[:4] for x in fallback]
+        assert any(fast[-1][3])
+    print(f'B: 48 kHz tap oracle within {error} Q31 LSB, native HPF, tails, ADC-only path and SRAM/DDR exact: PASS')
+
+
 def test_routes(bank, reference, core=None):
     legacy = routed_blocks(bank, 0, 0, 0)
     external = routed_blocks(bank, 0, 96, 0)
@@ -685,6 +759,12 @@ def test_routes(bank, reference, core=None):
         rendered = routed_blocks(bank, 1, 0, 96, dp, rp, dtr, cross_sends=True)
         assert tuple(any(bus) for bus in rendered[-1][:2]) == expected
     print('G: IN L/R, FX ADC, PRE gate, destination switch and direct/transitive feedback gates: PASS')
+    if reference and bank_rate(reference) == bank_rate(bank):
+        for tracks in (True,False):
+            current = both if tracks else routed_blocks(bank,1,96,96,tracks=False)
+            prior = routed_blocks(reference,1,96,96,tracks=tracks)
+            assert [b[:4] for b in current] == [b[:4] for b in prior]
+        print('   The new ADC merge matches the previous bank with and without track sends')
     old = routed_blocks(reference, 0, 0, 0) if reference else legacy
     def mean(blocks):
         return sum(b[4] for b in blocks[-8:])/8
@@ -703,21 +783,25 @@ def main():
     p.add_argument('--core', type=Path, help='linked main.bin for the native USB sum test')
     a = p.parse_args()
     rnd = random.Random(56)
+    native_48 = bank_rate(a.bank) == 48000
     with tempfile.TemporaryDirectory() as tmp:
         test_stubs(Path(tmp), rnd)
-        test_kernels(a.bank, rnd)
-        chain_ran = V56 is not None and V56.is_dir()
+        if native_48:
+            test_native_48(a.bank, rnd)
+        else:
+            test_kernels(a.bank, rnd)
+        chain_ran = not native_48 and V56 is not None and V56.is_dir()
         if chain_ran:
             test_chain(a.bank, a.digitone, Path(tmp), rnd, a.blocks)
         test_span(a.bank)
         if 'chorus_adc_mix' in load_bank(a.bank)[1]:
             core = a.core or a.bank.with_name('main.bin')
             test_routes(a.bank, a.reference, core if core.exists() else None)
-        if a.reference:
+        if a.reference and not native_48:
             test_reference(a.bank, a.reference, rnd, 4 * a.blocks)
             if 'chorus_bind_main_output' in load_bank(a.bank)[1]:
                 test_reference(a.bank, a.reference, rnd, 4 * a.blocks, repeat=True)
-    if chain_ran:
+    if chain_ran or native_48:
         print('ALL PASS; no device access')
     else:
         print('PASS (A, B, D); C SKIPPED: set SYNTAKT_WORK to the folder with loader-v14r56-chorus-fast; no device access')
