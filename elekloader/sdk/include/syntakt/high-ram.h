@@ -26,12 +26,16 @@
 #define ST_HIGH_RAM_SEQ128 0x45dd0000u       /* 128-step shadow patterns: three
                                               * whole patterns, 3 x 2138Ch B
                                               * (docs/SEQ-128-STEPS-FEASIBILITY.md;
-                                              * the prototype uses the first).
+                                              * the prototype uses two and its
+                                              * pattern table in the third).
                                               * Unowned up to ... */
 #define ST_HIGH_RAM_CORE 0x46000000u         /* ... the resident core, then */
 #define ST_HIGH_RAM_UPPER 0x46020000u        /* end of resident core */
 #define ST_HIGH_RAM_PERFFX 0x46020000u       /* 10 MiB stereo PCM history */
 #define ST_HIGH_RAM_PERFFX_TAKE 0x46a20000u  /* 10 MiB frozen take */
-#define ST_HIGH_RAM_PERFFX_END 0x47420000u   /* unowned up to ... */
+#define ST_HIGH_RAM_PERFFX_END 0x47420000u   /* then */
+#define ST_HIGH_RAM_SEQ128_SLOTS 0x47420000u /* steps 65..128 of every pattern's
+                                              * tracks, 425 slots of 2848h B,
+                                              * up to ... */
 #define ST_HIGH_RAM_END 0x4784f2c0u          /* ... the retired blob's end */
 #endif

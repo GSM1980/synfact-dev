@@ -496,7 +496,7 @@ forma visible** en System info. Los LEDs de página siguen como en stock
 ### Prototipo de edición (paso 3, seq128-proto-st 0.6)
 
 El mismo módulo pasa a editar. Con `128` en ON (patrón en escala por pista,
-maestra INF o múltiplo de 128):
+maestra INF o múltiplo de 128; desde la 0.7 no hay ajuste, ver el paso 4a):
 
 - **Longitud:** en el menú de escala la longitud de la pista activa sigue
   por encima de 64, hasta 128 (con FUNC, de 16 en 16 como el stock); PAGE
@@ -547,6 +547,50 @@ sentidos), los dos bucles de LEDs, las guardas de la imagen stock y el
 apagado al salir del patrón. No probado aún en la unidad: los accesores de
 la UI (vista, pista, página, patrón editado) y el LED de PAGE son los del
 firmware, pero en la prueba los contesta Python.
+
+### Automático y mitades B por patrón (paso 4a, seq128-proto-st 0.7)
+
+Decidido el 2026-12-16: **sin ajuste**. Sin el módulo, 64 pasos; con el
+módulo en el banco, sigue en 64 pero el menú de escala deja pasar de 64.
+
+- **Sitios:** los de la UI y las guardas de la imagen stock entran en el
+  primer tick de la UI (solo sobre bytes stock, todos o ninguno) y se
+  quedan. Los seis del secuenciador (los mismos que usa Playhead) entran
+  solo mientras el patrón que suena tiene alguna pista de más de 64, y
+  salen cuando no tiene ninguna. Si Playhead los tiene (una pista fuera de
+  FORWARD), la longitud se queda en 64.
+- **Cuándo deja pasar de 64:** patrón en escala por pista con la maestra en
+  INF o múltiplo de 128. En modo patrón (una longitud para todo el patrón)
+  se queda en 64, como el stock: queda para el paso 5. Si el patrón sale de
+  esas condiciones, las pistas tocan 64 y vuelven a su longitud cuando
+  vuelven a cumplirse (la longitud pedida se guarda aparte).
+- **Mitades B por patrón:** una tabla (en el sitio de la tercera sombra,
+  detrás de T) da a cada uno de los 128 patrones la longitud pedida por
+  pista y el slot de su mitad B: 425 slots de 2848h B en una ventana nueva
+  de RAM alta, `ST_HIGH_RAM_SEQ128_SLOTS` (`47420000`, detrás de Perf FX:
+  unos 35 patrones con todas las pistas a 128). La sombra S es del patrón
+  que suena: al cambiar de patrón vuelve a sus slots y entran los del
+  nuevo; un contador de más de 64 sigue desde el mismo paso de la primera
+  mitad. La tabla se borra al arrancar.
+- **Primera vez:** la mitad B de una pista empieza como copia de 1–64, con
+  sus locks (lo que la unidad ya probó como `FILL COPY`). Bajar a 64 o
+  menos no la borra: al volver a pasar de 64 está como estaba.
+
+Sigue sin guardarse en la eMMC: se pierde al apagar. El resto del paso 4 se
+parte en dos entregas, cada una con su prueba en la unidad:
+
+- **4b, copia de trabajo:** al apagar, detrás del stock, se escriben la
+  tabla y los slots de los patrones cambiados (C-b, tope 1 MiB) en la zona
+  de trabajo del hueco; al arrancar se leen. Iguala al stock: un apagado
+  sin guardar no pierde 5–8.
+- **4c, fichero de proyecto:** guardar y cargar el proyecto con su fichero
+  en el hueco, el registro de enlace en el contenedor y recargar.
+
+La prueba en Unicorn pasa: los sitios de la UI entran en el primer tick y
+ninguno si uno no es stock; los del secuenciador solo con una pista de más
+de 64 (y no si están ocupados); las negativas por modo y maestra; la copia
+inicial; la mitad B que se conserva al bajar a 64; el cambio de modo; y dos
+patrones con su propia mitad B, ida y vuelta.
 
 ## Riesgos y huecos
 
@@ -714,7 +758,10 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    mostrando las 8 páginas en los trigs queda para después.
 4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,
    copia de trabajo (C-b en el apagado, C-a como desagüe; disparada por la
-   copia de espejo de cada pista).
+   copia de espejo de cada pista). Partido en tres: **4a hecho** como
+   `seq128-proto-st` 0.7 (automático, sin ajuste; mitad B de cada patrón en
+   RAM), prueba en Unicorn pasada, pendiente de la unidad; 4b copia de
+   trabajo al apagar; 4c fichero de proyecto.
 5. Bucle de 8 páginas, condiciones, cambio de patrón, canción, grabación en
    vivo.
 6. Doble de carriles en 1–64 (opcional).

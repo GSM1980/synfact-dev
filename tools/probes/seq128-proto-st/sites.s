@@ -461,20 +461,3 @@ seq128_sync:
         move.l #0xa40ce100,%d0
         movec %d0,%cacr
         rts
-
-| The SETTINGS row's label (as System info's si_label).
-.globl seq128_label
-seq128_label:
-        link %a6,#-4
-        move.l %d2,-(%sp)
-        move.l %a0,%d2
-        jsr seq128_label_text
-        pea -1(%a6)
-        move.l %d0,-(%sp)
-        move.l %d2,-(%sp)
-        jsr 0x401bf31e
-        lea 12(%sp),%sp
-        move.l %d2,%d0
-        move.l -8(%a6),%d2
-        unlk %a6
-        rts
