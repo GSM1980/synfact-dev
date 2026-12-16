@@ -330,16 +330,11 @@ seq128_len_text:
         bne.s 1f
         pea 0x40250cb8
         jmp 0x400d3d6c
-1:      move.l #128,%d0
-        move.l %d0,4(%sp)
-        pea 0x40250cb8
-        pea 0x2
-        pea 0x17
-        pea 0x12
-        pea 0x443db230
-        move.l %d2,-(%sp)
-        jsr (%a2)
-        lea 32(%sp),%sp
+1:      move.l %a2,-(%sp)               | the stock's text drawer
+        move.l 4(%sp),-(%sp)            | the length
+        move.l %d2,-(%sp)               | the screen
+        jsr seq128_len_draw
+        lea 20(%sp),%sp                 | and the two the stock pushed
         jmp 0x400d3d86
 
 | 400a7e1a (dst, track block, 0, step mask): the track mirror. A swapped

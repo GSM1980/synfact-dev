@@ -122,7 +122,10 @@ PROJECT while the transfer holds it waits for the next UI tick.
   to 128, when the pattern is in per-track scale mode and its master length
   is INF or a multiple of 128 (otherwise it stops at 64, as the stock). FUNC
   rounds to 16 as in the stock; PAGE steps 16, 32 .. 128 and round. LENGTH
-  reads `n/128`, in the small font so that it fits.
+  reads `n/128`: the length in the menu's large font (6 x 10) and `/128` in
+  its small one (4 x 5) on the same bottom line, centred where the stock's
+  value is, from the left edge when it is wider (0.19; before, all of it in
+  the small font).
 - **Scale menu, pattern mode (0.18):** the pattern's length goes on past 64,
   up to 128, from a stock length of 64 (from another, the stock gets 64
   first); every track takes it, as the stock sets them all. The stock keeps

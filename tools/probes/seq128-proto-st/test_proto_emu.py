@@ -1342,20 +1342,28 @@ def main():
     for t in (0, 1):                                  # steps 65..128, distinct from 1..64
         fill_half(p, SHADOW, t, rnd)
     B = {t: half(p, SHADOW, t) for t in (0, 1)}
-    # Its PAGE: 16..128 and round; its LENGTH text: length/128 in the small font.
+    # Its PAGE: 16..128 and round; its LENGTH text: the length in the large font,
+    # "/128" in the small one, on the same bottom line, centred at x 18 or from 0.
     assert [p.call('seq128_len_page', v, 1) for v in (64, 65, 112, 128, 5)] == [80, 80, 128, 16, 16]
     assert [p.call('seq128_len_page', v, 0xffffffff) for v in (64, 65, 16, 1)] == [48, 64, 128, 128]
     out, _ = p.run(0x400d351a, {0x400d3564, 0x400d3520, 0x400d353a},
                    {UC_M68K_REG_D0: 64, UC_M68K_REG_D2: 1, UC_M68K_REG_A2: FAKE + 0x900})
     assert out['at'] == 0x400d3564 and p.u.reg_read(UC_M68K_REG_D0) == 80 and out[UC_M68K_REG_A7] == out['sp0']
     texts = []
-    p.hooks[0x47c01000] = lambda: (texts.append([p.r32(p.u.reg_read(UC_M68K_REG_A7) + 4 + 4 * i)
-                                                 for i in range(8)]), p.ret(0))
+    def text():
+        a = [p.r32(p.u.reg_read(UC_M68K_REG_A7) + 4 + 4 * i) for i in range(7)]
+        a[5] = bytes(p.u.mem_read(a[5], 8)).split(b'\0')[0].decode()
+        texts.append(a[:6] + ([a[6]] if '%' in a[5] else []))
+        p.ret(0)
+    p.hooks[0x47c01000] = text
     sp0 = STACK - 0x100
-    out, _ = p.run(0x400d3d66, {0x400d3d86}, {UC_M68K_REG_A2: 0x47c01000, UC_M68K_REG_D2: 0xb17,
-                                              UC_M68K_REG_A7: sp0 - 8})
-    assert texts[0][:6] == [0xb17, 0x443db230, 0x12, 0x17, 2, 0x40250cb8] and texts[0][7] == 128, texts
-    assert out[UC_M68K_REG_A7] == sp0
+    for n, x, xs in ((100, 0, 21), (128, 0, 21), (80, 2, 16)):
+        texts.clear()
+        p.w32(sp0 - 8, n); p.w32(sp0 - 4, 0x5555)
+        out, _ = p.run(0x400d3d66, {0x400d3d86}, {UC_M68K_REG_A2: 0x47c01000, UC_M68K_REG_D2: 0xb17,
+                                                  UC_M68K_REG_A7: sp0 - 8})
+        assert texts == [[0xb17, 0x443db1e8, x, 0x17, 0, '%d', n], [0xb17, 0x443db230, xs, 0x1c, 0, '/128']], texts
+        assert out[UC_M68K_REG_A7] == sp0 and out[UC_M68K_REG_D2] == 0xb17
     f.pattern = Q                                     # not the playing pattern: the stock's
     assert p.call('seq128_len_page', 64, 1) == 0 and p.call('seq128_len_shown', 64) == 0
     out, _ = p.run(0x400d3d66, {0x400d3d6c}, {UC_M68K_REG_A7: sp0 - 8})
@@ -1610,7 +1618,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.18: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.19: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

@@ -828,6 +828,21 @@ int seq128_len_page(int length,int delta)
 }
 /* Its LENGTH reads length/128 where the track may go past 64. */
 u32 seq128_len_shown(int length){u32 t;(void)length;return mine(&t);}
+/* 400d3d66 draws it (the stock: "%d/%d" in the large font, centred at x 18,
+ * top at y 23; "100/128" would not fit). The length in that font, "/128" in
+ * the menu's small one on the same bottom line: each a monospaced cell plus
+ * a pixel (the stock's width, 400f9518), the whole centred at x 18, from x 0
+ * when it is wider. */
+#define FONT_LARGE 0x443db1e8u          /* 6 x 10 */
+#define FONT_SMALL 0x443db230u          /* 4 x 5 */
+typedef void (*text_fn)(u32 screen,u32 font,int x,int y,u32 flags,const char *format,...);
+void seq128_len_draw(u32 screen,int length,text_fn text)
+{
+    int digits=length>=100?3:length>=10?2:1,wide=7*digits-1,x=18-(wide+1+19)/2;
+    if(x<0)x=0;
+    text(screen,FONT_LARGE,x,0x17,0,"%d",length);
+    text(screen,FONT_SMALL,x+wide+1,0x17+10-5,0,"/128");
+}
 u32 seq128_page_next(void *model)
 {
     u32 t;
