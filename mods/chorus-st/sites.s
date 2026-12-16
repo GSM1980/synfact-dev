@@ -72,6 +72,21 @@ chorus_amp_entry:
 1:      jmp 0x40041ede
 2:      jmp 0x40041e94
 
+| The AMP selector returns the control for both the draw loop and encoder.
+| Replay the complete stock selection and filter only the FX TRK CHO ID.
+        .globl chorus_amp_parameter_entry
+chorus_amp_parameter_entry:
+        move.l 8(%sp),-(%sp)
+        move.l 8(%sp),-(%sp)
+        bsr.s 2f
+        addq.l #8,%sp
+        cmpi.l #CHORUS_FX_SEND,%d0
+        beq.s 1f
+        rts
+1:      jmp chorus_fx_amp_parameter
+2:      .byte 0x4f,0xef,0xff,0xe8,0x48,0xd7,0x0c,0x1c
+        jmp 0x40041aee
+
 | PrePostRoutingMenuView, OS 1.42. Slot 12 is TRIG 13. The routing
 | getter also drives the stock arrows and LED colors.
         .globl chorus_route_get_entry,chorus_route_draw_entry,chorus_route_key_entry

@@ -35,6 +35,7 @@ static u32 layout[11] DATA={0,0,CHORUS_ID,CHORUS_ID+1,CHORUS_ID+2,CHORUS_ID+3,0,
 static char text[20] DATA={0};
 static u32 widget[7] DATA={0};
 static u32 route_icon[7] DATA={0};
+extern u32 chorus_route_pre(void);
 
 /* Two phase-offset waves, in the same 13 x 13 cell as DEL and REV. */
 void chorus_route_draw(void *frame,s32 x,s32 y)
@@ -136,8 +137,12 @@ static int query(u32 q,u32 *args,void *result,u32 *value)
     case 18:*value=(u32)CHORUS_SEND_SHORT;return 1;
     case 20:*value=(u32)CHORUS_SEND_LONG;return 1;
     case 19:case 21:*value=0;return 1;
-    case 24:return chorus_param_set((void *)args[0],id,(s32)args[2])==0;
-    case 31:return 1;
+    case 24:{
+        s32 status=chorus_param_set((void *)args[0],id,(s32)args[2]);
+        if(value)*value=(u32)status;
+        return 1;
+    }
+    case 31:return id==CHORUS_INPUT_SEND || !chorus_route_pre();
     default:return 0;
     }
     i=id-CHORUS_ID;
@@ -163,6 +168,14 @@ int chorus_native(u32 op,const u32 *args,u32 *result)
     if(op!=ST_NATIVE_PAGE_LAYOUT || !args || args[0]!=25)return 0;
     *result=(u32)layout;return 1;
 }
+
+/* The native AMP selector serves both drawing and encoder turns. An empty
+ * slot is its unavailable-control state, while the Kit retains the send. */
+u32 chorus_fx_amp_parameter(void)
+{
+    return chorus_route_pre()?0:CHORUS_FX_SEND;
+}
+
 /* REVERB's draw (40042ce0, sites.s): give its view a second page, 25, then
  * draw page 25 as an ordinary parameter page. Native vectors, allocation and
  * vtables are kept; nothing of ours is stored in the view. */

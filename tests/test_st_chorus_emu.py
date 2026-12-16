@@ -751,6 +751,71 @@ def test_native_adc_to_main(core, bank):
     print('   Native ADC decoder, DELAY_IN bridge and physical MAIN codec words: PASS (four isolated inputs)')
 
 
+def test_native_delay_reverb_sends(core, bank):
+    """Check the native send busses with ADC planes and the real Chorus subscriber.
+    Stub the effects after sampling their inputs to keep their tails independent.
+    """
+    from test_st_chorus_ui_emu import Machine, init, kit, W, SP, RET, INPUT_SEND, FX_SEND
+
+    m = Machine(core, bank)
+    init(m)
+    kit(m)
+    m.u.mem_map(0xfc045000,0x1000)
+    for at in (0x40096908,0x4009748c,m.sym['chorus_sync']):
+        m.u.mem_write(at,b'\x4e\x75')
+    m.call('chorus_place')
+    m.call('chorus_bind_main_output',m.cs['core:core_machine_host_api'])
+    for name in ('track_send','delay_in','reverb_in'):
+        m.w(m.cs['core:core_'+name+'_table']+2,W+0x4400)
+    m.w(W+0x4400,m.sym['chorus_before_delay'])
+    m.w(m.cs['core:core_track_send_table']+2,W+0x4410)
+    m.w(m.cs['core:core_reverb_in_table']+2,W+0x4410)
+    m.u.mem_write(W+0x4200,bytes.fromhex('a93c000000a04ef94008f242'))  # MACSR, native mixer
+    m.u.mem_write(0x454e4c18,struct.pack('>16I',*[0x7fffffff]*16))  # native unity ADC gains
+    m.call('chorus_toggle_route')
+    mixer = W+0x5000
+    controls = {0x18:0x7f00, 0x6f6:1, 0x708:1, 0x70a:0x6800, 0x70e:0x4000,
+                0x710:0x7f00, 0x714:0x7f00, 0x742:0x7f00, 0x744:0x7f00,
+                0x746:0x4000, 0x748:0x6800}
+    delay = ()
+    def capture(u,pc,size,user):
+        nonlocal delay
+        delay = struct.unpack('>64i',m.read(SEND_BUS,256))
+    m.u.hook_add(UC_HOOK_CODE,capture,begin=0x40096908,end=0x40096908)
+
+    def send_buses(pcm, route, chorus_send, overrides):
+        m.call('chorus_dsp_reset')
+        m.call(0x4000da32,W,INPUT_SEND,chorus_send,0,0)
+        m.call(0x4000da32,W,FX_SEND,chorus_send,0,0)
+        m.u.mem_write(mixer,bytes(0x800))
+        for off,raw in (controls | {0x71a:route} | overrides).items():
+            m.u.mem_write(mixer+off,struct.pack('>H',raw))
+        m.u.mem_write(0x80006220,bytes(0x200))
+        m.u.mem_write(0x80003950,bytes(0x800))
+        m.u.mem_write(pcm,struct.pack('>32i',*[2**25]*32))
+        for _ in range(3):
+            m.u.mem_write(0x8000dad0,bytes(0x800))
+            m.u.reg_write(UC_M68K_REG_SR,0x2700)
+            m.u.reg_write(UC_M68K_REG_A7,SP)
+            m.u.mem_write(SP,struct.pack('>4I',RET,0,0,mixer))
+            m.u.emu_start(W+0x4200,0x4008f9ca,count=40000)
+            assert m.u.reg_read(UC_M68K_REG_PC)==0x4008f9ca
+        return delay,struct.unpack('>64i',m.read(SEND_BUS,256))
+
+    for pcm,route in ((0x80003b50,0),(0x80003bd0,0),(0x80003c50,1),(0x80003cd0,1)):
+        nominal=send_buses(pcm,route,0,{})
+        assert all(any(bus) for bus in nominal)
+        assert send_buses(pcm,route,0x7f00,{}) == nominal
+        faders=(0x18,0x748) if route else (0x70a,)
+        for fader in faders:
+            assert not any(any(bus) for bus in send_buses(pcm,route,0x7f00,{fader:0}))
+            assert m.word(m.sym['chorus_input_live']) == 1
+        if route:
+            assert tuple(map(any,send_buses(pcm,route,0,{0x6f6:0}))) == (False,True)
+            assert tuple(map(any,send_buses(pcm,route,0,{0x708:0}))) == (True,False)
+    print('   Native IN/FX ADC DEL and REV busses preserve faders and PRE protection with Chorus: PASS')
+
+
 def test_native_48(bank, rnd):
     image, s = load_bank(bank)
     c = Cpu()
@@ -831,6 +896,7 @@ def test_routes(bank, reference, core=None):
         print('   Native USB mix adds the same direct return exactly once: PASS')
         if 'chorus_kit_routing' in load_bank(bank)[1]:
             test_native_adc_to_main(core,bank)
+            test_native_delay_reverb_sends(core,bank)
     else:
         print('   Native USB sum SKIPPED: supply --core main.bin')
     for dp, rp, dtr, expected in ((1,1,1,(True,True)), (0,1,0,(False,True)),

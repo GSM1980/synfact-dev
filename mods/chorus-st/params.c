@@ -104,6 +104,7 @@ s32 chorus_param_set(void *model,u32 id,s32 raw)
     if (raw<0) raw=0;
     if (raw>0x7f00) raw=0x7f00;
     routing=chorus_routing(fx);
+    if(id==CHORUS_FX_SEND && !(routing&CHORUS_ROUTE_POST))return -1;
     if(id==CHORUS_INPUT_SEND || id==CHORUS_FX_SEND){
         shift=id==CHORUS_INPUT_SEND?0:7;
         u32 next=(routing&~(127u<<shift))|(((u32)(raw+128)>>8)<<shift);

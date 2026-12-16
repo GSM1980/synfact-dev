@@ -1,6 +1,6 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
-| The A/B builder selects 48 kHz in its private copy of this file.
-        .equ CHORUS_NATIVE_48,0
+| Production Chorus uses the hardware mixer's native sample rate.
+        .equ CHORUS_NATIVE_48,1
         .if CHORUS_NATIVE_48
         .equ CHORUS_RATE,48000
         .equ CHORUS_BLOCK,32

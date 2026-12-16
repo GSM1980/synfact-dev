@@ -366,10 +366,35 @@ def test_routing(m):
     assert m.half(0x4004c480) == 0x6712
     kit(m)
     assert m.call(0x4004bf86, VIEW, 12) == 1
+    # Supply the selected track and FX envelope mode at the view boundary.
+    # The stock AMP selector resolves slots 4..7 using the native layouts.
+    amp_view=VIEW+0x400
+    m.w(amp_view,0x401c9c3c)
+    m.w(amp_view+0x7c,W+0x5600)
+    m.w(amp_view+0x90,0)
+    m.w(W+0x5600,17)
+    def layout_sends(expected):
+        for mode in (0,0x200):
+            def view_inputs(u,pc,size,user):
+                if pc==0x4001ff74:
+                    m.ret(12)
+                if pc==0x40039160:
+                    assert m.word(u.reg_read(UC_M68K_REG_A7)+8)==156
+                    m.ret(mode)
+            hook=m.u.hook_add(UC_HOOK_CODE,view_inputs)
+            try:
+                assert [m.call(0x40041ae6,amp_view,knob) for knob in range(4,8)] == [expected,151,152,153]
+            finally:
+                m.u.hook_del(hook)
+        assert m.word(m.call(0x4007ba48,19)+24) == 154
+    layout_sends(0)
+    assert m.call(0x4000da32,W,FX_SEND,0x5000,0,0) == 0xffffffff
+    assert m.call(0x4000d94a,W,FX_SEND) == 0
     for pressed, pre in ((0, 1), (1, 0), (0, 0)):
         m.routing_key = pressed
         m.call(0x4004c594, VIEW, W)
         assert m.call(0x4004bf86, VIEW, 12) == pre
+        layout_sends(0 if pre else FX_SEND)
     del m.routing_key
     m.log.clear()
     m.call('chorus_route_draw', FRAME, 65, 11)
@@ -388,13 +413,23 @@ def test_routing(m):
             m.u.emu_start(0x4000d870, return_pc, count=2000)
             assert m.u.reg_read(UC_M68K_REG_D0) == 0
         assert m.call(0x4000da32, W, pid, 0x407f + 0x100 * i, 0, 0) == 0
+    m.call('chorus_toggle_route')
+    layout_sends(0)
+    assert m.call(0x4000da32,W,FX_SEND,0x7f00,0,0) == 0xffffffff
+    m.call('chorus_toggle_route')
+    layout_sends(FX_SEND)
+    assert m.call(0x4000d94a,W,FX_SEND) == 0x4100
     raw = W + 0x3000
     m.u.mem_write(raw, bytes(0x9c))
+    native_values = {35:0x7100, 38:0x5400, 40:0x6700, 63:0x5a00, 64:0x6e00, 66:0x5800}
+    for slot,raw_value in native_values.items():
+        m.u.mem_write(KIT+0xdce+2*slot,struct.pack('>H',raw_value))
     m.call(0x400a6e0e, raw, KIT + 0xdce)
     kit(m)
     m.call(0x400a6da6, KIT + 0xdce, raw)
     assert m.call(0x4004bf86, VIEW, 12) == 0
     assert [m.call(0x4000d94a, W, p) for p in (INPUT_SEND, FX_SEND)] == [0x4000, 0x4100]
+    assert {slot:m.half(KIT+0xdce+2*slot) for slot in native_values} == native_values
     m.u.mem_write(raw + 0x92, b'\x00\x00')
     kit(m)
     m.call(0x400a6da6, KIT + 0xdce, raw)

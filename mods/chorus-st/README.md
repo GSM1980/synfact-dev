@@ -1,6 +1,23 @@
 # Chorus
 
-## 24/48 kHz A/B
+## Native 48 kHz
+
+Version **1.3.3** selects the 48 kHz engine measured on the hardware as bank
+B. The native mixer feeds the Digitone's 48 kHz HPF and two interpolated
+taps directly. Delay times in seconds and the original modulation cadence
+are preserved. The power-of-two ring holds 512 samples plus its wrap
+mirror. The space inside the verified Chorus SRAM window holds the 128-byte
+mono input and 256-byte stereo wet block. The checked placement falls back
+to DDR if the window is occupied.
+
+The standard bank build with **Core 2.16.1** now selects this engine. FX TRK
+AMP 1 leaves E unavailable while Chorus returns in PRE. The Kit keeps the
+send value for POST, and the audio callback excludes the FX TRK source
+throughout PRE.
+
+Chorus taps the raw ADC pairs. The native DEL and REV sends from IN L/R
+follow MIXER 3 IN LR level. The native FX TRK sends follow both FX LEVEL
+and AMP 2 VOL, and the receiving effect must return in POST.
 
 Version **1.3.2** draws FX TRK CHO as a send and uses the native encoder
 policies of the two DEL sends for CHO. MAIN reads the IN L/R and FX TRK
@@ -10,31 +27,7 @@ through the stock decoder, DELAY_IN and the physical MAIN codec words.
 
 Version **1.3.1** groups the final ADC sum into four samples and copies the
 ADC block directly into the input when no audio track sends to Chorus.
-Both preserve the existing sum, saturation and silence detection. The
-default bank is **A (24 kHz)** with the original conversion filters.
-
-The experimental bank **B (48 kHz, 1.3.2-ab48)** feeds the native mixer
-input directly to the Digitone's 48 kHz HPF and two interpolated taps.
-It preserves delay times in seconds, the modulation cadence and phase,
-the Kit controls and the return routing. The power-of-two ring holds 512
-samples plus its wrap mirror. Removing the conversion FIRs changes the
-response of the wet signal. The released space in the existing Chorus
-SRAM window holds the 128-byte mono input and 256-byte stereo wet block.
-The checked placement falls back to DDR if that window is occupied.
-
-Both use **core 2.16.1**. Build A with the standard bank command. To
-reproduce B, copy `mods/chorus-st` and its imported tables into an ignored
-build directory, set `CHORUS_NATIVE_48` to 1 in the copy of `rate.inc`,
-set its manifest version to `1.3.2-ab48` and point the bank's Chorus
-`--module` argument to that copy. Keep the other machines and modules in
-the same order.
-
-On the unit, use the same project, pattern, sends, return routing, USB mode
-and monitor settings for A, B and A again. After loading each bank, restart
-and play at least ten seconds before reading **M%** and **MPK%** in
-System Info with meters enabled. Compare the sound with the same settings.
-One useful pair of measurements is tracks through VOL only, and the same
-pattern with IN L/R and FX TRK sending to Chorus. FX TRK needs POST.
+Both preserve the existing sum, saturation and silence detection.
 
 ## 1.3.0 routing
 
