@@ -299,8 +299,13 @@ void core_pool_prepare(void)
     /* Preserve the native AUDIO byte layout, including an empty length for
      * missing/invalid slots. Validate BEFORE planning or writing any PCM. */
     for(i=0;i<64;i++){
+        u32 lba=(i+8)<<10;
+        int result=fw_mmc_read(lba,512,boot->read);
+        /* Retry an I/O failure before fixing this slot's length for the session. */
+        for(u32 retry=0;result && retry<2;retry++)
+            result=fw_mmc_read(lba,512,boot->read);
         frames=0;
-        if(!fw_mmc_read((i+8)<<10,512,boot->read) && rd(boot->read)==0x53414d50u){
+        if(!result && rd(boot->read)==0x53414d50u){
             n=rd(boot->read+8);if(n<=240000u)frames=n;
         }
         pos+=4;state->stock_frames[i]=frames;state->stock_pointer[i]=STOCK_AUDIO+pos;pos+=2*frames;

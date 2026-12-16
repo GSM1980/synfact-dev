@@ -1,4 +1,9 @@
-# Syntakt core 2.16.1
+# Syntakt core 2.16.2
+
+At boot the core retries a failed native sample header read up to twice
+before leaving that slot empty for the session. See [Sample pool](SAMPLE-POOL.md#boot-and-the-native-progress-bar).
+
+## Core 2.16.1
 
 Host API 28 adds the borrowed FX mixer record and native mute mask as
 arguments to DELAY_IN. Chorus uses them for PRE/POST routing and to avoid
