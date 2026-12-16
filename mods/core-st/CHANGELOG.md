@@ -1,10 +1,15 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.16.1.
+Generated from git history by `tools/changelog.py`. Latest version: 2.16.2.
+
+## 2.16.2 (2026-12-16)
+
+- Retry native sample header reads at boot (`992688b`, 2026-12-16)
 
 ## 2.16.1 (2026-12-15)
 
 - Route external input and FX track to Chorus (`66891eb`, 2026-12-15)
+- Changelogs: Chorus 1.3.0 and core 2.16.1 (`e26cafa`, 2026-12-15)
 
 ## 2.16.0 (2026-12-15)
 
