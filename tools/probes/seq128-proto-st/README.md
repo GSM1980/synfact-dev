@@ -24,7 +24,7 @@ MAIN.
 | `FILL` | what steps 65..128 hold. `COPY` is a copy of steps 1..64, with their locks, taken when 128 is turned on. `EMPTY` holds no trigs. Changed only while off. |
 | `128` | YES turns it on or off. On, it shows `ON n TRK`. See below for the refusals. |
 | `STEP` | the step the first chosen track plays, 1..128. |
-| `B TRIGS` | trigs prepared from steps 65..128. YES sets it to 0. |
+| `B STEPS` | steps 65..128 handed to the trig preparation since the last YES, which sets it to 0. The stock prepares every step of every track, with a trig or not: one count per step of the second half, also with `EMPTY`. |
 | last row | the playing pattern's scale mode (`PER TRACK` or `PATTERN`) and master length (`M INF` or `M n`). |
 
 Turning 128 on refuses with one of these:

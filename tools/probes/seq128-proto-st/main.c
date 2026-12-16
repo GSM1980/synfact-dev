@@ -15,7 +15,8 @@
  *  128     YES turns it on or off. On needs the playing pattern in per-track
  *          scale mode with a master length of INF or a multiple of 128.
  *  STEP    the step the first chosen track plays (1..128).
- *  B TRIGS trigs prepared from steps 65..128.
+ *  B STEPS steps 65..128 handed to the trig preparation (it runs for every
+ *          step of every track, with a trig or not), since the last YES.
  *
  * sites.s says what each code site replaces. They go in, over stock bytes
  * only, when 128 is turned on and come out when it is turned off.
@@ -204,7 +205,7 @@ static void row_text(u32 row,char *o)
         else{t=first_track();o=put(o,"T");o=dec(o,t+1);o=put(o," ");
             n=((volatile u8 *)LAST_AT)[t];if(n<128)dec(o,n+1);else put(o,"-");}
         break;
-    case R_TRIGS:o=put(o,"B TRIGS ");dec(o,seq128_b_trigs);break;
+    case R_TRIGS:o=put(o,"B STEPS ");dec(o,seq128_b_trigs);break;
     default:
         if(check(PATTERN_NOW,&n)==E_PATTERN){put(o,"NO PATTERN");break;}
         o=put(o,pat[0x21379]?"PER TRACK ":"PATTERN ");
