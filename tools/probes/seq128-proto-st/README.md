@@ -252,6 +252,32 @@ undo) and undo check (`4001ad70`, op 2 paste or 1 clear, from `400335a6`,
 - the lanes past 79 of steps 1..64 are state-st's, which copies them with
   the pattern: each target's record takes them again after.
 
+## LFO3 and ARP lanes of steps 65..128 (0.17)
+
+state-st keeps the LFO3/ARP lanes of a pattern in a store it finds by the
+pattern's address. The module registers S with it (`lfo3_owned_register`)
+as a pattern of its own, so S's store holds the lanes of the second halves:
+
+- **playing:** the stock's lock capture (`4008bc6e`) and conversion
+  (`4008b8a8`), which state-st hooks, read the store of the pattern a trig
+  comes from, S for steps 65..128, with no other site;
+- **editing:** a swap moves the track's lanes with its half through
+  state-st 1.1's `lfo3_owned_lanes_get` and `lfo3_owned_lanes_put` (a
+  track's 16 lanes, read and replaced in one publication);
+  `seq128_lanes_moved[t]` says where they are;
+- **the census:** while tracks are swapped the live store mixes the halves;
+  `lfo3_lane_census` gives state-st the native count of the half an
+  LFO3/ARP edit goes to, so each half keeps 158 lanes, native and LFO3/ARP
+  together;
+- **records:** the record's header byte after the loop (`spare`) counts the
+  lanes of steps 65..128 it carries, after the tracks and before the lanes
+  past the block: track, parameter (0..15) and 64 values each (130 bytes).
+  Entering a pattern loads them into S's store; a record without them (0.16
+  and before) has none. They go with the record everywhere it goes (the
+  working copy, the project file, Transfer, a pattern's copy and paste);
+- **the first time** a track goes past 64, its LFO3/ARP lanes of steps
+  1..64 start those of 65..128, as its steps do.
+
 ## Limitations
 
 - **Needs core 2.17** (host API 28) for the project file; on an older core
@@ -266,8 +292,12 @@ undo) and undo check (`4001ad70`, op 2 paste or 1 clear, from `400335a6`,
   the working project start again.
 - **Pattern mode** (one length for the pattern) stops at 64; per-track mode
   only.
-- **LFO3 and ARP locks** (state-st's own lanes) are not split: on pages 5..8
-  they read and write the same steps as on pages 1..4.
+- **LFO3/ARP lanes** of steps 65..128 count with the native ones towards
+  158 for a native lane (the stock's "Lock mem full!") and for an LFO3/ARP
+  lane (state-st's census). A store holds 79 LFO3/ARP lanes at most (state-st):
+  a track's move between the halves that would pass it is refused, counted
+  (`seq128_lanes_refused`) and tried again at the track's next swap; until
+  then the track's pages 5..8 show its LFO3/ARP lanes of steps 1..64.
 - **Undo of a pattern paste or clear** brings back the targets' steps
   65..128 while they fit in about 91 KB; a target past that opens with 64
   steps after the undo (its steps 1..64 come back). A second undo (the
@@ -326,3 +356,11 @@ callees answered by Python. It checks:
   stops; a full block's lane update is kept while 158 or fewer, refused
   past them; marked patterns packed once edits pause; the working copy
   round trip; steps 65..128 past 158 refused.
+- copy, paste, clear and undo of whole patterns (the stock functions
+  answered by Python): the clipboard, every target, the undo room, the
+  playing pattern;
+- LFO3/ARP lanes of steps 65..128 (state-st's stores answered by a C fake
+  that keeps its 79-lane limit): records with them checked, S's store at
+  pattern entry, a swap's move both ways, the census of each half, the
+  record from wherever the lanes are, 158 with native lanes, a refused
+  move tried again, leaving with a half swapped.

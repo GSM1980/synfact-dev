@@ -142,6 +142,8 @@ extern u32 lfo3_owned_unregister(u32 matrix);
 extern u32 lfo3_owned_set(store_t *s,u32 track,u32 step,u32 parameter,s32 value,u32 native);
 extern void lfo3_owned_clear(store_t *s);
 extern u32 lfo3_owned_clone(store_t *dst,const store_t *src);
+extern u32 lfo3_owned_lanes_get(u32 matrix,u32 track,u16 *buf);
+extern u32 lfo3_owned_lanes_put(u32 matrix,u32 track,const u16 *buf,u32 mask);
 extern u32 lfo3_owned_decode(store_t *dst,const lane_t *encoded);
 extern u32 lfo3_owned_pattern_decode(void *pattern,const void *src,u32 flags);
 extern void * lfo3_owned_copy(void *dst,const void *src,u32 n);
@@ -264,6 +266,40 @@ u32 lfo3_owned_clone_body(store_t *dst,const store_t *src)
     if(!cell) return lfo3_bounded_clone(dst,src);
     if(c->busy) return 0;
     begin(c);count=stage_from(src);commit(cell,count);end(c);return 1;
+}
+/* A track's 16 lanes of a pattern's store, for a module that keeps a second
+ * half of the pattern in a registered image of its own (the 128-step
+ * prototype). get copies them to buf (16 lanes of 64 values, EMPTY where
+ * there is none; buf 0: none copied) and gives their mask; put replaces them
+ * with buf's lanes in mask through the stage, in one publication, and
+ * refuses (0) a store the context does not own, a busy context or a store
+ * past 79 lanes. */
+u32 lfo3_owned_lanes_get_body(u32 matrix,u32 track,u16 *buf)
+{
+    store_t *s=lfo3_owned_lookup(matrix);const u16 *v;u32 p,j,mask=0;
+    if(track>=13) return 0;
+    for(p=0;p<16;p++) {
+        v=s && s->index ? s->index->value[track*16+p] : 0;
+        if(v) mask|=1u<<p;
+        if(buf) for(j=0;j<64;j++) buf[p*64+j]=v ? v[j] : EMPTY;
+    }
+    return mask;
+}
+u32 lfo3_owned_lanes_put_body(u32 matrix,u32 track,const u16 *buf,u32 mask)
+{
+    context_t *c=lfo3_owned_context;cell_t *cell=matrix_cell(matrix);bank_t *b;const u16 *v;
+    u32 i,j,p,count=0;
+    if(!cell || !buf || track>=13 || c->busy) return 0;
+    for(i=0;i<208;i++) count+=i/16u==track ? (mask>>(i%16u))&1u : cell->store.index && cell->store.index->value[i] ? 1u : 0u;
+    if(count>79) return 0;
+    begin(c);b=c->stage;count=0;
+    for(i=0;i<208;i++) {
+        p=i%16u;
+        v=i/16u==track ? ((mask>>p)&1u ? buf+64*p : 0) : cell->store.index ? cell->store.index->value[i] : 0;
+        b->index.value[i]=v ? b->value[count] : 0;
+        if(v) {for(j=0;j<64;j++) b->value[count][j]=v[j];count++;}
+    }
+    commit(cell,count);end(c);return 1;
 }
 static u32 stage_decode(const lane_t *encoded,u32 *count)
 {
@@ -430,6 +466,10 @@ extern void lfo3_owned_clear_body(store_t *s);
 void lfo3_owned_clear(store_t *s){lfo3_writer_enter();lfo3_owned_clear_body(s);lfo3_writer_leave();}
 extern u32 lfo3_owned_clone_body(store_t *dst,const store_t *src);
 u32 lfo3_owned_clone(store_t *dst,const store_t *src){u32 result;lfo3_writer_enter();result=lfo3_owned_clone_body(dst,src);lfo3_writer_leave();return result;}
+extern u32 lfo3_owned_lanes_get_body(u32 matrix,u32 track,u16 *buf);
+u32 lfo3_owned_lanes_get(u32 matrix,u32 track,u16 *buf){u32 result;lfo3_writer_enter();result=lfo3_owned_lanes_get_body(matrix,track,buf);lfo3_writer_leave();return result;}
+extern u32 lfo3_owned_lanes_put_body(u32 matrix,u32 track,const u16 *buf,u32 mask);
+u32 lfo3_owned_lanes_put(u32 matrix,u32 track,const u16 *buf,u32 mask){u32 result;lfo3_writer_enter();result=lfo3_owned_lanes_put_body(matrix,track,buf,mask);lfo3_writer_leave();return result;}
 extern u32 lfo3_owned_decode_body(store_t *dst,const lane_t *encoded);
 u32 lfo3_owned_decode(store_t *dst,const lane_t *encoded){u32 result;lfo3_writer_enter();result=lfo3_owned_decode_body(dst,encoded);lfo3_writer_leave();return result;}
 extern u32 lfo3_owned_pattern_decode_body(void *pattern,const void *src,u32 flags);

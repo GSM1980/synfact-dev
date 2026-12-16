@@ -281,6 +281,51 @@ static void route(u32 t,u32 h,const u8 *img){seq128_route[2*t+h]=(u32)img;}   /*
  * moment each half the sequencer can be sent to is whole: half a goes to T
  * first, the live pattern takes half b, S takes half a. */
 static volatile u32 moving;             /* the halves are on their way: the power-off keeps off */
+/* ---- LFO3 and ARP lanes of steps 65..128 (state-st) ----
+ * state-st keeps the LFO3/ARP lanes of a pattern in a store found by the
+ * pattern's address. S is registered with it as a pattern of its own, so
+ * S's store holds the lanes of the second halves: the stock's lock capture
+ * and conversion read the store of the pattern a trig comes from, S for
+ * steps 65..128. A swap moves a track's lanes with its half;
+ * seq128_lanes_moved[t] says where they are (1: the live pattern holds the
+ * second half's). A move state-st refuses (a store past 79 lanes) is counted
+ * and tried again at the next swap of the track. */
+extern u32 lfo3_owned_register(u32),lfo3_owned_lanes_get(u32,u32,u16 *),
+    lfo3_owned_lanes_put(u32,u32,const u16 *,u32);
+extern u32 (*lfo3_lane_census)(u32,u32,u32);
+#define S_MATRIX ((u32)S+LOCKS_AT)
+static u32 s_store;
+u8 seq128_lanes_moved[TRACKS];
+u32 seq128_lanes_refused;
+static u16 lane_x[16*64],lane_y[16*64];
+static u32 bits(u32 m){u32 n=0;for(;m;m&=m-1u)n++;return n;}
+static u32 live_matrix(void){return (u32)seq128_pattern+LOCKS_AT;}
+static void lanes_follow(u32 t)
+{
+    u32 l,mx,my;
+    if(!s_store || !seq128_pattern || seq128_lanes_moved[t]==seq128_live_half[t])return;
+    l=live_matrix();
+    mx=lfo3_owned_lanes_get(l,t,lane_x);my=lfo3_owned_lanes_get(S_MATRIX,t,lane_y);
+    if(mx|my){
+        if(!lfo3_owned_lanes_put(l,t,lane_y,my)){seq128_lanes_refused++;return;}
+        if(!lfo3_owned_lanes_put(S_MATRIX,t,lane_x,mx)){
+            lfo3_owned_lanes_put(l,t,lane_x,mx);seq128_lanes_refused++;return;
+        }
+    }
+    seq128_lanes_moved[t]=seq128_live_half[t];
+}
+/* Track t's lanes of half h: their mask, and the values into buf if any. */
+static u32 half_lanes(u32 t,u32 h,u16 *buf)
+{
+    if(!s_store || !seq128_pattern)return 0;
+    return lfo3_owned_lanes_get(seq128_lanes_moved[t]==h ? live_matrix() : S_MATRIX,t,buf);
+}
+static u32 half_total(u32 h)
+{
+    u32 t,n=0;
+    for(t=0;t<TRACKS;t++)n+=bits(half_lanes(t,h,0));
+    return n;
+}
 static void swap(u32 t)
 {
     u8 *L=(u8 *)seq128_pattern;u32 a=seq128_live_half[t],b=a^1u;
@@ -290,6 +335,7 @@ static void swap(u32 t)
     half_copy(L,S,t);route(t,b,L);
     half_copy(S,T,t);route(t,a,S);
     seq128_live_half[t]=(u8)b;swaps++;
+    lanes_follow(t);
     moving--;
 }
 /* ---- live recording ----
@@ -461,7 +507,11 @@ static u32 rec_valid(const struct prec *r)
         for(m=0,c=0;c<72;c++)m+=(map[c>>3]>>(c&7u))&1u;
         n+=TRACK_FIXED+128u*m;
     }
-    if(n+LANE*r->ovf!=r->bytes)return 0;
+    if(r->spare>79u || n+LANE*(r->spare+r->ovf)!=r->bytes)return 0;
+    for(m=0;m<r->spare;m++,n+=LANE){   /* the LFO3/ARP lanes of steps 65..128 */
+        t=((const u8 *)r)[n];
+        if(t>=TRACKS || !(r->has&(1u<<t)) || ((const u8 *)r)[n+1u]>=16u)return 0;
+    }
     for(m=0;m<r->ovf;m++,n+=LANE)if(((const u8 *)r)[n]>=TRACKS || ((const u8 *)r)[n+1u]>=71u)return 0;
     return 1;
 }
@@ -477,7 +527,7 @@ static void rec_empty(u32 k)
 /* Pattern k's record from S, or from the live pattern for the halves it holds. */
 static void rec_put(u32 k)
 {
-    struct prec *r=PREC(k);u8 *d=(u8 *)r+REC_HEAD;u32 t,n,room=REC_ROOM-REC_HEAD;
+    struct prec *r=PREC(k);u8 *d=(u8 *)r+REC_HEAD;u32 t,n,m,c,room=REC_ROOM-REC_HEAD;
     u32 live=(u32)seq128_pattern==PATTERNS+PATTERN_SIZE*k;
     flux=k;
     for(t=0;t<TRACKS;t++){
@@ -485,6 +535,16 @@ static void rec_put(u32 k)
         n=track_pack(d,room,live && seq128_live_half[t]?(const u8 *)seq128_pattern:S,t);
         if(!n){r->has&=(u16)~(1u<<t);r->want[t]=0;rec_dropped++;continue;}
         d+=n;room-=n;
+    }
+    r->spare=0;                         /* the LFO3/ARP lanes of steps 65..128 */
+    if(live)for(t=0;t<TRACKS;t++){
+        if(!(r->has&(1u<<t)))continue;
+        m=half_lanes(t,1,lane_x);
+        for(c=0;c<16;c++)if(m&(1u<<c)){
+            if(room<LANE || r->spare>=79u){rec_dropped++;continue;}
+            d[0]=(u8)t;d[1]=(u8)c;copy(d+2,(const u8 *)(lane_x+64u*c),128u);
+            d+=LANE;room-=LANE;r->spare++;
+        }
     }
     r->ovf=(u8)ovf_pack(k,d,room);
     r->bytes=(u32)(d-(u8 *)r)+LANE*r->ovf;
@@ -510,6 +570,22 @@ static void rec_get(u32 k)              /* into S */
         n=track_unpack(S,t,s,left);
         if(!n){r->has&=(u16)((1u<<t)-1u);break;}       /* cannot happen: records are checked */
         s+=n;left-=n;
+    }
+}
+/* The record's LFO3/ARP lanes of steps 65..128 into S's store. */
+static void lanes_load(u32 k)
+{
+    const struct prec *r=PREC(k);const u8 *s=(const u8 *)r+r->bytes-LANE*(r->ovf+r->spare),*e;
+    u32 t,i,m,c;
+    if(!s_store)return;
+    for(t=0;t<TRACKS;t++){seq128_lanes_moved[t]=0;lfo3_owned_lanes_put(S_MATRIX,t,lane_x,0);}
+    for(t=0;t<TRACKS;t++){
+        for(i=0;i<16u*64u;i++)lane_x[i]=0xffffu;
+        for(m=0,i=0;i<r->spare;i++){
+            e=s+LANE*i;c=e[1];
+            if(e[0]==t){m|=1u<<c;copy((u8 *)(lane_x+64u*c),e+2,128u);}
+        }
+        if(m && !lfo3_owned_lanes_put(S_MATRIX,t,lane_x,m))seq128_lanes_refused++;
     }
 }
 static void table_clear(void)
@@ -700,6 +776,8 @@ int seq128_len_set(void *menu,int value)
         if(!(e->has&(1u<<t))){          /* the first time: steps 1..64 start steps 65..128 */
             half_copy(S,(const u8 *)seq128_pattern,t);
             e->has|=(u16)(1u<<t);
+            if(s_store && !lfo3_owned_lanes_put(S_MATRIX,t,lane_x,lfo3_owned_lanes_get(live_matrix(),t,lane_x)))
+                seq128_lanes_refused++;     /* and its LFO3/ARP lanes */
         }
         e->want[t]=(u8)value;apply();
         if(seq128_len[t])return 64;
@@ -792,6 +870,19 @@ static u32 lanes_b(void)                /* the playing pattern's lanes of steps 
     }
     return n;
 }
+/* state-st's census for an LFO3/ARP lane (lfo3_lane_census): with tracks
+ * swapped, the live store mixes the halves, so the half the edit goes to
+ * counts its own native and LFO3/ARP lanes. */
+u32 seq128_census(u32 matrix,u32 track,u32 native)
+{
+    u32 h,own,mixed=0,t,nat;
+    if(!s_store || !seq128_pattern || matrix!=live_matrix() || track>=TRACKS || !swapped_any())return native;
+    h=seq128_live_half[track];
+    for(t=0;t<TRACKS;t++)mixed+=bits(lfo3_owned_lanes_get(matrix,t,0));
+    own=half_total(h);
+    nat=h?lanes_b():lanes_a(index_of(seq128_pattern));
+    return nat+own>mixed?nat+own-mixed:0u;
+}
 /* 0: the stock's call; 1: done (a lane of steps 65..128 is not in the
  * image); 2: the stock's call with every track at steps 1..64; 3: refused,
  * past 158 lanes in steps 65..128 (the stock's "Lock mem full!"). */
@@ -799,7 +890,7 @@ u32 seq128_update_check(u32 t,u32 m)
 {
     if(a_pattern(m-LOCKS_AT))ovf_mark(index_of(m-LOCKS_AT));
     if(!seq128_pattern || m-LOCKS_AT!=seq128_pattern)return 0;
-    if(t<TRACKS && seq128_live_half[t])return lanes_b()>LANE_LIMIT ? 3 : 1;
+    if(t<TRACKS && seq128_live_half[t])return lanes_b()+half_total(1)>LANE_LIMIT ? 3 : 1;
     return swapped_any() ? 2 : 0;
 }
 /* After the stock's update: one that found the block full (no lane past
@@ -844,6 +935,8 @@ static void pattern_enter(u32 p)
     moving++;
     for(t=0;t<TRACKS;t++)seq128_live_half[t]=0;
     rec_get(index_of(p));
+    if(!s_store)s_store=lfo3_owned_register(S_MATRIX);
+    lanes_load(index_of(p));
     bank=0;entered=0;swaps=0;seq128_grid=0;
     seq128_pattern=p;
     moving--;
@@ -1577,6 +1670,7 @@ static int proto_initialize(const struct st_smz_api *api)
     crc_init();
     table_clear();                      /* MAIN DDR is not cleared at boot */
     lfo3_lane_limit=LANE_LIMIT;         /* state-st: native and sparse lanes of steps 1..64 */
+    lfo3_lane_census=seq128_census;     /* and of the half an LFO3/ARP edit goes to */
     return 0;
 }
 static const struct st_smz_subscription subscriptions[]={

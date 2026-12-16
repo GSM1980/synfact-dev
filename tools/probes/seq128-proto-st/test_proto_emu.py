@@ -105,6 +105,19 @@ def build(sgdk, work):
     run([tool('gcc')] + flags + ['-c', service / 'seq-direction.c', '-o', work / 'steps.o'])
     run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', service / 'seq-direction.s', '-o', work / 'steps_s.o'])
     (work / 'state.c').write_text('unsigned int lfo3_lane_limit=80,lfo3_native_keep=79;\n'   # state-st 1.1's two
+                                  # state-st's lane stores, by matrix, as lfo3_owned_lanes_get/put keep them
+                                  'typedef unsigned short h;static struct{unsigned m;h mask[13];h v[13][16][64];}fs[16];'
+                                  'unsigned fake_lanes_refuse;unsigned (*lfo3_lane_census)(unsigned,unsigned,unsigned);\n'
+                                  'static int fx(unsigned m){int i;for(i=0;i<16;i++)if(fs[i].m==m)return i;'
+                                  'for(i=0;i<16;i++)if(!fs[i].m){fs[i].m=m;return i;}return -1;}\n'
+                                  'unsigned lfo3_owned_register(unsigned m){return fx(m)>=0;}\n'
+                                  'unsigned lfo3_owned_lanes_get(unsigned m,unsigned t,h *b){int i=fx(m),p,j;unsigned k;'
+                                  'if(i<0||t>=13)return 0;k=fs[i].mask[t];if(b)for(p=0;p<16;p++)for(j=0;j<64;j++)'
+                                  'b[p*64+j]=(k>>p)&1?fs[i].v[t][p][j]:0xffff;return k;}\n'
+                                  'unsigned lfo3_owned_lanes_put(unsigned m,unsigned t,const h *b,unsigned k){int i=fx(m),p,j,n=0;unsigned u;'
+                                  'if(i<0||t>=13||!b||fake_lanes_refuse)return 0;for(u=0;u<13;u++)if(u!=t)for(p=0;p<16;p++)'
+                                  'n+=(fs[i].mask[u]>>p)&1;for(p=0;p<16;p++)n+=(k>>p)&1;if(n>79)return 0;fs[i].mask[t]=k;'
+                                  'for(p=0;p<16;p++)for(j=0;j<64;j++)fs[i].v[t][p][j]=(k>>p)&1?b[p*64+j]:0xffff;return 1;}\n'
                                   # the firmware calls core 2.18's Data objects make
                                   'unsigned int fw_empty_string[1];void core_fn_manager(void){}\n'
                                   'void fw_info_copy(void *d,const void *s){unsigned char *a=d;const unsigned char *b=s;'
@@ -1066,6 +1079,108 @@ def copy_tests(p, symbols):
         del p.hooks[at]
 
 
+def lfo_lane_tests(p, symbols):
+    """Step 7d: the LFO3/ARP lanes of steps 65..128 in S's own store (state-st)."""
+    import random
+    rnd = random.Random(11)
+    K = 44
+    L = PATTERNS + K * SIZE
+    LM, SM = L + 0x3bc5, SHADOW + 0x3bc5
+    BUF = FAKE + 0xd000
+    rec = lambda k: bytes(p.u.mem_read(REC(k), p.r16(REC(k) + 2)))
+    moved = lambda t: p.r8(symbols['seq128_lanes_moved'] + t)
+    def get(m, t):
+        mask = p.call('lfo3_owned_lanes_get', m, t, BUF)
+        return mask, {c: bytes(p.u.mem_read(BUF + 128 * c, 128)) for c in range(16) if mask >> c & 1}
+    def put(m, t, lanes):
+        data = bytearray(b'\xff' * 2048)
+        for c, v in lanes.items():
+            data[128 * c:128 * c + 128] = v
+        p.u.mem_write(BUF, bytes(data))
+        return p.call('lfo3_owned_lanes_put', m, t, BUF, sum(1 << c for c in lanes))
+    lane = lambda: bytes(rnd.randrange(256) for _ in range(128))
+    def with_lanes(base, lanes):                      # a record with LFO3/ARP lanes of steps 65..128
+        body = b''.join(bytes([t, c]) + v for t, c, v in lanes)
+        n = struct.unpack('>H', base[2:4])[0] + len(body)
+        return base[:1] + bytes([len(lanes)]) + struct.pack('>H', n) + base[4:] + body
+    def setrec(k, data):
+        p.u.mem_write(REC(k), data)
+        ok = p.call('rec_valid', REC(k))
+        if ok:
+            p.w32(symbols['rec_crc'] + 4 * k, p.call('rec_sum', k))
+        return ok
+    for t in range(13):
+        p.u.mem_write(L + LOCKS + LOCKS_SIZE * t + 0x2400, bytes(71))
+    if p.var('st_steps_pattern'):
+        p.call('pattern_leave')
+    B0, B0b, B1 = lane(), lane(), lane()
+    base = mkrec(rnd, [2, 1], {0: 128, 1: 96})
+    # Records: lanes of tracks with steps 65..128 only, parameters below 16, the size exact.
+    assert setrec(K, with_lanes(base, [(0, 3, B0), (2, 0, B1)])) == 0
+    assert setrec(K, with_lanes(base, [(13, 0, B1)])) == 0
+    assert setrec(K, with_lanes(base, [(0, 16, B1)])) == 0
+    short = bytearray(with_lanes(base, [(0, 3, B0)]))
+    short[2:4] = struct.pack('>H', len(short) - 1)
+    assert setrec(K, bytes(short)) == 0
+    assert setrec(K, with_lanes(base, [(0, 3, B0), (0, 5, B0b), (1, 2, B1)])) == 1
+    R = rec(K)
+    # Entering the pattern: S's store takes them; the live store keeps steps 1..64's.
+    put(SM, 7, {1: lane()})                            # another pattern's, left in S's store
+    A0 = lane()
+    put(LM, 0, {9: A0})
+    p.call('pattern_enter', L)
+    assert p.var('s_store') == 1
+    assert get(SM, 0) == (0b101000, {3: B0, 5: B0b}) and get(SM, 1) == (0b100, {2: B1}) and get(SM, 7)[0] == 0
+    assert get(LM, 0) == (1 << 9, {9: A0}) and all(moved(t) == 0 for t in range(13))
+    # A swap moves track 0's lanes with its half; the other tracks stay.
+    p.call('swap', 0)
+    assert p.r8(symbols['seq128_live_half']) == 1 and moved(0) == 1
+    assert get(LM, 0) == (0b101000, {3: B0, 5: B0b}) and get(SM, 0) == (1 << 9, {9: A0})
+    assert get(SM, 1) == (0b100, {2: B1})
+    # The census of each half while the live store mixes them.
+    assert p.call('seq128_census', LM, 0, 999) == 1               # B: 3 lanes, the live store 2 of them
+    assert p.call('seq128_census', LM, 1, 999) == 0               # A: 1 lane, below the live store's 2
+    assert p.call('seq128_census', LM + SIZE, 0, 999) == 999      # another matrix: as it is
+    # The record takes the second half's lanes from where they are.
+    B0c = lane()
+    put(LM, 0, {3: B0c, 5: B0b})
+    p.call('rec_put', K)
+    assert rec(K)[1] == 3 and rec(K)[-3 * 130:] == bytes([0, 3]) + B0c + bytes([0, 5]) + B0b + bytes([1, 2]) + B1
+    assert p.call('rec_valid', REC(K)) == 1
+    # Steps 65..128 past 158 lanes, native and LFO3/ARP together: refused.
+    for t, img in ((0, L), (1, SHADOW)):
+        p.u.mem_write(img + LOCKS + LOCKS_SIZE * t + 0x2400, b'\x01' * 71)
+    assert p.call("seq128_update_check", 0, LM) == 1                       # 142 + 2 + 1
+    assert put(SM, 1, {c: B1 for c in range(15)}) == 1
+    assert p.call("seq128_update_check", 0, LM) == 3                       # 142 + 2 + 15
+    assert put(SM, 1, {2: B1}) == 1
+    for t, img in ((0, L), (1, SHADOW)):
+        p.u.mem_write(img + LOCKS + LOCKS_SIZE * t + 0x2400, bytes(71))
+    # Back: the lanes too. A move state-st refuses is tried again at the next swap.
+    p.call('swap', 0)
+    assert moved(0) == 0 and get(LM, 0) == (1 << 9, {9: A0}) and get(SM, 0)[1] == {3: B0c, 5: B0b}
+    refused = p.var('seq128_lanes_refused')
+    p.w32(symbols['fake_lanes_refuse'], 1)
+    p.call('swap', 0)
+    assert moved(0) == 0 and p.var('seq128_lanes_refused') == refused + 1 and get(LM, 0)[1] == {9: A0}
+    p.w32(symbols['fake_lanes_refuse'], 0)
+    p.call('swap', 0)                                  # the half back: nothing to move
+    assert moved(0) == 0 and get(LM, 0)[1] == {9: A0}
+    p.call('swap', 0)
+    assert moved(0) == 1 and get(LM, 0)[1] == {3: B0c, 5: B0b}
+    # Leaving with the half swapped: the lanes go back, the record keeps them.
+    p.w8(symbols['st_steps_len'], 128)               # (track 0 plays 128 steps: leaving turns it off)
+    p.call('pattern_leave')
+    assert get(LM, 0)[1] == {9: A0} and p.var('st_steps_pattern') == 0
+    R2 = rec(K)
+    assert R2[1] == 3 and R2[-3 * 130:] == bytes([0, 3]) + B0c + bytes([0, 5]) + B0b + bytes([1, 2]) + B1
+    put(SM, 0, {}); put(SM, 1, {})
+    p.call('pattern_enter', L)
+    assert get(SM, 0)[1] == {3: B0c, 5: B0b} and get(SM, 1)[1] == {2: B1}
+    p.call('pattern_leave')
+    assert rec(K) == R2 and R != R2
+
+
 def sites_ok(p, ats):
     """The calls go to our wrappers once the UI sites are in."""
     return all(p.r16(at) == 0x4eb9 and p.r32(at + 2) != {0x4003180c: 0x4001e2a8, 0x400c5f5a: 0x4001e2a8,
@@ -1418,12 +1533,14 @@ def main():
     store_tests(p, symbols)
     lanes_tests(p, symbols)
     copy_tests(p, symbols)
-    print('PASS: 128-step prototype 0.16: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    lfo_lane_tests(p, symbols)
+    print('PASS: 128-step prototype 0.17: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '
           'save, load, NEW, changed patterns, torn header, no room), 158 lanes in each half (the stock '
-          'block share, the record lanes, the update refusal past 158), copy, paste, clear and undo of whole patterns')
+          'block share, the record lanes, the update refusal past 158), copy, paste, clear and undo of whole patterns, '
+          'LFO3/ARP lanes of steps 65..128 (the shadow store, swaps, census, records, refusal)')
     return 0
 
 

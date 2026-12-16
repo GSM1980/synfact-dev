@@ -923,7 +923,20 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      tenían, si caben en unos 91 KB. El patrón que suena se deja antes de
      pegar o borrar sobre él y se vuelve a cargar en el siguiente tick;
      copiarlo no lo interrumpe.
-   - Pendiente: carriles de LFO3/ARP en 65–128, modo
+   - **7d, carriles de LFO3 y ARP en 65–128: hecho** (prototipo 0.17 y
+     state-st 1.1, prueba en Unicorn pasada, pendiente de la unidad).
+     state-st guarda esos carriles en un almacén que busca por la dirección
+     del patrón; el prototipo registra la copia S como un patrón más, así que
+     al tocar los pasos 65–128 (cuyo trig viene de S) LFO3 y ARP leen sus
+     propios carriles sin otro gancho. Al intercambiar mitades se mueven
+     los 16 carriles de la pista (`lfo3_owned_lanes_get`/`put`, nuevos en
+     state-st); el registro los guarda (byte `spare` de la cabecera, 130
+     bytes cada uno) y al entrar en el patrón vuelven a S. Cada mitad
+     cuenta sus carriles nativos y de LFO3/ARP para los 158
+     (`lfo3_lane_census`). Un almacén de state-st admite 79 carriles de
+     LFO3/ARP: si mover una pista los pasara, se reintenta en el siguiente
+     intercambio.
+   - Pendiente: modo
      patrón por encima de 64, comprobar cambio de patrón y canción, y el
      texto `LENGTH` del menú de escala.
 

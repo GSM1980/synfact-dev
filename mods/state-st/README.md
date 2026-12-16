@@ -29,3 +29,15 @@ prototype sets 158. At 80 every check decides as before. Each compress
 also sets `lfo3_native_keep`, the native lanes the block keeps (79, or 80
 less the sparse lanes), for a module that patches the stock compress's
 lane cap (400a81f4); without one the stock keeps 79.
+
+**A pattern's second half (1.1.0).** For a module that keeps a second half
+of a pattern in an image of its own, registered with `lfo3_owned_register`
+(the 128-step prototype): `lfo3_owned_lanes_get(matrix, track, buf)` copies
+a track's 16 LFO3/ARP lanes (16 x 64 values, `FFFFh` where there is none;
+`buf` 0: none copied) and gives their mask; `lfo3_owned_lanes_put(matrix,
+track, buf, mask)` replaces them in one publication and refuses a store it
+does not own, a busy context or a store past 79 lanes. `lfo3_lane_census`,
+when a module sets it, gives the native count for an LFO3/ARP lane's
+limit check from the live store's matrix, the track and the native lanes:
+the module counts the half the edit goes to. Unset, every check decides as
+before.

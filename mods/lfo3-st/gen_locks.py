@@ -8,6 +8,9 @@ adaptations: elekloader LFO3 IDs (0x3f9..), the module's publication counter
 engine overlay (events_before) and the store routing live in ui.c.
 Native lock edits count lanes only when the combined-capacity guard needs it;
 the lane limit is a variable other modules may raise (lfo3_lane_limit, 80);
+a module that keeps a pattern's second half (the 128-step prototype) reads
+and replaces a track's lanes (lfo3_owned_lanes_get/put) and counts the half
+an edit goes to (lfo3_lane_census);
 the original sparse-lock writes and writer mutex remain unchanged.
 Output: locks/*.c, locks/*.s (committed; regenerate only from the pinned
 Synfact sources below).
@@ -71,6 +74,52 @@ def native_set_census_on_demand(text):
     return text.replace(old, new)
 
 
+CENSUS = '''/* A module that splits a pattern in halves (the 128-step prototype) counts
+ * the lanes of the half an edit goes to: from the live store's matrix, the
+ * track and the native lanes there, the native count that, with the store's
+ * own count, makes that half's total. Unset: the native lanes as they are. */
+u32 (*lfo3_lane_census)(u32,u32,u32) __attribute__((section(".data")))=0;
+static u32 census(u32 matrix,u32 track,u32 native)
+{return lfo3_lane_census ? lfo3_lane_census(matrix,track,native) : native;}
+'''
+
+OWNED_LANES = '''/* A track's 16 lanes of a pattern's store, for a module that keeps a second
+ * half of the pattern in a registered image of its own (the 128-step
+ * prototype). get copies them to buf (16 lanes of 64 values, EMPTY where
+ * there is none; buf 0: none copied) and gives their mask; put replaces them
+ * with buf's lanes in mask through the stage, in one publication, and
+ * refuses (0) a store the context does not own, a busy context or a store
+ * past 79 lanes. */
+u32 lfo3_owned_lanes_get(u32 matrix,u32 track,u16 *buf)
+{
+    store_t *s=lfo3_owned_lookup(matrix);const u16 *v;u32 p,j,mask=0;
+    if(track>=13) return 0;
+    for(p=0;p<16;p++) {
+        v=s && s->index ? s->index->value[track*16+p] : 0;
+        if(v) mask|=1u<<p;
+        if(buf) for(j=0;j<64;j++) buf[p*64+j]=v ? v[j] : EMPTY;
+    }
+    return mask;
+}
+u32 lfo3_owned_lanes_put(u32 matrix,u32 track,const u16 *buf,u32 mask)
+{
+    context_t *c=lfo3_owned_context;cell_t *cell=matrix_cell(matrix);bank_t *b;const u16 *v;
+    u32 i,j,p,count=0;
+    if(!cell || !buf || track>=13 || c->busy) return 0;
+    for(i=0;i<208;i++) count+=i/16u==track ? (mask>>(i%16u))&1u : cell->store.index && cell->store.index->value[i] ? 1u : 0u;
+    if(count>79) return 0;
+    begin(c);b=c->stage;count=0;
+    for(i=0;i<208;i++) {
+        p=i%16u;
+        v=i/16u==track ? ((mask>>p)&1u ? buf+64*p : 0) : cell->store.index ? cell->store.index->value[i] : 0;
+        b->index.value[i]=v ? b->value[count] : 0;
+        if(v) {for(j=0;j<64;j++) b->value[count][j]=v[j];count++;}
+    }
+    commit(cell,count);end(c);return 1;
+}
+'''
+
+
 LANE_LIMIT = [
     # pattern.c: the native guards and the block's native share.
     ('pattern', '''u32 lfo3_pattern_compress_body(void *dst,const void *matrix,u32 flags)
@@ -104,6 +153,16 @@ u32 lfo3_pattern_context_bytes(void)'''),
 u32 lfo3_bounded_set('''),
     ('owned', '''(native>=79 || count>=79-native)) return 0;''',
      '''(count>=79 || native+count>=lfo3_lane_limit-1u)) return 0;'''),
+    # The census of a split pattern's half (the 128-step prototype).
+    ('pattern', '''u32 lfo3_pattern_context_bytes(void)''', CENSUS + '''u32 lfo3_pattern_context_bytes(void)'''),
+    ('pattern', '''        native=lfo3_pattern_native_lanes(matrix);\n''',
+     '''        native=census(matrix,track,lfo3_pattern_native_lanes(matrix));\n'''),
+    ('pattern', '''        lfo3_pattern_native_lanes(matrix)+s->count>=lfo3_lane_limit-1u) return 0;''',
+     '''        census(matrix,track,lfo3_pattern_native_lanes(matrix))+s->count>=lfo3_lane_limit-1u) return 0;'''),
+    # A track's lanes, read and replaced (the prototype's second half).
+    # (named as the donor names its writers: locked_source makes them _body.)
+    ('owned', '''static u32 stage_decode(const lane_t *encoded,u32 *count)''',
+     OWNED_LANES + '''static u32 stage_decode(const lane_t *encoded,u32 *count)'''),
     ('owned', '''extern u32 lfo3_pattern_native_decode(void *,const void *,u32);''',
      '''extern u32 lfo3_pattern_native_decode(void *,const void *,u32);
 extern u32 lfo3_lane_limit;'''),
@@ -183,7 +242,8 @@ def main():
     text = text.replace('    lfo3_owned_native_release(p);\n}', '    lfo3_shadow_owner_release((u32)p);\n    lfo3_owned_native_release(p);\n}')
     names = ['lfo3_owned_' + n for n in ('allocate', 'release', 'register', 'unregister', 'set', 'clear',
         'clone', 'decode', 'pattern_decode', 'copy', 'move', 'clear_track', 'copy_pattern', 'paste_patterns',
-        'copy_page', 'copy_track', 'paste_page', 'paste_track', 'clear_page', 'clear_track_action')]
+        'copy_page', 'copy_track', 'paste_page', 'paste_track', 'clear_page', 'clear_track_action',
+        'lanes_get', 'lanes_put')]
     text, generated = locked_source(text, names)
     files['owned.c'] = text + '\n' + generated
     entry = read(R / 'owned_matrix_proto/owned_entry.s')

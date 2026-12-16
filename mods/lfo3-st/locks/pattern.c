@@ -40,6 +40,13 @@ extern u32 lfo3_owned_pattern_decode(void *,const void *,u32);
  * stock compress keeps 79 unless a module reads this at its lane limit. */
 u32 lfo3_lane_limit __attribute__((section(".data")))=80;
 u32 lfo3_native_keep __attribute__((section(".data")))=79;
+/* A module that splits a pattern in halves (the 128-step prototype) counts
+ * the lanes of the half an edit goes to: from the live store's matrix, the
+ * track and the native lanes there, the native count that, with the store's
+ * own count, makes that half's total. Unset: the native lanes as they are. */
+u32 (*lfo3_lane_census)(u32,u32,u32) __attribute__((section(".data")))=0;
+static u32 census(u32 matrix,u32 track,u32 native)
+{return lfo3_lane_census ? lfo3_lane_census(matrix,track,native) : native;}
 u32 lfo3_pattern_context_bytes(void) {return sizeof(context_t);}
 void lfo3_pattern_init(context_t *c,u32 patterns)
 {
@@ -158,7 +165,7 @@ u32 lfo3_pattern_set_body(void *model,u32 track,u32 step,u32 slot,s32 value)
     if(!s) return slot>=0x58 && slot<=0x67 ? 0 : lfo3_pattern_native_set(model,track,step,slot,value);
     /* Module: only sparse writes or a new native lane need a census. */
     if(slot>=0x58 && slot<=0x67) {
-        native=lfo3_pattern_native_lanes(matrix);
+        native=census(matrix,track,lfo3_pattern_native_lanes(matrix));
         if(lfo3_pattern_context->busy) return 0;
         begin();ok=lfo3_owned_set(s,track,step,slot-0x58u,value,native);end();
         if(ok) notify(model,track,slot);
@@ -166,7 +173,7 @@ u32 lfo3_pattern_set_body(void *model,u32 track,u32 step,u32 slot,s32 value)
     }
     if(track<13 && slot<71 && s->count &&
         !*((const u8 *)matrix+track*0x2447u+0x2400u+slot) &&
-        lfo3_pattern_native_lanes(matrix)+s->count>=lfo3_lane_limit-1u) return 0;
+        census(matrix,track,lfo3_pattern_native_lanes(matrix))+s->count>=lfo3_lane_limit-1u) return 0;
     return lfo3_pattern_native_set(model,track,step,slot,value);
 }
 u32 lfo3_pattern_present(void *model,u32 track,u32 step,u32 slot)
