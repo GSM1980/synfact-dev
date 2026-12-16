@@ -3,7 +3,7 @@
 OS 1.42's own pattern code, in Unicorn's ColdFire V4e.
 
 The bank's linked module, the core's module initialization (host API) and
-machine binding run; the native track model setters (trig on 40029faa, trig
+machine binding run; the native track model setters (note trig on 40029f32(t,s,1), trig
 off 40029f32, NOTE 4002817a, velocity 40028362), the trig reset they call,
 the length reader and the per-step lock getter, setter and clearer with the
 core's ID translation, and the stock page descriptor, all run as OS 1.42 code
@@ -105,7 +105,7 @@ def run(bank, core):
 
     state = dict(track=4, type=74, selected=0, keys=set(), notifications=[], invalidations=0,
                  refuse_after=None, sets=0, drawn=[], tails=0, dots=[], delta=0)
-    native = {a: 0 for a in (0x40029faa, 0x40029f32, 0x4002817a, 0x40028362, 0x40037942, 0x400387b4,
+    native = {a: 0 for a in (0x40029f32, 0x4002787c, 0x4002817a, 0x40028362, 0x40037942, 0x400387b4,
                              0x400379a8, 0x40027f3a, 0x4002868a)}
     heap = [0x47000000]
 
@@ -330,16 +330,17 @@ def run(bank, core):
             uc.mem_write(record(tt) + 0x80, bytes([255]) * 64)
             uc.mem_write(record(tt) + 0x2c0, bytes([255]) * 64)
             uc.mem_write(record(tt) + 0x3c5, bytes([36]))
+            uc.mem_write(record(tt) + 0x3c2, struct.pack('>H', 0x0080))   # the track's default trig types: SYN on
             uc.mem_write(record(tt) + 0x3c9, struct.pack('>H', n))
         uc.mem_write(pattern_settings + 0x1e, struct.pack('>bxb', scale, root))
         state['track'], state['type'] = t, machine
         r = record(t)
         for s in (0, 3, 6, 9):
             if s < n:
-                uc.mem_write(r + 2 * s, struct.pack('>H', 0x7801))
+                uc.mem_write(r + 2 * s, struct.pack('>H', 0x0001))   # note trigs (40029f32(t,s,1))
         if n > 5:
-            uc.mem_write(r + 10, struct.pack('>H', 0x0004))   # step 6: a trigless lock
-        uc.mem_write(record(1), struct.pack('>H', 0x7801))
+            uc.mem_write(r + 10, struct.pack('>H', 0x7801))   # step 6: a trigless lock (40029faa(t,s,1))
+        uc.mem_write(record(1), struct.pack('>H', 0x0001))
         call(0x400387b4, view, 0, ACID_BASE, 0x3300)         # another lock on step 1
         vector(2, 2)
         page(4)
@@ -349,7 +350,8 @@ def run(bank, core):
         steps = []
         for s in range(64):
             flags = struct.unpack_from('>H', data, 2 * s)[0]
-            steps.append((flags & 1, data[0x2c0 + s], data[0x80 + s],
+            plays = call(0x4002787c, manager + (t + 1) * 0x70, s) & 0xff   # the OS: a note trig
+            steps.append((plays, data[0x2c0 + s], data[0x80 + s],
                           lock_get(s, ACNT) if s < n and acid else None,
                           lock_get(s, SLDE) if s < n and acid else None, flags))
         return steps

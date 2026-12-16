@@ -8,8 +8,8 @@
  * NO leaves); TRIG + YES generates at once, as TRIG + YES randomizes the
  * native pages. The line (gen.c) is written into the active track:
  *
- *   trig        the track model's own setters, as the TRIG keys and ARP:
- *               40029faa on, 40029f32 off (which also clears the step's
+ *   trig        the track model's own setters, as the TRIG keys:
+ *               40029f32(t,s,1) on, (t,s,0) off (which also clears the step's
  *               note lanes and locks, as removing a trig by hand does);
  *   note        the step's NOTE, 4002817a;
  *   accent      on SY ACID (machine 74) its ACNT lock, through the TRIG
@@ -67,8 +67,13 @@ typedef st_u32 u32;typedef unsigned char u8;typedef unsigned short u16;
 #define ENC_PRESSED ((u32 (*)(const void *))0x400f6884u)
 #define ENC_INCREMENT ((int (*)(void *,u32,int,u32,u32))0x400f6a96u)
 #define ENC_CHOICES 0x443db178u
-#define TRIG_ON ((void (*)(void *,u32,u32))0x40029faau)
+/* 40029f32(t,s,1): a note trig with the track's trig types (bit 0, the
+ * overrides 800h..4000h cleared), as the native trig keys make; 0 removes the
+ * trig (and clears its lanes and locks). 40029faa(t,s,1) is NOT a note trig:
+ * it overrides every trig type off, which is a trigless lock (yellow, no
+ * sound), as the lock editors make. 4002787c: the step plays a note. */
 #define TRIG_SET ((void (*)(void *,u32,u32))0x40029f32u)
+#define TRIG_PLAYS ((u8 (*)(void *,u32))0x4002787cu)
 #define NOTE_SET ((void (*)(void *,u32,u32))0x4002817au)
 #define VELOCITY_SET ((void (*)(void *,u32,u32))0x40028362u)
 #define APP ((void *(*)(void))0x4016e9c8u)
@@ -146,13 +151,15 @@ static void pattern_scale(struct acid_gen_scale *s)
 static const volatile u8 *track_bytes(void){return (const volatile u8 *)gen_menu.pattern_data;}
 static void step_read(void *view,u32 s,struct gen_step *out)
 {
-    out->flags=((const volatile u16 *)gen_menu.pattern_data)[s];out->trig=(u8)(out->flags&1u);
+    out->flags=((const volatile u16 *)gen_menu.pattern_data)[s];
+    out->trig=(u8)((out->flags&1u) && TRIG_PLAYS(gen_menu.pattern_track,s)?1u:0u);
     out->note=track_bytes()[STEP_NOTE(s)];out->velocity=track_bytes()[STEP_VELOCITY(s)];
     if(gen_menu.acid){
         out->accent=st_pattern_lock_get(view,s,ACID_ACNT);out->slide=st_pattern_lock_get(view,s,ACID_SLDE);
     }else out->accent=out->slide=-1;
 }
-static int kept(const struct gen_step *b){return !(b->flags&1u) && (b->flags&4u);}
+/* a trigless lock (a step with locks that plays no note): left alone */
+static int kept(const struct gen_step *b){return (b->flags&1u) && !b->trig;}
 static int switch_write(void *view,u32 s,u32 id,u32 on)
 {
     if(on){st_pattern_lock_set(view,s,id,0x100u);return 0x100;}
@@ -175,7 +182,7 @@ static int step_restore(void *view,u32 s,const struct gen_step *b)
     void *t=gen_menu.pattern_track;struct gen_step now;
     step_read(view,s,&now);
     if(now.trig && !b->trig)TRIG_SET(t,s,0);
-    if(!now.trig && b->trig)TRIG_ON(t,s,1);
+    if(!now.trig && b->trig)TRIG_SET(t,s,1);
     if(b->trig){
         NOTE_SET(t,s,raw_value(b->note));VELOCITY_SET(t,s,raw_value(b->velocity));
         if(gen_menu.acid){lock_restore(view,s,ACID_ACNT,b->accent);lock_restore(view,s,ACID_SLDE,b->slide);}
@@ -191,7 +198,7 @@ static const char *line_write(void *view,const struct acid_line *line,const stru
         want=before[s];want.trig=line->trig[s];
         if(!line->trig[s]){if(before[s].trig)TRIG_SET(t,s,0);}
         else {
-            if(!before[s].trig)TRIG_ON(t,s,1);
+            if(!before[s].trig)TRIG_SET(t,s,1);
             NOTE_SET(t,s,line->note[s]);want.note=line->note[s];
             if(gen_menu.acid){
                 want.accent=switch_write(view,s,ACID_ACNT,line->accent[s]);

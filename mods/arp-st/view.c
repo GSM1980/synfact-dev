@@ -457,7 +457,9 @@ static void arp_view_draw(void *v,void *bmp,arp_u32 phase)
     mask=st_trig_mask(trig);
     if(!(mask&ST_TRIG_ARP))return;
     if(!eligible(arp_trig_track(trig))){st_trig_set(trig,ST_TRIG_ARP,0);return;}
-    if((index=view_word(trig,0x90))<(first=st_trig_first(mask,ST_TRIG_ARP)))return;
+    /* only ARP's own two pages: the acid generator's page follows them */
+    if((index=view_word(trig,0x90))<(first=st_trig_first(mask,ST_TRIG_ARP)) ||
+       st_trig_owner(trig,index)!=ST_TRIG_ARP)return;
     ARP_FILLRECT(bmp,ARP_AREA_X0,0,127,ARP_AREA_Y1,0);
     if(arp_view && arp_trig_view(arp_main)==trig){
         /* Native TRIG can advance beneath a transparent mute/selection view.
@@ -782,7 +784,7 @@ static void arp_view_tick(void *controller)
         arp_u8 *main=arp_top(arp_brain),*trig=arp_trig_view(main);arp_u32 mask,first,index;
         if(trig && ((mask=st_trig_mask(trig))&ST_TRIG_ARP) &&
            (index=view_word(trig,0x90))>=(first=st_trig_first(mask,ST_TRIG_ARP)) &&
-           arp_can_open(arp_brain,main)){
+           st_trig_owner(trig,index)==ST_TRIG_ARP && arp_can_open(arp_brain,main)){
             if(!arp_open(arp_brain,arp_trig_track(trig),index-first,1))arp_trig_index(trig,0);
         }
     }
