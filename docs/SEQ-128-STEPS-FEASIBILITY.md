@@ -249,6 +249,18 @@ inicialización explícita, la primera vez, con confirmación en pantalla o
 desde la web, y nunca tocar nada sin su cabecera y CRC. El borrado de
 fábrica (core 2.10) debe incluirla como una parte más.
 
+**Medido en la unidad (2026-12-16, medida 5, solo lectura):** los 192 MiB
+del hueco están en blanco salvo **una ventana de 512 KiB en `0e400000`**,
+que empieza por `SAMP` (cabecera de sample): un resto de los firmwares de
+estudio de octubre, como se esperaba. Nada del stock ni del core actual
+escribe en el hueco.
+
+**Ubicación:** la zona de trabajo (anillo de ~10 MiB) va al principio del
+hueco; los ficheros de proyecto, detrás. Los restos se tratan como
+espacio sin formato: la inicialización escribe la cabecera del almacén y
+todo lo que no tenga cabecera y CRC válidos se ignora y se puede
+sobrescribir.
+
 **Cuánto ocupa** (por patrón que use más de 64 pasos):
 
 | parte | máximo |
@@ -533,6 +545,9 @@ el códec (riesgo 7). La sonda 0.2 salta los dos sitios de traza que LFO3 ya
 sustituye (`TRACE ON SKIP 2 3`).
 
 **5. Hueco de la eMMC** (solo lectura)
+
+Hecho: en blanco salvo una ventana de 512 KiB en `0e400000` (`SAMP`, resto
+de octubre). Ver "Fichero extra por proyecto".
 
 1. `GAP SCAN` → YES. Lee los 192 MiB del hueco en trozos de 32 KiB; sigue
    aunque se salga de la lista.
