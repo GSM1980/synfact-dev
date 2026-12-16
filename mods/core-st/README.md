@@ -1,4 +1,15 @@
-# Syntakt core 2.16.0
+# Syntakt core 2.17.0
+
+**Project save and load for modules (host API 28).** After the native save of
+the working project to a slot, the core notifies parameter providers with 40
+`{slot, result}`; after a successful project load, once its own pool record
+and pool are in place, with 41 `{slot, 1}`. NEW PROJECT keeps notification 27.
+A module that keeps data per project (the 128-step tracks' steps 65..128)
+saves and loads its own file by slot with them. The save hook at `4001a7be`
+now calls the native save and returns its result after the notification;
+nothing else changes.
+
+## Core 2.16.0
 
 **Faster sample loading at boot.** The boot sender reads each sample from eMMC
 in windows of up to 64 KiB instead of one command per 2 KiB page (64 five-second

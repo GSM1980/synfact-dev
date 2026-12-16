@@ -27,8 +27,11 @@
                                               * whole patterns, 3 x 2138Ch B
                                               * (docs/SEQ-128-STEPS-FEASIBILITY.md;
                                               * the prototype uses two and its
-                                              * pattern table in the third).
-                                              * Unowned up to ... */
+                                              * pattern table in the third). */
+#define ST_HIGH_RAM_SEQ128_FILE 0x45e40000u  /* a project's steps 65..128 on their
+                                              * way to or from the eMMC, 640 KiB,
+                                              * up to ... */
+#define ST_HIGH_RAM_SEQ128_FILE_END 0x45ee0000u /* Unowned up to ... */
 #define ST_HIGH_RAM_CORE 0x46000000u         /* ... the resident core, then */
 #define ST_HIGH_RAM_UPPER 0x46020000u        /* end of resident core */
 #define ST_HIGH_RAM_PERFFX 0x46020000u       /* 10 MiB stereo PCM history */

@@ -93,6 +93,13 @@ def check_bank_modules(report, raw, allowed):
         for consumer in ('lfo3_module','arp_module','playhead_module'):
             if consumer in modules:assert modules.index('state_service_module')<modules.index(consumer)
         modules=[m for m in modules if m!='state_service_module']
+    # seqstep-st (Playhead 1.4): the sequencer's step sites, once, before its
+    # first client (Playhead, the 128-step tracks).
+    if 'seqstep_service_module' in modules:
+        assert modules.count('seqstep_service_module')==1
+        assert any(Path(p).as_posix().endswith('/mods/seqstep-st/mod.json') for p in report['source_sha256'])
+        if 'playhead_module' in modules:assert modules.index('seqstep_service_module')<modules.index('playhead_module')
+        modules=[m for m in modules if m!='seqstep_service_module']
     expected=[list(names) for names in allowed]
     expected += [['sp_sampler_input_module',*names] for names in allowed]
     # samplers-st 1.3: its stereo-track module follows the input module

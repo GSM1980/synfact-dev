@@ -1309,6 +1309,8 @@ def test_high_ram_windows_stay_in_the_retired_blob():
     assert v[''] <= v['_RECORDER'] < v['_RECORDER_END'] <= v['_CORE'] and not v['_RECORDER'] & 0xffff
     assert v['_RECORDER_END'] - v['_RECORDER'] == 2 * 60 * 48000
     assert v['_RECORDER_END'] <= v['_SEQ128'] and v['_SEQ128'] + 3 * 0x2138c <= v['_CORE']
+    assert v['_SEQ128'] + 3 * 0x2138c <= v['_SEQ128_FILE'] and v['_SEQ128_FILE_END'] - v['_SEQ128_FILE'] == 0xa0000
+    assert v['_SEQ128_FILE_END'] <= v['_CORE']
     assert v['_UPPER'] <= v['_PERFFX'] < v['_PERFFX_TAKE'] < v['_PERFFX_END'] <= v['_END']
     assert v['_PERFFX_END'] <= v['_SEQ128_SLOTS'] and v['_SEQ128_SLOTS'] + 425 * 0x2848 <= v['_END']
     assert v['_PERFFX_TAKE'] - v['_PERFFX'] == v['_PERFFX_END'] - v['_PERFFX_TAKE'] == 10 * 1024**2

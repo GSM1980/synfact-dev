@@ -574,15 +574,20 @@ static void scan_tick(void)
 }
 /* Called by the power-off handler, interrupts masked, after the stock's
  * image: no allocation, no UI call. */
-void seq128_powerdown(void)
+static void gather(void)                 /* the playing pattern's halves, wherever they are */
 {
-    struct rec *r=REC;u32 k,t,s,c,n=0;
-    if(zone!=ZONE_OURS)return;
-    if(seq128_pattern && !moving){              /* the playing pattern's halves, wherever they are */
+    u32 t;
+    if(seq128_pattern && !moving){
         struct pat *e=&PATS[index_of(seq128_pattern)];
         for(t=0;t<12;t++)if(e->slot[t]!=NONE)
             slot_put(e->slot[t],seq128_live_half[t]?(const u8 *)seq128_pattern:S,t);
     }
+}
+void seq128_powerdown(void)
+{
+    struct rec *r=REC;u32 k,t,s,c,n=0;
+    if(zone!=ZONE_OURS)return;
+    gather();
     for(k=0;k<128;k++)for(t=0;t<12;t++){
         if((s=PATS[k].slot[t])>=SLOTS || n>=CAP)continue;
         c=crc(SLOT(s),SLOT_SIZE);
@@ -623,6 +628,159 @@ static void follow(void)
 }
 
 /* ---- events ---- */
+/* ---- the project file (step 4c) ----
+ * Core 2.17 (host API 28) tells providers after a project save {slot,
+ * result} (40) and load {slot, 1} (41); NEW PROJECT is 27. Each of the 128
+ * project slots has two copies of 640 KiB in the gap from PROJ_BASE: a
+ * header sector (sequence, slot, payload size and CRC) and the payload: the
+ * table, a CRC of each pattern's encoded steps 1..64 as saved, and each
+ * track's steps 65..128, packed. A save writes the copy the newer valid one
+ * is not in, payload first, header last. A load takes the newer valid copy;
+ * a pattern whose steps 1..64 are not the ones it was saved with (the slot
+ * saved without the module, cleared, pasted over) opens with 64 steps. A
+ * copy is written only if it holds our header or reads blank. */
+#define PROJ_BASE 0x05000000u
+#define PROJ_STRIDE 0x140000u
+#define PROJ_COPY 0xa0000u
+#define PROJ_AT(slot,c) (PROJ_BASE+PROJ_STRIDE*(slot)+PROJ_COPY*(c))
+#define FILE_BUF ((u8 *)ST_HIGH_RAM_SEQ128_FILE)
+#define FILE_MAGIC 0x53313250u          /* "S12P" */
+#define PROJECT_IMG ((const u8 *)0x40653514u)   /* the working project container */
+#define ENCODED(k) (PROJECT_IMG+0x200u+0x5c00u*(k))
+#define ENCODED_SIZE 0x5c00u
+struct fhead {u32 magic,version,seq,slot,bytes,payload_crc,count,crc;};
+struct fbody {struct pat pats[128];u32 print[128];};
+u32 file_saves,file_loads,file_dropped,file_error;      /* read by the tests */
+static int card_write(u32 byte,u32 n,const void *from)
+{
+    const struct st_storage_io *io=host?host->storage:0;
+    if(!io || !io->write || !io->sectors || !io->sectors())return -1;
+    return io->write(byte>>9,n,from);
+}
+/* PackBits: 0..127 n+1 literals, 128..255 n-125 copies of one byte (3..130). */
+static u32 pack(const u8 *s,u32 n,u8 *d,u32 room)
+{
+    u32 i=0,o=0,r,l;
+    while(i<n){
+        for(r=1;i+r<n && r<130u && s[i+r]==s[i];r++);
+        if(r>=3){if(o+2>room)return 0;d[o++]=(u8)(r+125u);d[o++]=s[i];i+=r;continue;}
+        for(l=0;i+l<n && l<128u;l++)if(i+l+2<n && s[i+l]==s[i+l+1] && s[i+l]==s[i+l+2])break;
+        if(o+1+l>room)return 0;
+        d[o++]=(u8)(l-1u);copy(d+o,s+i,l);o+=l;i+=l;
+    }
+    return o;
+}
+static u32 unpack(const u8 *s,u32 n,u8 *d,u32 want)
+{
+    u32 i=0,o=0,c,r;
+    while(i<n){
+        c=s[i++];
+        if(c<128u){r=c+1u;if(i+r>n || o+r>want)return 0;copy(d+o,s+i,r);i+=r;o+=r;}
+        else{r=c-125u;if(i>=n || o+r>want)return 0;while(r--)d[o++]=s[i];i++;}
+    }
+    return o==want;
+}
+static u32 head_ok(const struct fhead *h,u32 slot)
+{
+    return h->magic==FILE_MAGIC && h->version==1u && h->slot==slot && h->bytes>=sizeof(struct fbody) &&
+           h->bytes<=PROJ_COPY-512u && crc((const u8 *)h,(u32)((const u8 *)&h->crc-(const u8 *)h))==h->crc;
+}
+/* The newer valid copy's header in FILE_BUF; 2 if neither. */
+static u32 newest(u32 slot,u32 *seq_out)
+{
+    u32 c,best=2,bs=0;struct fhead *h=(struct fhead *)FILE_BUF;
+    for(c=0;c<2;c++){
+        if(card_read(PROJ_AT(slot,c),512,FILE_BUF) || !head_ok(h,slot))continue;
+        if(best==2 || (int)(h->seq-bs)>0){best=c;bs=h->seq;}
+    }
+    *seq_out=bs;
+    return best;
+}
+/* Ours (our header, whole or not) or blank: may be written. */
+static u32 writable(u32 at)
+{
+    u32 o;
+    if(card_read(at,512,STAGE))return 0;
+    if(((const struct fhead *)STAGE)->magic==FILE_MAGIC)return 1;
+    for(o=0;o<PROJ_COPY;o+=CHUNK)if(card_read(at+o,CHUNK,STAGE) || !blank(STAGE,CHUNK))return 0;
+    return 1;
+}
+static void save_project(u32 slot)
+{
+    struct fhead *h=(struct fhead *)FILE_BUF;struct fbody *b=(struct fbody *)(FILE_BUF+512u);
+    u8 *p=(u8 *)(b+1),*end=FILE_BUF+PROJ_COPY;u32 k,t,s,n,count=0,c,last;
+    if(slot>=128u)return;
+    gather();
+    c=newest(slot,&last);c=c==2?0:c^1u;
+    if(!writable(PROJ_AT(slot,c))){file_error=1;return;}
+    copy((u8 *)b->pats,(const u8 *)PATS,sizeof b->pats);
+    for(k=0;k<128;k++){
+        b->print[k]=0;
+        for(t=0;t<12;t++)if(PATS[k].slot[t]<SLOTS){b->print[k]=crc(ENCODED(k),ENCODED_SIZE);break;}
+        for(t=0;t<12;t++){
+            if((s=PATS[k].slot[t])>=SLOTS)continue;
+            n=end-p>8u?pack(SLOT(s),SLOT_SIZE,p+4,(u32)(end-p)-8u):0;
+            if(!n){b->pats[k].slot[t]=NONE;b->pats[k].want[t]=0;file_dropped++;continue;}   /* no room */
+            p[0]=(u8)(n>>24);p[1]=(u8)(n>>16);p[2]=(u8)(n>>8);p[3]=(u8)n;
+            p+=4u+((n+3u)&~3u);count++;
+        }
+    }
+    h->magic=FILE_MAGIC;h->version=1;h->seq=last+1u;h->slot=slot;
+    h->bytes=(u32)(p-(FILE_BUF+512u));h->count=count;
+    h->payload_crc=crc(FILE_BUF+512u,h->bytes);
+    h->crc=crc((const u8 *)h,(u32)((const u8 *)&h->crc-(const u8 *)h));
+    for(n=sizeof *h;n<512u;n++)FILE_BUF[n]=0;
+    if(card_write(PROJ_AT(slot,c)+512u,(h->bytes+511u)&~511u,FILE_BUF+512u) ||
+       card_write(PROJ_AT(slot,c),512,FILE_BUF)){file_error=2;return;}
+    file_saves++;
+}
+/* The steps 65..128 of the project before go: no swap, the live patterns
+ * are the new project's already. */
+static void forget(void)
+{
+    u32 t,sr=seq128_lock();
+    for(t=0;t<12;t++){
+        if(seq128_len[t]){back_to_64(STEP_AT,t);back_to_64(LAST_AT,t);back_to_64(LOOP_AT,t);}
+        seq128_len[t]=0;seq128_live_half[t]=0;route(t,0,0);route(t,1,0);
+    }
+    seq128_pattern=0;bank=0;entered=0;
+    seq128_unlock(sr);
+    table_clear();
+}
+static void load_project(u32 slot)
+{
+    struct fhead *h=(struct fhead *)FILE_BUF;struct fbody *b=(struct fbody *)(FILE_BUF+512u);
+    const u8 *p=(const u8 *)(b+1),*end;u32 k,t,s,n,c,seqn,ok;
+    forget();
+    if(slot>=128u || (c=newest(slot,&seqn))==2)return;
+    if(card_read(PROJ_AT(slot,c),512,FILE_BUF) ||
+       card_read(PROJ_AT(slot,c)+512u,(h->bytes+511u)&~511u,FILE_BUF+512u) ||
+       crc(FILE_BUF+512u,h->bytes)!=h->payload_crc){file_error=3;return;}
+    end=FILE_BUF+512u+h->bytes;
+    for(k=0;k<128;k++){
+        ok=!b->print[k] || b->print[k]==crc(ENCODED(k),ENCODED_SIZE);
+        for(t=0;t<12;t++){
+            if(b->pats[k].slot[t]>=SLOTS)continue;
+            if(end-p<4)return;
+            n=(u32)p[0]<<24|(u32)p[1]<<16|(u32)p[2]<<8|p[3];
+            if(n>(u32)(end-p)-4u)return;
+            if(ok && (!b->pats[k].want[t] || (b->pats[k].want[t]>64u && b->pats[k].want[t]<=128u)) && (s=slot_new())!=NONE &&
+               unpack(p+4,n,SLOT(s),SLOT_SIZE)){PATS[k].want[t]=b->pats[k].want[t];PATS[k].slot[t]=(u16)s;}
+            else if(ok)file_dropped++;
+            p+=4u+((n+3u)&~3u);
+        }
+    }
+    file_loads++;
+}
+static int proto_query(u32 query,u32 *args,void *result,u32 *value)
+{
+    (void)result;(void)value;
+    if(query==40u && args && (args[1]&255u))save_project(args[0]);
+    else if(query==41u && args)load_project(args[0]);
+    else if(query==27u && args && args[0]==(u32)PROJECT_IMG)forget();
+    return 0;
+}
+
 static void proto_tick(void *ctrl)
 {
     (void)ctrl;
@@ -634,6 +792,7 @@ static int proto_initialize(const struct st_smz_api *api)
 {
     if(!api || !api->ui || api->ui->version<6)return 1;
     host=api->ui->host && api->ui->host->version>=12?api->ui->host:0;
+    if(host && host->version>=28)host->parameter_provider(proto_query);   /* project save/load (4c) */
     crc_init();
     table_clear();                      /* MAIN DDR is not cleared at boot */
     return 0;

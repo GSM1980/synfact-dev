@@ -69,7 +69,10 @@ ZONE, CHUNK = 0x03500000, 0x8000
 DISK_SLOT = lambda s, c: ZONE + 2 * CHUNK + CHUNK * (2 * s + c)
 ZONE_END = DISK_SLOT(425, 0)
 IO = API + 0x200                 # the core's storage io: read, write, sectors
-READ, SECTORS = API + 0x300, API + 0x310
+READ, SECTORS, WRITE = API + 0x300, API + 0x310, API + 0x320
+PROJ_AT = lambda slot, c: 0x05000000 + 0x140000 * slot + 0xa0000 * c
+PROJECT_IMG = 0x40653514
+ARGS = API + 0x400
 KEPT = (UC_M68K_REG_D2, UC_M68K_REG_D3, UC_M68K_REG_D5, UC_M68K_REG_D6, UC_M68K_REG_A2, UC_M68K_REG_A3,
         UC_M68K_REG_A6)
 
@@ -321,7 +324,8 @@ class Disk:
     def __init__(self, p):
         self.p, self.data, self.writes = p, {}, []
         arg = lambda i: p.r32(p.u.reg_read(UC_M68K_REG_A7) + 4 + 4 * i)
-        p.w32(IO, READ); p.w32(IO + 4, 0); p.w32(IO + 8, SECTORS)
+        p.w32(IO, READ); p.w32(IO + 4, WRITE); p.w32(IO + 8, SECTORS)
+        p.hooks[WRITE] = lambda: (self.write(arg(0) * 512, bytes(p.u.mem_read(arg(2), arg(1))), chunked=False), p.ret(0))
         p.w32(API + 0x80 + 4, IO)
         p.hooks[READ] = lambda: (p.u.mem_write(arg(2), self.read(arg(0) * 512, arg(1))), p.ret(0))
         p.hooks[SECTORS] = lambda: p.ret(0x1d5a000)
@@ -330,8 +334,11 @@ class Disk:
     def read(self, at, n):
         return b''.join(self.data.get(a, b'\0' * 512) for a in range(at, at + n, 512))
 
-    def write(self, at, data):
-        assert ZONE <= at and at + len(data) <= ZONE_END and not at % CHUNK, hex(at)
+    def write(self, at, data, chunked=True):
+        if chunked:
+            assert ZONE <= at and at + len(data) <= ZONE_END and not at % CHUNK, hex(at)
+        else:
+            assert PROJ_AT(0, 0) <= at and at + len(data) <= PROJ_AT(128, 0) and not at % 512, hex(at)
         self.writes.append(at)
         for i in range(0, len(data), 512):
             self.data[at + i] = data[i:i + 512]
@@ -421,6 +428,81 @@ def working_copy(p, symbols):
     disk.writes.clear(); p.call('seq128_powerdown')
     assert disk.writes == [ZONE + CHUNK] and slot_ram(0) == first[0]
     p.w32(symbols['moving'], 0)
+
+
+def project_file(p, symbols):
+    """Step 4c: steps 65..128 saved with the project's slot, loaded with it."""
+    import random
+    rnd = random.Random(4)
+    disk = Disk(p)
+    table = lambda: [(k, t, p.r8(TAB + 36 * k + t), p.r16(TAB + 36 * k + 12 + 2 * t))
+                     for k in range(128) for t in range(12) if p.r16(TAB + 36 * k + 12 + 2 * t) != 0xffff]
+    content = lambda: {(k, t): (w, bytes(p.u.mem_read(SLOTS_AT + SLOT_SIZE * sl, SLOT_SIZE)))
+                       for k, t, w, sl in table()}
+    query = lambda q, *a: (p.u.mem_write(ARGS, b''.join(struct.pack('>I', v) for v in a)),
+                           p.call('proto_query', q, ARGS, 0, 0))
+    var = lambda n: p.var(n)
+    # PackBits round trips: random bytes, runs, the edges.
+    for data in (bytes(rnd.randrange(256) for _ in range(300)), b'\0' * SLOT_SIZE, b'ab' * 200 + b'\5' * 131,
+                 bytes([7]) * 2 + bytes([9]) * 3 + b'x'):
+        p.u.mem_write(FAKE + 0x1000, data)
+        n = p.call('pack', FAKE + 0x1000, len(data), FAKE + 0x8000, 0x4000)
+        assert 0 < n <= len(data) + len(data) // 128 + 1
+        assert p.call('unpack', FAKE + 0x8000, n, FAKE + 0x10000, len(data)) == 1
+        assert bytes(p.u.mem_read(FAKE + 0x10000, len(data))) == data
+        assert p.call('unpack', FAKE + 0x8000, n, FAKE + 0x10000, len(data) - 1) == 0
+    assert p.call('pack', FAKE + 0x1000, 64, FAKE + 0x8000, 10) == 0
+    # Some patterns' encoded steps 1..64 in the working project.
+    for k in range(128):
+        p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * k, bytes([k]) * 64)
+    p.u.mem_write(SLOTS_AT + SLOT_SIZE * 11, bytes(rnd.randrange(256) for _ in range(SLOT_SIZE)))
+    p.call('gather')                                   # what a save takes of the playing pattern
+    saved, saved_table = content(), table()
+    assert len(saved) > 30
+    # A failed native save: nothing. A save: copy 0, header last.
+    query(40, 3, 0)
+    assert not disk.writes
+    query(40, 3, 1)
+    assert disk.writes[-1] == PROJ_AT(3, 0) and disk.writes[0] == PROJ_AT(3, 0) + 512 and var('file_saves') == 1
+    # Load: the table and every track's steps 65..128 (slots allocated anew).
+    p.call('table_clear')
+    query(41, 3, 1)
+    assert var('file_loads') == 1 and var('st_steps_pattern') == 0
+    got = content()
+    assert sorted(got.items()) == sorted(saved.items()), (sorted(set(saved) ^ set(got)), [kt for kt in saved if kt in got and saved[kt][0] != got[kt][0]], [kt for kt in saved if kt in got and saved[kt][1] != got[kt][1]][:5], var("file_dropped"), var("file_error"))
+    # Another save goes to copy 1; a cut in its header: copy 0 is loaded.
+    p.w8(TAB + 36 * 20, 100)
+    changed = content()
+    disk.writes.clear(); query(40, 3, 1)
+    assert disk.writes[-1] == PROJ_AT(3, 1)
+    query(41, 3, 1)
+    assert content() == changed
+    h = PROJ_AT(3, 1)
+    disk.data[h] = bytes([disk.data[h][0] ^ 1]) + disk.data[h][1:]
+    query(41, 3, 1)
+    assert content() == saved
+    # A pattern whose steps 1..64 changed since (saved without the module,
+    # pasted over): its tracks open with 64 steps; the others load.
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 21, b'\xee')
+    query(41, 3, 1)
+    got = content()
+    assert all(k != 21 for k, t in got) and {kt: v for kt, v in saved.items() if kt[0] != 21} == got
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 21, bytes([21]))
+    # A slot never saved: no steps 65..128. NEW PROJECT: none either.
+    query(41, 7, 1)
+    assert table() == []
+    query(41, 3, 1); assert content() == saved
+    query(27, PROJECT_IMG); assert table() == [] and var('st_steps_pattern') == 0
+    query(27, PROJECT_IMG + 4)                         # another project object: not the working one
+    # A copy that holds something not ours is never written.
+    query(41, 3, 1)
+    disk.data[PROJ_AT(9, 0) + 0x8000] = b'\1' * 512
+    disk.writes.clear(); query(40, 9, 1)
+    assert not disk.writes and var('file_error') == 1
+    disk.data[PROJ_AT(9, 0)] = struct.pack('>I', 0x53313250) + b'\0' * 508      # our header, even torn: ours
+    query(40, 9, 1)
+    assert disk.writes and disk.writes[-1] == PROJ_AT(9, 0)
+    query(41, 9, 1); assert content() == saved
 
 
 def main():
@@ -747,9 +829,10 @@ def main():
     p.w32(NOW, P)
     assert behaviour(p) == stock
     working_copy(p, symbols)
-    print('PASS: 128-step prototype 0.9: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    project_file(p, symbols)
+    print('PASS: 128-step prototype 0.10: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, slots across patterns, Playhead orders over 128 steps through the step service, '
-          'the working copy at power-off and boot (CRC, A/B, cuts, cap, foreign zone)')
+          'the working copy at power-off and boot (CRC, A/B, cuts, cap, foreign zone), the project file (save, load, NEW, cuts, changed patterns, foreign data)')
     return 0
 
 

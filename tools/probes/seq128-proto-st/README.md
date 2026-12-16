@@ -9,9 +9,9 @@ pattern can be 65..128 steps long, and its steps 65..128 are edited on pages
 5..8 with the stock editor. Every pattern keeps its own steps 65..128 in RAM
 across pattern changes, and in a working copy on the eMMC that the
 power-off writes after the stock's own state (step 4b), so a power-off
-without saving keeps them as the stock keeps steps 1..64. They are not yet
-in the project file (step 4c). The stock keeps and saves steps 1..64 as
-always.
+without saving keeps them as the stock keeps steps 1..64, and in a file
+per project slot, saved and loaded with the project (step 4c, core 2.17).
+The stock keeps and saves steps 1..64 as always.
 
 ## The working copy (step 4b)
 
@@ -121,10 +121,17 @@ The stock image only ever holds steps 1..64:
 
 ## Limitations
 
-- **No project file yet** (step 4c). The working copy belongs to the unit,
-  not to a project: loading another project keeps the lengths and steps
-  65..128 of the one before on its patterns, and saving a project does not
-  save them with it.
+- **Needs core 2.17** (host API 28) for the project file; on an older core
+  only the working copy works, and it belongs to the unit, not the project.
+- **Project copy/paste** in the project manager does not take the file: a
+  pasted project opens with 64 steps (its patterns' steps 1..64 are not the
+  ones the file at that slot was saved with, or there is none). Transfer's
+  `.stprj` carries steps 1..64 only.
+- **Space.** A copy holds 640 KiB: the tracks are packed (PackBits), a
+  normal track takes 1-3 KB; a save that does not fit keeps the tracks that
+  do and opens the others with 64 steps. Project slot 119's area holds a
+  leftover of the October study firmwares (`0e400000`): it is not written
+  until that is erased.
 - **Pattern mode** (one length for the pattern) stops at 64; per-track mode
   only.
 - **LFO3 and ARP locks** (state-st's own lanes) are not split: on pages 5..8
@@ -136,6 +143,25 @@ The stock image only ever holds steps 1..64:
   65..128.
 - The lane limit (79) counts the half shown, not both.
 - The page LEDs show 4 pages on pages 5..8 even when the track has fewer.
+
+## The project file (step 4c)
+
+Core 2.17 (host API 28) notifies providers after a project save
+`{slot, result}` (40) and after a project load `{slot, 1}` (41); NEW PROJECT
+is 27. From `05000000` each of the 128 project slots has two copies of
+640 KiB (`05000000 + 140000h × slot + A0000h × copy`, up to `0f000000`).
+
+- **Save.** The playing pattern's halves go to their slots; the payload is
+  the pattern table, a CRC of each pattern's encoded steps 1..64 in the
+  working project (`40653514 + 200h + 5C00h × k`), and each track's steps
+  65..128, packed. It goes to the copy the newer valid one is not in, payload
+  first, header (sequence, slot, size, CRC) last. A copy is written only if
+  it holds our header or reads blank.
+- **Load.** The steps 65..128 of the project before go (no swap: the live
+  patterns are the new project's). The newer valid copy is read; a pattern
+  whose steps 1..64 do not have the CRC it was saved with opens with 64
+  steps; the others get their slots and lengths back.
+- **NEW PROJECT.** Everything goes, as on a load without a file.
 
 ## Test
 

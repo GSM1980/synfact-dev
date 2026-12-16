@@ -610,6 +610,19 @@ en marcha) no se ha hecho: lo que pase del tope se escribe en el apagado
 siguiente. Sin fichero de proyecto (4c), la copia es de la unidad, no del
 proyecto.
 
+**0.10, fichero de proyecto (4c, sin probar en la unidad).** El core 2.17
+(API 28) avisa a los mods después de guardar el proyecto en una ranura (40,
+`{ranura, resultado}`) y después de cargarlo (41, `{ranura, 1}`); "proyecto
+nuevo" sigue siendo el 27. Cada una de las 128 ranuras tiene dos copias de
+640 KiB desde `05000000` (hasta `0f000000`): cabecera al final de la
+escritura, la tabla, un CRC de los pasos 1–64 codificados de cada patrón y
+las pistas empaquetadas (PackBits; una pista normal ocupa 1–3 KB). Al
+cargar, un patrón cuyos pasos 1–64 no son los que se guardaron (ranura
+guardada sin el mod, borrada o pegada encima) abre con 64 pasos. Una copia
+solo se escribe si tiene nuestra cabecera o está en blanco; la ranura 119
+coincide con el resto de octubre en `0e400000` y no se escribe hasta
+borrarlo. Copiar y pegar proyectos en el gestor no lleva el fichero.
+
 La prueba en Unicorn pasa: los sitios de la UI entran en el primer tick y
 ninguno si uno no es stock; los del secuenciador solo con una pista de más
 de 64 (y no si están ocupados); las negativas por modo y maestra; la copia
