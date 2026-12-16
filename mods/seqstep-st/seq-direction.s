@@ -214,9 +214,10 @@ playhead_trig_c:
 1:      move.l %a0,16(%sp)
         moveq #0,%d7
         move.b %d0,%d7                  | the step as it came
-        cmp.l %d1,%d7                   | changed? (else it stays sign-extended)
+        cmp.l %d1,%d7                   | changed? (else d0 stays sign-extended)
         beq.s 2f
         move.l %d1,24(%sp)
+        move.l %d1,%d0                  | as Playhead 1.3 (the call's result replaces d0)
 2:      movem.l (%sp),%d1/%d7/%a0/%a1
         lea 16(%sp),%sp
         jmp 0x4008c286

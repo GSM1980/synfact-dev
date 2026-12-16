@@ -228,7 +228,7 @@ def mid(p, t, step):
     assert sp == out['sp0'] - 16
     pushed = [p.r32(sp + 4 * i) for i in range(4)]
     assert pushed[0] == t and pushed[2] == 0x41ad5134, pushed
-    for r in (UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_D7, UC_M68K_REG_A0) + KEPT:
+    for r in (UC_M68K_REG_D1, UC_M68K_REG_D7, UC_M68K_REG_A0) + KEPT:   # d0: the call's result replaces it
         assert out[r] == base[r], r
     return pushed[1], pushed[3]
 
