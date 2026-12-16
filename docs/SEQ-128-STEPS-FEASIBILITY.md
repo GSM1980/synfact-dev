@@ -123,7 +123,8 @@ vtable `+28h` del modelo de pista:
 | `080..3BF` | 14 arrays de un byte × 64 (`+080`, `+0C0`, … `+380`; `+200` acotado a 0..99) |
 | `3C0..3D7` | ajustes de pista (`+3C2` banderas, `+3C9` longitud, `+3CB`, `+3CC`) |
 | `3D8..417` | un array más de un byte × 64 (`40029192`) |
-| `418..498` | ajustes de pista (`+458` byte que el avance usa como segunda longitud) |
+| `418..457` | ajustes de pista |
+| `458..498` | **Page Loop** (medido): `+458` número de pasos del bucle (0 = sin bucle), `+459..+498` el orden de los pasos, un byte por paso (hasta 64) |
 
 Por paso son 16 bytes: `[000,3C0)` y `[3D8,418)`. Qué es cada array (nota,
 velocidad, longitud, microtiming, condición…) no hace falta para el
@@ -156,16 +157,28 @@ puntos nuevos.
 - **Bucle de páginas**: el Page Loop nativo (también de la OS 1.30), ampliado
   a TRIG 1–8.
 
-**Page Loop nativo: sin localizar.** No hay cadenas de texto ni una máscara
-de páginas en el avance de paso (`4008d16c..4008d198`), que solo compara con
-la longitud. Candidato: la petición de salto por pista del secuenciador
-(`43bd84ac`, un bit por pista, leído en `4008d10c`: al avanzar, la pista toma
-su siguiente paso de una tabla en `43bd83bc + 0xD7 + 2t` en vez de sumar 1).
-Un bucle de páginas podría aplicarse así. Un usuario de Elektronauts cuenta
-que "reload" borra la selección, lo que apunta a que vive en el patrón. Lo
-localiza la medida 1 de la sonda ("Medidas en el equipo"): copia exacta del
-patrón que suena, del estado del secuenciador y de las variables de la UI, y
-un hash de toda la RAM, antes y después de activar un bucle.
+**Page Loop nativo: localizado (medida 1 en la unidad, 2026-12-16).** No es
+una máscara de páginas, sino una **tabla de pasos por pista**, al final del
+bloque de pista:
+
+- `+458h`: cuántos pasos tiene el bucle; 0 = sin bucle.
+- `+459h..+498h`: el orden en que suenan, un byte por paso (hasta 64).
+
+Con el bucle en las páginas 1 y 2, las 13 pistas del patrón pasaron de
+`00 00 00 00 …` a `20 00 01 02 …` (32 pasos: 0, 1, 2 … 31); nada más del
+patrón cambió. El código ya lo usa así: el avance (`4008d16c..`) vuelve a 0
+con `+458h` si no es 0, y la preparación del trig (`4008b954`,
+`4008bdbc`) toma el paso real como `tabla[contador % +458h]`. Por eso
+"reload" borra la selección: vive en el patrón.
+
+En la UI cambió además un byte por pista en `444db73b + 50h × t` (bit 7 → bit
+6): estado de la vista, no hace falta.
+
+**Para 8 páginas** la tabla nativa no basta: 64 entradas de un byte, pasos
+0..63. El servicio de pasos lleva su propia tabla de hasta 128 entradas por
+pista (en el patrón sombra y en el fichero del proyecto) para las pistas de
+más de 64 pasos, y deja la nativa para las demás. Con la OS stock, un bucle
+que use las páginas 5–8 se pierde y el patrón suena en 1–64.
 
 ### Doble de p-locks
 
@@ -373,8 +386,8 @@ System info (MAIN y pico) en un proyecto con 12 pistas a 128 pasos.
    envoltorio que solo llama a `4011861a` en el final virtual.
 4. **Modo canción**: usa `43bd8524/8528` (arriba); las filas cuentan pasos
    de patrón.
-5. **Page Loop nativo**: sin localizar en el código (ver "Interfaz"); lo
-   localiza la sonda con dos instantáneas.
+5. **Page Loop nativo**: localizado en la unidad (ver "Interfaz"): tabla de
+   pasos por pista en `+458h..+498h` del bloque de pista.
 6. **Mapa del bloque de pista**: hecho (arriba).
 7. **Límite de creación de carriles** (79): sigue sin localizar. No está en
    el setter de locks (`4001760a`, que solo marca la bandera de carril en
@@ -479,7 +492,10 @@ se arma si esa zona tiene datos que no sean de la sonda.
 4. Repetir 2 o 3 veces (hay que volver a armar cada vez).
 
 **7. Temporizador.** Foto de la fila `DTMR`: con ella paso los ticks de las
-medidas 3 y 6 a milisegundos.
+medidas 3 y 6 a milisegundos. **Medido:** `DTMR 0003`, `DTRR FFFFFFFF`: el
+reloj del bus sin preescalado, en marcha libre. El stock usa 1.319.999.999
+ticks como espera de 11 s (`400a599a`), es decir 120 MHz: 1 ms = 120.000
+ticks. Entre dos ticks de la UI pasaron 4.400.871 (unos 37 ms).
 
 Con las fotos cierro el diseño: máscara del Page Loop y cómo ampliarla a 8
 páginas, ids de LED, agrupación de la copia de trabajo, ubicación definitiva
