@@ -1,10 +1,15 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.3.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.4.
+
+## 1.3.4 (2026-12-16)
+
+- Default Chorus to POST and draw triangular routing indicators (`f80918b`, 2026-12-16)
 
 ## 1.3.3 (2026-12-16)
 
 - Use native 48 kHz Chorus and disable the FX send in PRE (`8aac510`, 2026-12-16)
+- Changelog: Chorus 1.3.3 (`69d1fbb`, 2026-12-16)
 
 ## 1.3.2 (2026-12-16)
 
