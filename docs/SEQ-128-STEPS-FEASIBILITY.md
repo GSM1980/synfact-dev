@@ -326,8 +326,22 @@ el patrón vivo, este trabajo copiaría la mitad B al espejo stock como si
 fueran los pasos 1–64. Hay que engancharlo: con la pista intercambiada,
 `400a7e1a` escribe en el registro espejo de la mitad B (nuestro), y eso
 mismo marca el patrón como sucio para la copia de trabajo. Con la vista en
-1–4 no se cambia nada. La sonda 0.3 traza `400a7e1a` para ver su destino
-(medida 3b).
+1–4 no se cambia nada.
+
+**Medida 3b (sonda 0.3):** poniendo y quitando trigs en dos pistas, 80
+copias (`TRKMIR`, intervalo mínimo 4.072 ticks, 34 µs) y 82 trabajos (80
+`Track::updateMirror` desde `4002a7fa`, 2 de otro sitio, `40022524`). Cada
+copia lleva **origen = la pista viva** (`40a39fcd` = patrón 0 + 499h, la
+pista 2) y **destino = la imagen de estado en RAM** (`40653aef`, +6EBh
+dentro de `40653404`). Es decir, el espejo de una pista no es una
+codificación aparte: son sus bytes, reordenados, escritos directamente en
+la imagen que el manejador de apagado vuelca a la eMMC.
+
+Por tanto el gancho es simple: si la pista tiene la mitad B cargada, el
+destino pasa a ser la misma posición en nuestra imagen B en RAM alta
+(`destino − 40653404 + base B`), y el patrón se marca como sucio. La imagen
+stock conserva los pasos 1–64 (que en ese momento están guardados en
+nuestra copia A), y no hace falta reescribirlos.
 
 Esa imagen no va a la eMMC en cada edición:
 
@@ -511,6 +525,8 @@ donde se indica.
 2. Poner y quitar tres o cuatro trigs en la pista 1, luego en la pista 2.
 3. SEQ PROBE: fotos de `TRKMIR`, `JOBS` y de las filas `R1` (quién, destino,
    origen).
+
+   Hecho: ver "Copia de trabajo".
 
 **4. Límite de 79 carriles**: ya no hace falta medirlo; está localizado en
 el códec (riesgo 7). La sonda 0.2 salta los dos sitios de traza que LFO3 ya
