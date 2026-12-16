@@ -614,7 +614,8 @@ def test_reference(bank, reference, rnd, blocks, repeat=False):
 
 
 def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
-                  delay_to_reverb=0, cross_sends=False, ddr=False, tracks=True):
+                  delay_to_reverb=0, cross_sends=False, ddr=False, tracks=True,
+                  channels=(True,True,True,True), playing_lock=False):
     image, symbols = load_bank(bank)
     c = Cpu()
     c.map(BANK_BASE, image)
@@ -637,13 +638,21 @@ def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
     if route or input_send or fx_send:
         record[0] = 0x8000 | route << 14 | fx_send << 7 | input_send
     c.write(FX_RECORD, record, 'H')
+    if playing_lock:
+        # The native FX record may change under a sequencer lock. The
+        # active Kit retains the unlocked IN/FX gains and PRE/POST controls.
+        kit = DATA+0x5000
+        c.write(kit+0xdce, record, 'H')
+        c.write(KIT_POINTER, [kit], 'I')
+        record[0] = 0x4332
+        c.write(FX_RECORD, record, 'H')
     c.write(FX_POINTER, [FX_RECORD], 'I')
     result = []
     for block in range(32):
         x = [int(math.sin((32*block+i)*0.17) * 2**27) for i in range(32)]
         y = [int(math.sin((32*block+i)*0.29) * 2**27) for i in range(32)]
-        for at, signal in ((0x80003b50, x), (0x80003bd0, x), (0x80003c50, y), (0x80003cd0, y)):
-            c.write(at, signal)
+        for active, at, signal in zip(channels, (0x80003b50,0x80003bd0,0x80003c50,0x80003cd0), (x,x,y,y)):
+            c.write(at, signal if active else [0]*32)
         # Keep one existing track active in all cases to measure incremental
         # cost when the shared Chorus is already drawing CPU.
         c.write(0x80003d50, x)
@@ -683,6 +692,63 @@ def test_native_usb_mix(core, direct):
     c.call(combine, adc_bus, adc_bus, DATA, DATA+8)
     expected = tuple(min(2**31-1,max(-2**31,a+b)) for a,b in zip(adc,direct))
     assert c.read(adc_bus,64) == expected
+
+
+def test_native_adc_to_main(core, bank):
+    """Decode one physical lane, apply a Kit edit and render the codec pair.
+    The actual analog block is represented by its independently fed ADC slots.
+    """
+    from test_st_chorus_ui_emu import Machine, init, kit, W, SP, INPUT_SEND, FX_SEND, CHORUS_ID
+
+    m = Machine(core, bank)
+    init(m)
+    kit(m)
+    mixer, frame, packed, codec = W+0x8000, W+0x9000, W+0xa000, W+0xb000
+    m.u.mem_write(m.sym['chorus_sync'], b'\x4e\x75')
+    m.call('chorus_place')
+    m.call('chorus_bind_main_output', m.cs['core:core_machine_host_api'])
+    for offset in (0x70e,0x746):
+        m.u.mem_write(mixer+offset, struct.pack('>H',0x4000))
+    m.w(m.cs['core:core_delay_in_table']+2, W+0x6100)
+    m.w(W+0x6100, m.sym['chorus_before_delay'])
+    m.u.mem_write(0x40096908, b'\x4e\x75')  # native delay processor is outside this signal path
+    m.u.mem_write(W+0x6400, bytes.fromhex('a93c000000a0a1c0a3c04e75'))
+    m.w(W+0x6500, 0)  # mute the other native mixer sources in the codec loop
+    m.call('chorus_toggle_route')
+    m.call(0x4000da32,W,CHORUS_ID+6,0x7f00,0,0)
+    for slot, pid in ((18,INPUT_SEND), (19,INPUT_SEND), (14,FX_SEND), (15,FX_SEND)):
+        m.call('chorus_dsp_reset')
+        m.call(0x4000da32,W,INPUT_SEND,0 if pid==FX_SEND else 0x7f00,0,0)
+        m.call(0x4000da32,W,FX_SEND,0 if pid==INPUT_SEND else 0x7f00,0,0)
+        for block in range(32):
+            pcm = [0]*640
+            for i in range(32):
+                pcm[i*20+slot] = int(math.sin((32*block+i)*0.17) * 2**27)
+            m.u.mem_write(packed, struct.pack('>640i',*pcm))
+            m.call(0x4008ee86,0x80003950,packed)  # codec lanes to native ADC planes
+            m.u.mem_write(0x8000dfd0, bytes(256))
+            m.u.reg_write(UC_M68K_REG_A2,mixer)
+            m.u.reg_write(UC_M68K_REG_A6,frame)
+            m.u.reg_write(UC_M68K_REG_A7,SP)
+            m.u.emu_start(0x4008f8a0,0x4008f8a6,count=30000)
+            assert m.u.reg_read(UC_M68K_REG_PC)==0x4008f8a6
+            assert m.u.reg_read(UC_M68K_REG_A7)==SP
+            m.call('chorus_before_reverb')
+            m.call('chorus_master_return')
+        wet = struct.unpack('>64i',m.read(0x8000dfd0,256))
+        assert max(map(abs,wet)) > 2**23, (slot,pid)
+        m.u.mem_write(codec,bytes(1024))
+        m.call(W+0x6400)
+        m.u.reg_write(UC_M68K_REG_D3,codec)
+        m.u.reg_write(UC_M68K_REG_D4,0)
+        m.u.reg_write(UC_M68K_REG_D5,0x80000000)
+        m.u.reg_write(UC_M68K_REG_D0,W+0x6500)
+        m.u.reg_write(UC_M68K_REG_A3,W+0x9800)
+        m.u.emu_start(0x4008fd9a,0x4008fde2,count=10000)
+        assert m.u.reg_read(UC_M68K_REG_PC)==0x4008fde2
+        words=struct.unpack('>256i',m.read(codec,1024))
+        assert [words[i*8+j] for i in range(32) for j in (5,3)] == [(-x)>>8 for x in wet], slot
+    print('   Native ADC decoder, DELAY_IN bridge and physical MAIN codec words: PASS (four isolated inputs)')
 
 
 def test_native_48(bank, rnd):
@@ -749,9 +815,22 @@ def test_routes(bank, reference, core=None):
     assert fx_post[-1][3] != post[-1][3] and both[-1][3] != fx_post[-1][3]
     assert not any(both[-1][2]) and any(both[-1][3])
     assert [b[2] for b in legacy] == [b[3] for b in post]
+    if 'chorus_kit_routing' in load_bank(bank)[1]:
+        for ch in range(4):
+            ext, fx = (127,0) if ch < 2 else (0,127)
+            channels = tuple(i == ch for i in range(4))
+            pre = routed_blocks(bank, 0, ext, fx, tracks=False, channels=channels, playing_lock=True)
+            after = routed_blocks(bank, 1, ext, fx, tracks=False, channels=channels, playing_lock=True)
+            assert any(pre[-1][2]) == (ch < 2) and not any(pre[-1][3])
+            assert any(after[-1][3]) and not any(after[-1][2])
+            unlocked = routed_blocks(bank, 1, ext, fx, tracks=False, channels=channels)
+            assert [b[:4] for b in after] == [b[:4] for b in unlocked]
+        print('   Each ADC lane reaches Chorus by itself, including with a separate native FX lock record: PASS')
     if core:
         test_native_usb_mix(core,both[-1][3])
         print('   Native USB mix adds the same direct return exactly once: PASS')
+        if 'chorus_kit_routing' in load_bank(bank)[1]:
+            test_native_adc_to_main(core,bank)
     else:
         print('   Native USB sum SKIPPED: supply --core main.bin')
     for dp, rp, dtr, expected in ((1,1,1,(True,True)), (0,1,0,(False,True)),

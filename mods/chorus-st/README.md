@@ -2,12 +2,18 @@
 
 ## 24/48 kHz A/B
 
+Version **1.3.2** draws FX TRK CHO as a send and uses the native encoder
+policies of the two DEL sends for CHO. MAIN reads the IN L/R and FX TRK
+send gains and PRE/POST from the active Kit even when a native FX lock
+selects a separate working record. The ADC tests exercise each channel
+through the stock decoder, DELAY_IN and the physical MAIN codec words.
+
 Version **1.3.1** groups the final ADC sum into four samples and copies the
 ADC block directly into the input when no audio track sends to Chorus.
 Both preserve the existing sum, saturation and silence detection. The
 default bank is **A (24 kHz)** with the original conversion filters.
 
-The experimental bank **B (48 kHz, 1.3.1-ab48)** feeds the native mixer
+The experimental bank **B (48 kHz, 1.3.2-ab48)** feeds the native mixer
 input directly to the Digitone's 48 kHz HPF and two interpolated taps.
 It preserves delay times in seconds, the modulation cadence and phase,
 the Kit controls and the return routing. The power-of-two ring holds 512
@@ -19,7 +25,7 @@ The checked placement falls back to DDR if that window is occupied.
 Both use **core 2.16.1**. Build A with the standard bank command. To
 reproduce B, copy `mods/chorus-st` and its imported tables into an ignored
 build directory, set `CHORUS_NATIVE_48` to 1 in the copy of `rate.inc`,
-set its manifest version to `1.3.1-ab48` and point the bank's Chorus
+set its manifest version to `1.3.2-ab48` and point the bank's Chorus
 `--module` argument to that copy. Keep the other machines and modules in
 the same order.
 

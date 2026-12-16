@@ -47,7 +47,7 @@ void chorus_before_delay(const struct st_fx_mixer *mixer,u32 muted)
 {
     u32 cfg=0;
     if(chorus_routes_available && mixer)
-        cfg=chorus_routing(*(const u16 *volatile *)0x800030bcu);
+        cfg=chorus_kit_routing();
     chorus_input_live=0;
     u32 post=cfg&CHORUS_ROUTE_POST;
     /* The native USB sum reads the direct bus at ADC + 0x100. The

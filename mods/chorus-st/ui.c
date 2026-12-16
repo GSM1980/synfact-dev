@@ -104,7 +104,10 @@ static int query(u32 q,u32 *args,void *result,u32 *value)
     if(chorus_refused)return 0; /* codec notifications above still serve the Kit */
     if(q==32 || q==33){
         if(args[1]-CHORUS_ID>=7u && args[1]!=CHORUS_INPUT_SEND && args[1]!=CHORUS_FX_SEND)return 0;
-        *value=q==33?(u32)chorus_param_get((void *)args[0],args[1]):args[-1]!=0x4003a3c4u;
+        /* AMP and the generic page both query this bit as a lock marker
+         * when drawing. Chorus sends are controls on the Kit itself. */
+        *value=q==33?(u32)chorus_param_get((void *)args[0],args[1]):
+            args[-1]!=0x4003a3c4u && args[-1]!=0x40041f0au;
         return 1;
     }
     if(q>=25 && q!=30 && q!=31)return 0;
@@ -126,9 +129,9 @@ static int query(u32 q,u32 *args,void *result,u32 *value)
     }
     if(id==CHORUS_INPUT_SEND || id==CHORUS_FX_SEND)switch(q){
     case 9:*value=id==CHORUS_INPUT_SEND?CHORUS_INPUT_UI:CHORUS_FX_UI;return 1;
-    case 8:case 14:*value=0x31;return 1;
+    case 8:case 14:*value=id==CHORUS_INPUT_SEND?52:54;return 1;
     case 13:{u32 *out=result;out[0]=0;out[1]=0x7f00;out[2]=0;*value=(u32)out;return 1;}
-    case 16:case 23:args[0]=0x13;return 0;
+    case 16:case 23:args[0]=id==CHORUS_INPUT_SEND?129:151;return 0;
     case 17:*value=(u32)format(7,args[1]);return 1;
     case 18:*value=(u32)CHORUS_SEND_SHORT;return 1;
     case 20:*value=(u32)CHORUS_SEND_LONG;return 1;

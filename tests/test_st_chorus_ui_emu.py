@@ -161,7 +161,7 @@ def test_sites(m, stock):
     shared = m.cs.get('core:core_global_has')
     for at, entry in ((0x4000d870, 'chorus_kit_entry'), (0x4000d94a, 'chorus_get_entry'),
                       (0x4000da32, 'chorus_set_entry'), (0x40042ce0, 'chorus_reverb_draw_entry'),
-                      (0x40041e7c, 'chorus_amp_entry')):
+                      (0x40041e5c, 'chorus_amp_entry')):
         target = ({0x4000d870: 'core:core_global_has', 0x4000d94a: 'core:core_global_get',
                    0x4000da32: 'core:core_global_set'}.get(at)) if shared else None
         assert m.read(at, 6) == struct.pack('>HI', 0x4ef9, m.cs[target] if target else m.sym[entry]), hex(at)
@@ -186,7 +186,7 @@ def test_install_refusal(core, bank):
     m.w(record + 0x24, 0x200)
     descriptor = m.read(record, 52)
     sites = ((0x4000d870, 8), (0x4000d94a, 10), (0x4000da32, 8),
-             (0x40042ce0, 8), (0x40041e7c, 10))
+             (0x40042ce0, 8), (0x40041e5c, 8))
     before = [(at, m.read(at, size)) for at, size in sites]
     m.w(W, 3); m.w(W + 4, m.cs['core:core_machine_ui_api'])
     assert m.call('chorus_ui_init', W) == 0
@@ -379,6 +379,14 @@ def test_routing(m):
         assert m.string(m.call(0x40012b24, 0, pid)) == 'CHO'
         assert m.call(0x400a63e2, pid) == 0x4f8 + i
         assert m.call(0x400a63c6, 0x4f8 + i) == pid
+        assert m.call(0x400a5ce4, pid) == (52, 54)[i]
+        assert m.call(0x4007ba2a, pid) == m.call(0x4007ba2a, (129, 151)[i])
+        # Native view callers should show the editable control without lock inversion.
+        for return_pc in (0x4003a3c4, 0x40041f0a):
+            m.u.mem_write(SP, struct.pack('>3I', return_pc, W, pid))
+            m.u.reg_write(UC_M68K_REG_A7, SP)
+            m.u.emu_start(0x4000d870, return_pc, count=2000)
+            assert m.u.reg_read(UC_M68K_REG_D0) == 0
         assert m.call(0x4000da32, W, pid, 0x407f + 0x100 * i, 0, 0) == 0
     raw = W + 0x3000
     m.u.mem_write(raw, bytes(0x9c))
@@ -420,25 +428,27 @@ def test_pages(m):
 
 
 def test_amp(m, stock):
-    # D1's upper bytes are zero here in the native code: CMP.L compares all of it
     stops = (0x40041ec8, 0x40041ede, 0x40041ee2)
-    for a6, target in ((74, 0x40041ec8), (SEND, 0x40041ede), (78, 0x40041ee2), (81, 0x40041ee2), (0, 0x40041ee2)):
+    for pid, patched, original in ((74, 0x40041ec8, 0x40041ec8),
+                                   (SEND, 0x40041ede, 0x40041ee2),
+                                   (FX_SEND, 0x40041ede, 0x40041ee2),
+                                   (151, 0x40041ede, 0x40041ede),
+                                   (154, 0x40041ede, 0x40041ede)):
         reached = []
         for c in (m, stock):
             hook = c.u.hook_add(UC_HOOK_CODE, lambda u, pc, n, _: pc in stops and (reached.append(pc), u.emu_stop()))
-            c.u.reg_write(UC_M68K_REG_A6, a6)
-            c.u.reg_write(UC_M68K_REG_D1, 0)
-            c.u.emu_start(0x40041e7c, RET, count=20)
+            c.u.reg_write(UC_M68K_REG_A6, pid)
+            c.u.reg_write(UC_M68K_REG_D0, 0x6100)
+            c.u.emu_start(0x40041e5c, RET, count=40)
             c.u.hook_del(hook)
-            assert c.u.reg_read(UC_M68K_REG_D1) == 74
-        expect = [target, 0x40041ee2 if a6 == SEND else target]             # stock: CHO falls to the others
-        assert reached == expect, (a6, [hex(x) for x in reached])
-    print('PASS: AMP drawing: HOLD and the other controls as stock, CHO on the send controls\' branch')
-
+            assert c.u.reg_read(UC_M68K_REG_D4) == 0x6100
+        assert reached == [patched, original], (pid, [hex(x) for x in reached])
+    print("PASS: native AMP classifies track and FX TRK CHO as sends before drawing")
 
 def test_dials(m):
     for pid, kind, last in ((CHORUS_ID + 2, 'chorus_hpf_bits', 10), (CHORUS_ID + 3, 'chorus_width_bits', 4),
-                            (SEND, 'chorus_cone_bits', 14)):
+                            (SEND, 'chorus_cone_bits', 14), (INPUT_SEND, 'chorus_cone_bits', 14),
+                            (FX_SEND, 'chorus_cone_bits', 14)):
         m.log.clear()
         m.call(0x40011e74, W, pid, 0x7f00, 1, 2, FRAME, 10, 20)
         (b, bargs), (c, cargs) = m.log

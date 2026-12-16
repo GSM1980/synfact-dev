@@ -5,6 +5,7 @@
 | draw override would let these move into the core.
         .text
         .set CHORUS_ID,0x403                    | ids.h
+        .set CHORUS_FX_SEND,0x412
         .globl chorus_kit_entry,chorus_get_entry,chorus_set_entry
         .globl chorus_reverb_draw_entry,chorus_amp_entry
 
@@ -56,17 +57,20 @@ chorus_reverb_draw_entry:
 1:      .byte 0x4f,0xef,0xff,0xa0,0x48,0xd7,0x7c,0xfc
         jmp 0x40042ce8
 
-| 40041e7c, inside AMP's control drawing (A6 = the parameter): HOLD (74)
-| keeps its branch, the CHO send (72) takes the send controls' (V55).
+| AMP's draw classifies the ID in A6 before calling the native dial.
+| Both CHO controls take the send branch, regardless of the native ID ranges.
 chorus_amp_entry:
-        move.b #74,%d1
-        cmp.l %a6,%d1
-        beq.s 1f
+        moveq #85,%d1
+        move.l %d0,%d4
         cmpa.l #72,%a6
-        beq.s 2f
-        jmp 0x40041ee2
-1:      jmp 0x40041ec8
-2:      jmp 0x40041ede
+        beq.s 1f
+        cmpa.l #CHORUS_FX_SEND,%a6
+        beq.s 1f
+        cmp.l %a6,%d1
+        blt.s 2f
+        jmp 0x40041e64
+1:      jmp 0x40041ede
+2:      jmp 0x40041e94
 
 | PrePostRoutingMenuView, OS 1.42. Slot 12 is TRIG 13. The routing
 | getter also drives the stock arrows and LED colors.

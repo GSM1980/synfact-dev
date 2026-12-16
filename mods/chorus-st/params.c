@@ -69,6 +69,12 @@ static u16 *model_fx(void *model)
     (void)model;
     return kit?(u16 *)(kit+0xdce):*(u16 *volatile *)0x800030bcu;
 }
+/* The two sends and PRE/POST are Kit controls. An FX lock publishes its
+ * own working record, but has no Chorus send or routing fields of its own. */
+u32 chorus_kit_routing(void)
+{
+    return chorus_routing(model_fx(0));
+}
 s32 chorus_param_get(void *model,u32 id)
 {
     u16 values[7];
@@ -116,7 +122,7 @@ s32 chorus_param_set(void *model,u32 id,s32 raw)
 }
 u32 chorus_route_pre(void)
 {
-    return !(chorus_routing(model_fx(0))&CHORUS_ROUTE_POST);
+    return !(chorus_kit_routing()&CHORUS_ROUTE_POST);
 }
 void chorus_toggle_route(void)
 {
