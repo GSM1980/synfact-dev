@@ -708,7 +708,9 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    cambia de forma visible en System info.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
    **Hecho** como `seq128-proto-st` 0.6 (sección "Prototipo de edición");
-   prueba en Unicorn pasada, **pendiente de la unidad**. PAGE mantenido
+   prueba en Unicorn pasada y probado en la unidad el 2026-12-16: edición
+   de 5–8, menú de escala hasta 128, PAGE y PAGE+TRIG, LEDs con y sin REC
+   (desde la 0.4 hasta la 0.6, con los ajustes que pidió). PAGE mantenido
    mostrando las 8 páginas en los trigs queda para después.
 4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,
    copia de trabajo (C-b en el apagado, C-a como desagüe; disparada por la
