@@ -4,6 +4,7 @@
  * a storage transaction, never per tick or per block: sample-pool.c, hzfs.c,
  * files.c, smz.c, storage.c, machine-boot.c, high-storage.c, boot-preimages.c,
  * preferences.c (its public task entry remains CORE_HOT), factory-erase.c,
+ * data-objects.c,
  * modules.c (core_event_view remains CORE_HOT), and
  * pitch.c (its IRQ dispatcher remains CORE_HOT).
  * Their functions are compiled for size, which keeps the 64 KiB resident reserve

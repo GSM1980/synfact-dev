@@ -7,8 +7,8 @@
 #include <stddef.h>
 #include <string.h>
 /* API 12 retains 92/96; API 15 audio_idle is 100; API 20 persistence is 104;
- * API 27 usb_sram_lent is 136. */
-typedef char host_dispatch_alias_abi[sizeof(struct st_machine_host_api)==140 &&
+ * API 27 usb_sram_lent is 136; API 29 data_provider_set is 140. */
+typedef char host_dispatch_alias_abi[sizeof(struct st_machine_host_api)==144 &&
     offsetof(struct st_machine_host_api,native_query)==84 &&
     offsetof(struct st_machine_host_api,native_dispatch)==84 &&
     offsetof(struct st_machine_host_api,pool)==88 &&
@@ -23,7 +23,8 @@ typedef char host_dispatch_alias_abi[sizeof(struct st_machine_host_api)==140 &&
     offsetof(struct st_machine_host_api,clock_peak)==124 &&
     offsetof(struct st_machine_host_api,pitch)==128 &&
     offsetof(struct st_machine_host_api,main_output)==132 &&
-    offsetof(struct st_machine_host_api,usb_sram_lent)==136 ? 1 : -1];
+    offsetof(struct st_machine_host_api,usb_sram_lent)==136 &&
+    offsetof(struct st_machine_host_api,data_provider_set)==140 ? 1 : -1];
 typedef unsigned int u32;
 #define EV(n) const unsigned char core_##n##_table[6]={0};const u32 ev_##n[]={0};
 EV(tick) EV(draw) EV(key) EV(enc) EV(settings) EV(render_in) EV(render_out)

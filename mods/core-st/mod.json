@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "2.17.0",
+  "version": "2.18.0",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -30,6 +30,8 @@
     "hzfs.c",
     "high-storage.c",
     "high-storage.s",
+    "data-objects.c",
+    "data-objects.s",
     "sample-pool.c",
     "sample-manager.c",
     "sample-hooks.s",
@@ -896,6 +898,21 @@
     {
       "event": "ev_fs_route",
       "fn": "core_high_route",
+      "order": 60
+    },
+    {
+      "event": "ev_fs_route",
+      "fn": "core_data_route",
+      "order": 70
+    },
+    {
+      "event": "ev_fs_write",
+      "fn": "core_data_write",
+      "order": 45
+    },
+    {
+      "event": "ev_fs_written",
+      "fn": "core_data_finish",
       "order": 60
     },
     {

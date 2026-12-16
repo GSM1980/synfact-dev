@@ -738,6 +738,7 @@ struct fhead {u32 magic,version,seq,slot,bytes,count,size;u32 print[128],off[128
 enum {STORE_UNKNOWN,STORE_SCAN,STORE_OURS,STORE_NO};
 static const struct st_machine_host_api *host;
 u32 store,scan_at,old_ours,restored,wrote,wseq,base_slot=NONE32,base_seq,pending_save,busy;  /* read by the tests */
+u32 pending_load,pending_new,held,file_imports,file_exports;
 static u8 where[128];
 static u32 crc_of[128],crc_tab[256];
 u32 file_saves,file_loads,file_dropped,file_error,drained;
@@ -913,6 +914,10 @@ static void drain(void)
 /* The files' blocks are chained (the catalog's next[]): a file takes any
  * free blocks, wherever they are, so free space never splits up. */
 static u16 fblk[MAX_BLOCKS];            /* the file being read or written, block by block */
+/* An import from Transfer (core 2.18): its blocks, picked one by one as the
+ * parts come, free in the catalog until the header part commits them. */
+struct import {u32 open,done,slot;u16 blk[MAX_BLOCKS];u32 len[MAX_BLOCKS];} imp;
+#define NO_BLOCK 0xffffu
 static u32 chain(u32 slot)              /* slot's file into fblk; its length */
 {
     const struct cat *c=(const struct cat *)CATBUF;u32 i,b=c->ent[slot].start;
@@ -925,6 +930,7 @@ static u32 alloc(u32 need)              /* `need` free blocks into fblk; 0 if th
     if(need>MAX_BLOCKS)return 0;
     for(i=0;i<(NBLK+7u)/8u;i++)taken[i]=(u8)~c->usable[i];
     for(k=0;k<128;k++)for(i=0,b=c->ent[k].start;i<c->ent[k].blocks;i++,b=c->next[b])taken[b>>3]|=(u8)(1u<<(b&7u));
+    if(imp.open)for(i=0;i<MAX_BLOCKS;i++)if(imp.blk[i]!=NO_BLOCK)taken[imp.blk[i]>>3]|=(u8)(1u<<(imp.blk[i]&7u));
     for(b=0;b<NBLK && n<need;b++)if(!((taken[b>>3]>>(b&7u))&1u))fblk[n++]=(u16)b;
     return n==need;
 }
@@ -935,11 +941,10 @@ static u32 file_head(u32 slot)
     return h->magic==FILE_MAGIC && h->version==2u && h->size==sizeof *h && h->slot==slot && h->seq==e->seq &&
            h->bytes==e->bytes && h->bytes<=CHUNK*(e->blocks-1u) && sum(h,&h->crc)==h->crc;
 }
-static u32 file_rec(u32 slot,u32 k)     /* pattern k's record from the file in HEADBUF */
+static u32 file_rec_to(u32 k,u8 *to_rec)   /* pattern k's record from the file in HEADBUF, into to_rec */
 {
-    const struct fhead *h=(const struct fhead *)HEADBUF;
-    u32 from,to,lead,o,blk,a,b,got=0;
-    (void)slot;                         /* fblk holds its chain (file_head) */
+    const struct fhead *h=(const struct fhead *)HEADBUF;const struct prec *r=(const struct prec *)to_rec;
+    u32 from,to,lead,o,blk,a,b,got=0;  /* fblk holds its chain (file_head) */
     if(!h->len[k] || h->off[k]>h->bytes || h->len[k]>h->bytes-h->off[k] || h->len[k]>0x10000u-1024u)return 0;
     from=h->off[k];to=from+h->len[k];lead=from&511u;
     for(o=from&~511u;o<to;o=b){         /* the sectors it spans, block by block, end to end in STAGE */
@@ -948,9 +953,10 @@ static u32 file_rec(u32 slot,u32 k)     /* pattern k's record from the file in H
         if(card_read(BLK(fblk[1u+blk])+a,b-o,STAGE+got))return 0;
         got+=b-o;
     }
-    o=unpack(STAGE+lead,h->len[k],(u8 *)PREC(k),REC_ROOM);
-    return o>=REC_HEAD && o==PREC(k)->bytes && rec_valid(PREC(k)) && rec_sum(k)==h->rcrc[k];
+    o=unpack(STAGE+lead,h->len[k],to_rec,REC_ROOM);
+    return o>=REC_HEAD && o==r->bytes && rec_valid(r) && crc(to_rec,o)==h->rcrc[k];
 }
+static u32 file_rec(u32 slot,u32 k){(void)slot;return file_rec_to(k,(u8 *)PREC(k));}
 static void save_project(u32 slot)
 {
     struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;
@@ -1032,6 +1038,123 @@ static void new_project(void)
     busy--;
 }
 
+/* ---- Transfer: a project's file with its .stprj (core 2.18, host API 29) ----
+ * /seq128/N       read: struct xinfo, the slot's file (N = 1..128, as /projects/N)
+ * /seq128/N/i     read: part i of it: 0 its header, 1.. its records 32 KiB at a time
+ * /seq128-in/N    read: starts an import into slot N (struct xinfo of its file now)
+ * /seq128-in/N/i  write: part i of the file, then read back; the header (0)
+ *                 goes last and commits the file to the slot. After that the
+ *                 parts read back as they are, and none can be written
+ * The parts are the store's own blocks: an export reads them where they are,
+ * an import writes them into free blocks, which the catalog names only once
+ * the header and every record check (CRCs, records, the slot in the header).
+ * The store is held by one side at a time (held): the transfer's task or the
+ * UI's; the UI defers a save, a load or NEW PROJECT to its next tick. */
+#define XINFO (BUF+0x3f000u)
+#define XMAGIC 0x53313258u              /* "S12X" */
+#define ID_INFO 0x53100000u
+#define ID_OUT 0x53110000u
+#define ID_IN 0x53120000u
+struct xinfo {u32 magic,version,size,slot,seq,head,data,parts;};
+static u32 take(void){u32 sr=seq128_lock(),ok=!held;held=1;seq128_unlock(sr);return ok;}
+static void give(void){held=0;}
+/* "N" or "N/i" after the prefix: slot 0..127, part (or NONE32) */
+static u32 slot_part(const char *s,const char *prefix,u32 *slot,u32 *part)
+{
+    u32 n=0,i=0,d=0;
+    while(*prefix)if(*s++!=*prefix++)return 0;
+    while(*s>='0' && *s<='9' && d<4){n=n*10u+(u32)(*s++-'0');d++;}
+    if(!d || n<1u || n>128u)return 0;
+    *slot=n-1u;*part=NONE32;
+    if(!*s)return 1;
+    if(*s++!='/')return 0;
+    for(d=0;*s>='0' && *s<='9' && d<4;d++)i=i*10u+(u32)(*s++-'0');
+    if(!d || *s || i>=MAX_BLOCKS)return 0;
+    *part=i;return 1;
+}
+static u32 free_block(void)
+{
+    u32 b;
+    if(!alloc(1u))return NONE32;
+    b=fblk[0];return b;
+}
+static u32 part_size(u32 i,const struct fhead *h)
+{
+    u32 n;
+    if(!i)return BYTES(struct fhead);
+    n=h->bytes-CHUNK*(i-1u);return n<CHUNK?n:CHUNK;
+}
+static int x_route(const char *path,struct st_data_object *o)
+{
+    struct xinfo *x=(struct xinfo *)XINFO;const struct fhead *h=(const struct fhead *)HEADBUF;
+    u32 slot,part,in=0,i,have;
+    if(!slot_part(path,"/seq128/",&slot,&part) && !(in=slot_part(path,"/seq128-in/",&slot,&part)))return 0;
+    if(store!=STORE_OURS || !take())return 1;   /* claimed, nothing: refused */
+    have=file_head(slot);
+    if(in && part==NONE32){             /* an import starts */
+        imp.open=1;imp.done=0;imp.slot=slot;
+        for(i=0;i<MAX_BLOCKS;i++){imp.blk[i]=NO_BLOCK;imp.len[i]=0;}
+    }
+    if(part==NONE32){
+        for(i=0;i<sizeof *x;i++)((u8 *)x)[i]=0;
+        x->magic=XMAGIC;x->version=1;x->size=sizeof *x;x->slot=slot;
+        if(have){x->seq=h->seq;x->head=BYTES(struct fhead);x->data=h->bytes;x->parts=1u+(h->bytes+CHUNK-1u)/CHUNK;}
+        o->kind=ST_DATA_RAM;o->address=(u32)x;o->bytes=sizeof *x;o->id=(in?ID_IN|255u:ID_INFO)|slot<<8;
+    }else if(!in){
+        if(have && part<1u+(h->bytes+CHUNK-1u)/CHUNK){
+            o->kind=ST_DATA_EMMC;o->address=BLK(fblk[part]);o->bytes=part_size(part,h);o->id=ID_OUT|slot<<8|part;
+            if(!part)file_exports++;
+        }
+    }else if(imp.slot==slot && (imp.open || imp.done)){
+        if(imp.open && imp.blk[part]==NO_BLOCK && (i=free_block())!=NONE32)imp.blk[part]=(u16)i;
+        if(imp.blk[part]!=NO_BLOCK){
+            o->kind=ST_DATA_EMMC;o->address=BLK(imp.blk[part]);o->bytes=imp.len[part];
+            o->capacity=imp.open?(part?CHUNK:BYTES(struct fhead)):0u;o->id=ID_IN|slot<<8|part;
+        }
+    }
+    give();return 1;
+}
+/* The working table's records that were the slot's file go to the working
+ * copy: an import replaces the file the table names. */
+static void detach_base(void)
+{
+    u32 k;
+    gather();
+    for(k=0;k<128;k++)if(where[k]==W_BASE)work_put(k,0);
+    base_slot=NONE32;base_seq=0;
+    if(tab_write())file_error=5;
+}
+static int import_commit(void)
+{
+    struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;u32 n,i,k;
+    if(imp.len[0]!=BYTES(struct fhead) || card_read(BLK(imp.blk[0]),BYTES(struct fhead),HEADBUF))return 0;
+    if(h->magic!=FILE_MAGIC || h->version!=2u || h->size!=sizeof *h || h->slot!=imp.slot || sum(h,&h->crc)!=h->crc)return 0;
+    n=(h->bytes+CHUNK-1u)/CHUNK;
+    if(1u+n>MAX_BLOCKS)return 0;
+    for(i=1;i<=n;i++)if(imp.blk[i]==NO_BLOCK || imp.len[i]!=part_size(i,h))return 0;
+    for(i=0;i<=n;i++)fblk[i]=imp.blk[i];
+    for(k=0;k<128;k++)if(h->len[k] && !file_rec_to(k,PACKED))return 0;
+    if(imp.slot==base_slot)detach_base();
+    for(i=0;i<n;i++)c->next[fblk[i]]=fblk[i+1u];
+    c->next[fblk[n]]=END_OF_FILE;
+    c->ent[imp.slot].start=fblk[0];c->ent[imp.slot].blocks=(u16)(1u+n);
+    c->ent[imp.slot].seq=h->seq;c->ent[imp.slot].bytes=h->bytes;
+    if(cat_write()){file_error=3;return 0;}
+    imp.open=0;imp.done=1;file_imports++;
+    return 1;
+}
+static int x_written(unsigned int id,unsigned int bytes)
+{
+    u32 slot=(id>>8)&255u,part=id&255u,ok;
+    if((id&0xffff0000u)!=ID_IN || !imp.open || slot!=imp.slot || part>=MAX_BLOCKS || imp.blk[part]==NO_BLOCK)return 1;
+    imp.len[part]=bytes;
+    if(part)return 0;
+    if(!take())return 1;
+    busy++;ok=import_commit();busy--;
+    give();return !ok;
+}
+static const struct st_data_provider x_provider={x_route,x_written};
+
 /* ---- boot ---- */
 /* First tick: the catalog, the newer valid working table, and each record
  * where it says. No catalog: the scan first. */
@@ -1112,19 +1235,25 @@ static void follow(void)
 static int proto_query(u32 query,u32 *args,void *result,u32 *value)
 {
     (void)result;(void)value;
-    if(query==40u && args && (args[1]&255u))save_project(args[0]);
-    else if(query==41u && args)load_project(args[0]);
-    else if(query==27u && args && args[0]==(u32)PROJECT_IMG)new_project();
+    if(query==40u && args && (args[1]&255u)){if(take()){save_project(args[0]);give();}else pending_save=args[0]+1u;}
+    else if(query==41u && args){if(take()){load_project(args[0]);give();}else pending_load=args[0]+1u;}
+    else if(query==27u && args && args[0]==(u32)PROJECT_IMG){if(take()){new_project();give();}else pending_new=1;}
     return 0;
 }
 
 static void proto_tick(void *ctrl)
 {
-    (void)ctrl;
-    if(!restored)restore();
-    if(due_any && ++due_quiet>=50u){due_quiet=0;gather();}
-    scan_tick();
-    drain();
+    u32 i;(void)ctrl;
+    if(take()){                         /* the transfer may hold the store: next tick */
+        if(!restored)restore();
+        if(due_any && ++due_quiet>=50u){due_quiet=0;gather();}
+        scan_tick();
+        drain();
+        if(pending_save && store!=STORE_SCAN){i=pending_save-1u;pending_save=0;save_project(i);}
+        if(pending_new){pending_new=0;new_project();}
+        if(pending_load){i=pending_load-1u;pending_load=0;load_project(i);}
+        give();
+    }
     follow();
 }
 static int proto_initialize(const struct st_smz_api *api)
@@ -1132,6 +1261,7 @@ static int proto_initialize(const struct st_smz_api *api)
     if(!api || !api->ui || api->ui->version<6)return 1;
     host=api->ui->host && api->ui->host->version>=12?api->ui->host:0;
     if(host && host->version>=28)host->parameter_provider(proto_query);   /* project save/load (4c) */
+    if(host && host->version>=29)host->data_provider_set(&x_provider);    /* Transfer (6) */
     crc_init();
     table_clear();                      /* MAIN DDR is not cleared at boot */
     lfo3_lane_limit=LANE_LIMIT;         /* state-st: native and sparse lanes of steps 1..64 */

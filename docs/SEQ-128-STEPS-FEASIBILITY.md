@@ -25,7 +25,7 @@ medidor. Hay que confirmarlo en la unidad con System info.
 **El trabajo y el riesgo están en la UI y en el guardado**: longitud > 64 en
 el menú de escala, navegar 8 páginas, grabación en vivo, cambio de patrón,
 condiciones de trig por vueltas, modo canción, copias de patrón, y un fichero
-extra que Transfer no exporta.
+extra que Elektron Transfer no exporta (la web de Synfact sí, paso 6).
 
 ## Lo que hay hoy (OS 1.42)
 
@@ -308,8 +308,8 @@ del pool de muestras, en el primer sector) con un id aleatorio y el CRC del
 fichero. Al cargar, si falta o no cuadra, el proyecto abre con 64 pasos, como
 en una OS stock. "Guardar como" copia el fichero con un id nuevo.
 
-**Transfer no lo exporta**: una copia `.stprj` lleva solo 1–64. La web
-tendría que ofrecer la copia del fichero extra.
+**Transfer**: con el core 2.18 y la web de Synfact, el `.stprj` lleva también
+el fichero extra (paso 6). Elektron Transfer lleva solo 1–64.
 
 ### Copia de trabajo: opción C, con el espejo nativo (decidido)
 
@@ -838,8 +838,8 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    pequeña y queda pobre al lado de las otras columnas; revisarlo en otro
    paso (buscar una letra intermedia del stock o dibujar 128 en la grande).
 5. 158 carriles por cada 64 pasos (decidido el 2026-12-16). **Hecho** como
-   `seq128-proto-st` 0.12 con state-st 1.1; prueba en Unicorn pasada,
-   pendiente de la unidad. El bloque stock de 80 carriles de 130 B (+31EFh
+   `seq128-proto-st` 0.12 con state-st 1.1; prueba en Unicorn pasada y
+   probado en la unidad el 2026-12-16: funciona. El bloque stock de 80 carriles de 130 B (+31EFh
    del patrón codificado) se llena casi entero (79 nativos más los de
    LFO3/ARP), así que los carriles 80–158 de los pasos 1–64 no caben en el
    proyecto stock: van en el registro del patrón, con los pasos 65–128.
@@ -859,14 +859,31 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      `ST_HIGH_RAM_SEQ128_SLOTS`, 26 en `ST_HIGH_RAM_SEQ128_MORE`
      (45EE0000h–46000000h, libre hasta ahora), 5 en la zona de búferes.
 6. Transfer en la web: exportar un proyecto a un solo fichero con todo
-   (el proyecto stock y su fichero de pasos 65–128) e importarlo. Viable:
-   la web ya lee y escribe proyectos con el Data RPC nativo; nuestro
-   fichero iría por una ruta nueva del Data RPC (como `/mods`), servida por
-   el módulo, que es el único que escribe el almacén y su catálogo. Al
-   importar: primero el proyecto stock en la ranura, después el nuestro.
-   Hay que comprobar en la unidad que el proyecto stock vuelve byte a byte
-   por Transfer (si no, la huella de los pasos 1–64 se calcula de otra
-   forma). Cambia el protocolo del kit (`PROTOCOL`) y docs/INTEGRATING.md.
+   (el proyecto stock y su fichero de pasos 65–128) e importarlo. **Hecho**
+   (core 2.18.0, host API 29, `seq128-proto-st` 0.13 y la web en una rama
+   local del sitio; pruebas en Unicorn y de la web pasadas, pendiente de la
+   unidad):
+   - El core da a los módulos rutas propias del Data RPC (`syntakt/data.h`):
+     el módulo dice qué es la ruta (RAM de solo lectura, o eMMC en la zona de
+     los mods) y el core construye el descriptor nativo y sus comprobaciones,
+     como para `/samples` alto. El código va compilado para tamaño: deja el
+     margen de descompresión de MAIN en 4.136 bytes (mínimo 4.096).
+   - Rutas del prototipo: `/seq128/N` (resumen del fichero de la ranura),
+     `/seq128/N/i` (sus partes, los bloques del almacén tal cual) y, para
+     importar, `/seq128-in/N` (empieza) y `/seq128-in/N/i` (cada parte; la
+     cabecera la última, que comprueba todo y lo apunta en el catálogo).
+   - El `.stprj` sigue siendo el de Transfer (manifest y payload); el fichero
+     va como una entrada más del ZIP, que Elektron Transfer no lee, así que
+     el proyecto sigue abriéndose con 1–64 en cualquier sitio.
+   - La web de Transfer (repositorio del sitio, `vendor/transfer`) no usa el
+     kit: el protocolo del kit no cambia. Al descargar un proyecto (suelto o
+     en una colección) añade la entrada `synfact-seq128.bin`; al subirlo,
+     después del proyecto escribe las partes y por último la cabecera con la
+     ranura de destino y su CRC. Una unidad sin core 2.18 o sin el módulo no
+     da entrada, y al subir recibe el proyecto con un aviso.
+   - Falta comprobar en la unidad que el proyecto stock vuelve byte a byte
+     por Transfer: si no, la huella de los pasos 1–64 no cuadra al cargar y
+     el proyecto abre con 64 pasos.
 7. Bucle de 8 páginas, condiciones, cambio de patrón, canción, grabación en
    vivo.
 

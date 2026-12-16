@@ -90,7 +90,33 @@ with 158 lanes in each half, 44 KB (records of B000h). Packed, a project's file 
 the 171 MiB hold every project in normal use, and about 40 with all 128
 patterns at 128 steps and 158 lanes per half.
 
-## Use## Use
+## Transfer (step 6, core 2.18)
+
+A project's file travels with its `.stprj`: the web's Transfer reads it with
+the project and writes it after the project (host API 29, `syntakt/data.h`).
+The paths, N = 1..128 as `/projects/N`:
+
+| path | what |
+|---|---|
+| `/seq128/N` | read: `struct xinfo` (32 bytes, big-endian: magic `S12X`, version 1, size, slot, seq, header bytes, records bytes, parts) of the slot's file; parts 0 when there is none |
+| `/seq128/N/i` | read: part i, the store's own block: 0 the header (2560 bytes), 1.. the packed records, 32 KiB each |
+| `/seq128-in/N` | read: starts an import into slot N (its `xinfo` now) |
+| `/seq128-in/N/i` | write, then read back: part i of the file to import; the header (0) last |
+
+An import writes its parts into free blocks; the catalog names them only when
+the header comes and checks (magic, CRC, the slot it names, which the web sets
+to N), every record part is there at its length, and every record unpacks to
+a valid record with its CRC. Then the parts read back as they are and none can
+be written. Into the slot the working table names, that table's records go to
+the working copy first. A refused header fails the transfer ("Mod object
+refused") and leaves the catalog as it was; its blocks are free again at the
+next import.
+
+The transfer's task and the UI's take the store in turn (`held`): a route
+while the UI holds it is refused (the web retries), and a save, a load or NEW
+PROJECT while the transfer holds it waits for the next UI tick.
+
+## Use
 
 - **Scale menu, per track:** the active track's length goes on past 64, up
   to 128, when the pattern is in per-track scale mode and its master length
@@ -234,6 +260,13 @@ callees answered by Python. It checks:
 - the store: the scan, foreign data, 0.9's zone, a save during the scan;
 - the working copy: power-off (A/B, the budget, interrupted UI work),
   draining while running, boot (cuts, CRCs);
+- Transfer (core 2.18's Data objects compiled in): export of a saved slot
+  (info and parts, read only), import into another slot (parts first, the
+  header last, read back), refused: a header naming another slot, a damaged
+  part, a missing part, a body past its room, a header with another id;
+  into the working table's slot (its records to the working copy, then a
+  boot); the store held (routes refused, save/load/NEW deferred); the core's
+  zones;
 - the project files: catalog (its chains checked), chained free blocks
   (free space in pieces; the file before kept until the catalog names the
   new one), save, load, NEW PROJECT, changed patterns, a

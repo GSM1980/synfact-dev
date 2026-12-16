@@ -96,12 +96,21 @@ def build(sgdk, work):
     service = ROOT / 'mods/seqstep-st'
     run([tool('gcc')] + flags + ['-c', service / 'seq-direction.c', '-o', work / 'steps.o'])
     run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', service / 'seq-direction.s', '-o', work / 'steps_s.o'])
-    (work / 'state.c').write_text('unsigned int lfo3_lane_limit=80,lfo3_native_keep=79;\n')   # state-st 1.1's two
+    (work / 'state.c').write_text('unsigned int lfo3_lane_limit=80,lfo3_native_keep=79;\n'   # state-st 1.1's two
+                                  # the firmware calls core 2.18's Data objects make
+                                  'unsigned int fw_empty_string[1];void core_fn_manager(void){}\n'
+                                  'void fw_info_copy(void *d,const void *s){unsigned char *a=d;const unsigned char *b=s;'
+                                  'int i;for(i=0;i<124;i++)a[i]=b[i];}\n'
+                                  'void fw_string_ctor(void *s,const char *t,void *a){(void)a;*(const char **)s=t;}\n'
+                                  'void fw_string_assign(void *s,const char *t){*(const char **)s=t;}\n')
     run([tool('gcc')] + flags + ['-c', work / 'state.c', '-o', work / 'state.o'])
+    core = ROOT / 'mods/core-st'                     # core 2.18's Data objects, as the core builds them
+    run([tool('gcc')] + flags + ['-I', core, '-c', core / 'data-objects.c', '-o', work / 'data.o'])
+    run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', core / 'data-objects.s', '-o', work / 'data_s.o'])
     (work / 'p.ld').write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) . = ALIGN(4); '
                                '*(.bss*) *(COMMON) . = ALIGN(16); } /DISCARD/ : { *(.comment) } }\n' % LOAD)
     run([tool('ld'), '--no-warn-rwx-segments', '-T', work / 'p.ld', '-o', work / 'p.elf', work / 'main.o', work / 'sites.o',
-         work / 'steps.o', work / 'steps_s.o', work / 'state.o'])
+         work / 'steps.o', work / 'steps_s.o', work / 'state.o', work / 'data.o', work / 'data_s.o'])
     run([tool('objcopy'), '-O', 'binary', '-j', '.image', work / 'p.elf', work / 'p.bin'])
     undefined = [s for s in run([tool('nm'), '-u', work / 'p.elf']).split() if s != 'U']
     assert undefined == [], undefined
@@ -593,6 +602,122 @@ def store_tests(p, symbols):
     before = bytes(p.u.mem_read(CATBUF, CAT_SIZE))
     disk.writes.clear(); query(40, 11, 1)
     assert not disk.writes and var('file_error') == 1 and bytes(p.u.mem_read(CATBUF, CAT_SIZE)) == before
+    p.u.mem_write(USABLE, b'\xff' * ((NBLK + 7) // 8))
+    transfer_tests(p, symbols, disk, query, records, ent, boot, put, rnd)
+
+
+def transfer_tests(p, symbols, disk, query, records, ent, boot, put, rnd):
+    """Step 6: a project's file out to Transfer and back in, through core 2.18's Data objects."""
+    import zlib
+    var = p.var
+    PATH, PTR, OUT, HDR, ST = FAKE + 0x30000, FAKE + 0x30100, FAKE + 0x30200, FAKE + 0x30400, FAKE + 0x30500
+    assert p.call('core_data_provider_set', symbols['x_provider']) == 1
+
+    def route(path):
+        """The core's ev_fs_route answer: None declined, False refused, else the descriptor."""
+        p.u.mem_write(PATH, path.encode() + b'\0'); p.w32(PTR, PATH)
+        p.u.mem_write(OUT, bytes(0x84))
+        if not p.call('core_data_route', 0, PTR, OUT):
+            return None
+        if not p.r8(OUT):
+            return False
+        i = OUT + 8
+        return dict(at=i, kind=p.r32(i + 4), perm=p.r16(i + 8), address=p.r32(i + 12), bytes=p.r32(i + 16),
+                    id=p.r32(i + 20), validate=p.r32(i + 108), written=p.r32(i + 76))
+
+    def read(path):
+        d = route(path)
+        assert d and d['perm'] & 2, (path, d)
+        if d['kind'] == 1:
+            return bytes(p.u.mem_read(d['address'], d['bytes']))
+        return disk.read(d['address'], (d['bytes'] + 511) & ~511)[:d['bytes']]
+
+    def write(path, body, ok=True):
+        """DataWriteOpen, the header check, the writer's check, the body, DataWriteClose's completion."""
+        d = route(path)
+        assert d and d['perm'] & 4, (path, d)
+        hdr = bytearray(31); struct.pack_into('>I', hdr, 13, 8); struct.pack_into('>I', hdr, 21, d['id'])
+        struct.pack_into('>I', hdr, 25, len(body)); p.u.mem_write(HDR, bytes(hdr))
+        p.u.mem_write(ST, bytes(16))
+        p.call('core_data_check_header', ST, d['at'] + 108, HDR)
+        if not p.r8(ST):
+            return 'header'
+        p.w32(d['at'] + 16, len(body))                # the header length replaces info.bytes
+        if p.call('core_data_write', 0, d['at'], ST):
+            return 'writer'
+        disk.write(d['address'], body + bytes(-len(body) % 512))
+        p.u.mem_write(ST, b'\x01' + bytes(15))
+        p.call('core_data_finish', d['at'] + 76, HDR, ST)
+        return 'ok' if p.r8(ST) else 'refused'
+
+    # A project with records, saved to slot 20.
+    for k in range(128):
+        p.call('rec_empty', k)
+    for k in (1, 9, 77):
+        put(k, mkrec(rnd, [13] * 6 + [2], {0: 128}))
+    put(30, mkrec(rnd, [1] * 13, {12: 100}))
+    saved = records()
+    query(40, 20, 1)
+    # Export: the info, then each part where it is.
+    x = struct.unpack('>8I', read('/seq128/21'))
+    assert x[0] == 0x53313258 and x[3] == 20 and x[5] == 2560 and x[7] == 1 + (x[6] + CHUNK - 1) // CHUNK and x[7] >= 3
+    parts = [read('/seq128/21/%d' % i) for i in range(x[7])]
+    assert len(parts[0]) == 2560 and sum(map(len, parts[1:])) == x[6] and var('file_exports') == 1
+    assert struct.unpack('>8I', read('/seq128/5'))[7] == 0          # a slot with no file
+    assert route('/seq128/21/%d' % x[7]) is False and route('/seq128/129') is None and route('/seq12/1') is None
+    assert route('/seq128/21/0')['perm'] == 2                          # read only
+    # Import into slot 41 (40): the records first, the header last.
+    head = bytearray(parts[0])
+    def to_slot(slot):
+        h = bytearray(head); size = struct.unpack_from('>I', h, 24)[0]
+        struct.pack_into('>I', h, 12, slot); struct.pack_into('>I', h, size - 4, zlib.crc32(bytes(h[:size - 4])))
+        return bytes(h)
+    assert route('/seq128-in/41/1') is False                           # no import started
+    assert struct.unpack('>8I', read('/seq128-in/41'))[7] == 0
+    for i in range(1, x[7]):
+        assert write('/seq128-in/41/%d' % i, parts[i]) == 'ok'
+        assert read('/seq128-in/41/%d' % i) == parts[i]                 # read back
+    assert ent(40)[1] == 0                                             # nothing until the header
+    assert write('/seq128-in/41/0', to_slot(20)) == 'refused'          # the header names another slot
+    assert write('/seq128-in/41/0', to_slot(40)) == 'ok' and ent(40)[1] == x[7] and var('file_imports') == 1
+    assert read('/seq128-in/41/0') == to_slot(40)                     # read back after the commit
+    assert route('/seq128-in/41/0')['perm'] == 2                       # and no more writes
+    query(27, PROJECT_IMG); query(41, 40, 1)
+    assert records() == saved and var('base_slot') == 40
+    # A part that does not check: the header refuses, the catalog stays.
+    read('/seq128-in/42')
+    bad = bytearray(parts[1]); bad[100] ^= 1
+    for i in range(1, x[7]):
+        assert write('/seq128-in/42/%d' % i, bytes(bad) if i == 1 else parts[i]) == 'ok'
+    assert write('/seq128-in/42/0', to_slot(41)) == 'refused' and ent(41)[1] == 0
+    # A part missing, a body past the part's room, the wrong header id.
+    read('/seq128-in/43')
+    assert write('/seq128-in/43/0', to_slot(42)) == 'refused'
+    assert write('/seq128-in/43/1', bytes(CHUNK + 1)) == 'writer'
+    d = route('/seq128-in/43/1'); p.u.mem_write(HDR, bytes(13) + struct.pack('>I', 8) + bytes(4) + struct.pack('>II', d['id'] ^ 1, 5))
+    p.call('core_data_check_header', ST, d['at'] + 108, HDR); assert not p.r8(ST)
+    # Into the slot the working table names: its records go to the working copy first.
+    base = [k for k in range(128) if p.r8(symbols['where'] + k) == 1]
+    assert base and var('base_slot') == 40
+    read('/seq128-in/41')
+    for i in range(1, x[7]):
+        write('/seq128-in/41/%d' % i, parts[i])
+    assert write('/seq128-in/41/0', to_slot(40)) == 'ok' and var('base_slot') == 0xffffffff
+    assert all(p.r8(symbols['where'] + k) >= 2 for k in base)
+    boot(); assert records() == saved
+    # The store held by the other side: a route is refused, the UI defers.
+    p.w32(symbols['held'], 1)
+    assert route('/seq128/21') is False
+    query(40, 50, 1); query(41, 51, 1); query(27, PROJECT_IMG)
+    assert var('pending_save') == 51 and var('pending_load') == 52 and var('pending_new') == 1
+    p.w32(symbols['held'], 0); p.w32(symbols['pending_save'], 0); p.w32(symbols['pending_load'], 0)
+    p.w32(symbols['pending_new'], 0)
+    # The core keeps a module's objects in its zones: eMMC sector-aligned in
+    # the mods' zone, RAM in high RAM.
+    for kind, address, n in ((2, 0x03400000, 512), (2, 0x0f3ff000, 0x2000), (2, 0x03500100, 512),
+                             (1, 0x40000000, 32), (3, 0x03500000, 512)):
+        assert p.call('placed', kind, address, n) == 0, (kind, hex(address))
+    assert p.call('placed', 2, 0x03500000, 512) == 1 and p.call('placed', 1, 0x45e40000, 32) == 1
 
 
 def lanes_tests(p, symbols):
@@ -1030,7 +1155,7 @@ def main():
     assert behaviour(p) == stock
     store_tests(p, symbols)
     lanes_tests(p, symbols)
-    print('PASS: 128-step prototype 0.12: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.13: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

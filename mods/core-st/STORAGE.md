@@ -88,6 +88,11 @@ sample-slot limit or use firmware-derived code blobs.
 | `ev_fs_write` | `400b618c`, displaced 8-byte prologue | `int f(router, const FileInfo *info, Result<Writer> *out)` |
 | `ev_fs_written` | `4010b8da`, native completion callback call | `void f(const capture *fn, const BackupHeader *header, Status *status)` |
 
+Core 2.18 subscribes `core_data_route` (order 70), `core_data_write` (45) and
+`core_data_finish` (60) for modules' own objects (host API 29,
+`syntakt/data.h`): a writable descriptor carries its id in `validate.data`
+and its capacity and provider in `written.data`, so its checks need no table.
+
 The first two return nonzero only when they construct the complete result.
 Zero declines to the next handler and ultimately the original prologue/body.
 The third runs after the original callback, only in successful DataWriteClose;

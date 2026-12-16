@@ -10,6 +10,20 @@ stock clipboard vector and applies it in the UI task. ID 39 is COMP,
 labels through PAGE_LAYOUT and distinguish copied data. The visible TRIG
 page vector still uses its existing IDs for navigation and randomize.
 
+## Syntakt core 2.18: a module's own Data objects
+
+Host API 29 appends `host->data_provider_set` at offset 140
+(`syntakt/data.h`). A module that keeps data of its own and wants it to
+travel with Transfer registers a provider from its init: `route(path, object)`
+claims a native Data path and names it (RAM, read only, in high RAM; or eMMC
+in `ST_DATA_EMMC_FIRST..ST_DATA_EMMC_END`, sector-aligned), with the body a
+read returns, the largest body a write may bring, and its id; `written(id,
+bytes)` comes after a successful write of that object and may fail the
+close. Both run in the Data transfer's task, not the UI's: guard the state
+they share with the UI. The core checks the zone, the header (type 8, the
+id) and the length; a claimed path with nothing to read or write is refused.
+The 128-step prototype (`tools/probes/seq128-proto-st`) is the first user.
+
 ## Syntakt core 2.15: USB SRAM state
 
 Host API 27 appends `host->usb_sram_lent` at offset 136: nonzero while the

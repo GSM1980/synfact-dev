@@ -1,4 +1,20 @@
-# Syntakt core 2.17.0
+# Syntakt core 2.18.0
+
+**Modules' own Data objects (host API 29).** A module registers a provider
+(`data_provider_set`, [syntakt/data.h](../../elekloader/sdk/include/syntakt/data.h))
+and answers native Data paths of its own: what a path is (RAM, read only, in
+high RAM; or eMMC in the mods' zone `03500000..0f400000`, sector-aligned),
+its id, the body a read returns and the largest body a write may bring. The
+core builds the native descriptor as for the `/samples` high windows: type 8,
+the header checked (type, id) before any body IO, the length and destination
+checked again at the writer, and a completion the module may turn into a
+failed close. Transfer and the web read and write these objects as they do
+`/projects` and `/mods`. The 128-step tracks' project files use it to travel
+with a project's `.stprj`. Its code is compiled for size (cold.h), which keeps
+the MAIN in-place decompression margin above 4096 bytes (4,136); its errors
+share one message, "Mod object refused".
+
+## Core 2.17.0
 
 **Project save and load for modules (host API 28).** After the native save of
 the working project to a slot, the core notifies parameter providers with 40

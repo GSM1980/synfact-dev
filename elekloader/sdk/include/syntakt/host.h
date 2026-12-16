@@ -9,6 +9,7 @@
 #include "sample-pool.h"
 #include "persist.h"
 #include "pitch.h"
+#include "data.h"
 #define ST_PARAMETER_UI_DEST_FLAGS 36u
 /* Init-only MAIN mixer replacement for a stopped-transport preview session.
  * ready() returns 0 or 1. mix has native OS 1.42 mixer C ABI (three words),
@@ -201,5 +202,8 @@ struct st_machine_host_api {
      * USB AUDIO/MIDI plan. Read-only; it changes from the UI tick and the USB
      * interrupt. ICACHE LOCK picks its lines. */
     const volatile unsigned int *usb_sram_lent;
+    /* API 29 (core 2.18): a module's own Data objects (syntakt/data.h).
+     * Register once, from init; up to four providers. 1 = registered. */
+    int (*data_provider_set)(const struct st_data_provider *);
 };
 #endif
