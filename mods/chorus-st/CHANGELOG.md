@@ -1,10 +1,15 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.0.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.1.
+
+## 1.3.1 (2026-12-16)
+
+- Add a native 48 kHz Chorus comparison build (`e10828c`, 2026-12-16)
 
 ## 1.3.0 (2026-12-15)
 
 - Use the native direct bus for Chorus POST (`c7bf4e6`, 2026-12-16)
+- Changelog: native Chorus POST return (`b26cc69`, 2026-12-16)
 - Route external input and FX track to Chorus (`66891eb`, 2026-12-15)
 - Changelogs: Chorus 1.3.0 and core 2.16.1 (`e26cafa`, 2026-12-15)
 
