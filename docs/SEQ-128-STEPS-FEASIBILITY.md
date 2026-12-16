@@ -638,8 +638,12 @@ lo que respeta ahora:
   trabajo (A/B), `03510000` copia de trabajo (dos copias de 64 KiB por
   patrón, 16 MiB), `04510000` catálogo (A/B), `04520000..0f000000` ficheros
   de proyecto en bloques de 32 KiB (171 MiB). Cada proyecto ocupa lo que
-  usa; un guardado escribe en bloques libres y el fichero anterior sigue
-  hasta que el catálogo nombra el nuevo. La primera vez se lee todo el
+  usa. Los bloques de un fichero van encadenados en el catálogo (para cada
+  bloque, el siguiente de su fichero, como FAT): un fichero usa cualquier
+  bloque libre, así que el espacio libre no se trocea y no hace falta
+  desfragmentar (en la eMMC leer bloques dispersos cuesta lo mismo). Un
+  guardado escribe en bloques libres y el fichero anterior sigue hasta que
+  el catálogo nombra el nuevo. La primera vez se lee todo el
   almacén (un minuto); un bloque que no esté en blanco (el resto de octubre
   en `0e400000`) no se usa nunca.
 - **Copia de trabajo:** la tabla nombra el fichero cargado o guardado y,
@@ -821,15 +825,26 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    de 5–8, menú de escala hasta 128, PAGE y PAGE+TRIG, LEDs con y sin REC
    (desde la 0.4 hasta la 0.6, con los ajustes que pidió). PAGE mantenido
    mostrando las 8 páginas en los trigs queda para después.
-4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,
-   copia de trabajo (C-b en el apagado, C-a como desagüe; disparada por la
-   copia de espejo de cada pista). Partido en tres: **4a hecho** como
-   `seq128-proto-st` 0.7 (automático, sin ajuste; mitad B de cada patrón en
-   RAM), prueba en Unicorn pasada, pendiente de la unidad; 4b copia de
-   trabajo al apagar; 4c fichero de proyecto.
-5. Bucle de 8 páginas, condiciones, cambio de patrón, canción, grabación en
+4. Volumen en el hueco bajo, registro en el proyecto, copia de trabajo.
+   **4a** (0.7), **4b** (0.9) probados en la unidad; **4c** con el core
+   2.17 (avisos de guardar y cargar proyecto) y, desde la 0.11, sin topes
+   por debajo del stock: un registro por patrón en RAM y un almacén con
+   catálogo A/B y ficheros en bloques encadenados (sin desfragmentar). La
+   0.11 está pendiente de la unidad.
+5. 158 carriles por cada 64 pasos (decidido el 2026-12-16): los 80–158 de
+   los pasos 1–64 en la cola de 5C00h del patrón en el proyecto stock, como
+   los de LFO3/ARP; los de 65–128 en el registro.
+6. Transfer en la web: exportar un proyecto a un solo fichero con todo
+   (el proyecto stock y su fichero de pasos 65–128) e importarlo. Viable:
+   la web ya lee y escribe proyectos con el Data RPC nativo; nuestro
+   fichero iría por una ruta nueva del Data RPC (como `/mods`), servida por
+   el módulo, que es el único que escribe el almacén y su catálogo. Al
+   importar: primero el proyecto stock en la ranura, después el nuestro.
+   Hay que comprobar en la unidad que el proyecto stock vuelve byte a byte
+   por Transfer (si no, la huella de los pasos 1–64 se calcula de otra
+   forma). Cambia el protocolo del kit (`PROTOCOL`) y docs/INTEGRATING.md.
+7. Bucle de 8 páginas, condiciones, cambio de patrón, canción, grabación en
    vivo.
-6. Doble de carriles en 1–64 (opcional).
 
 Cada paso con su prueba en Unicorn contra el código stock, como Playhead
 (`tests/test_st_playhead_emu.py`).

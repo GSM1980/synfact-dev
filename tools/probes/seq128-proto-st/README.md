@@ -50,12 +50,14 @@ cut leaves the one before whole.
   record from the file or the copy it names; one whose CRC disagrees is
   dropped (that pattern plays 64 steps).
 - **Project save** (core 2.17, host API 28: notification 40 `{slot,
-  result}`). A file for that slot goes to the first free run of blocks: a
+  result}`). A file for that slot goes to free blocks, wherever they are:
+  the catalog chains them (for each block, the next of its file), so free
+  space never splits up and nothing needs defragmenting. It holds a
   header block (for each pattern, a CRC of its encoded steps 1..64 as saved
   in the working project at `40653514 + 200h + 5C00h × k`, and its record's
   place, packed size and CRC), then the records, packed (PackBits). Then the
   catalog names it (the file before stays until then), then the working
-  table. With no free run big enough the save writes nothing (the stock's
+  table. With not enough free blocks the save writes nothing (the stock's
   save is done; the working copy keeps steps 65..128).
 - **Project load** (41 `{slot, 1}`). The steps 65..128 of the project before
   go (no swap: the live patterns are the new project's); the file the
@@ -208,6 +210,7 @@ callees answered by Python. It checks:
 - the store: the scan, foreign data, 0.9's zone, a save during the scan;
 - the working copy: power-off (A/B, the budget, interrupted UI work),
   draining while running, boot (cuts, CRCs);
-- the project files: catalog, free blocks (the file before kept until the
-  catalog names the new one), save, load, NEW PROJECT, changed patterns, a
+- the project files: catalog (its chains checked), chained free blocks
+  (free space in pieces; the file before kept until the catalog names the
+  new one), save, load, NEW PROJECT, changed patterns, a
   torn header, no room.

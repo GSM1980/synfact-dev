@@ -75,6 +75,8 @@ BLK = lambda b: BLK0 + CHUNK * b
 BUF = 0x45e40000
 STAGE, CATBUF, TABBUF, HEADBUF = BUF, BUF + 0x20000, BUF + 0x28000, BUF + 0x30000
 USABLE = CATBUF + 16 + 12 * 128
+NEXT = USABLE + (NBLK + 7) // 8
+CAT_SIZE = 16 + 12 * 128 + (NBLK + 7) // 8 + 2 * NBLK + 4
 IO = API + 0x200                 # the core's storage io: read, write, sectors
 READ, SECTORS, WRITE = API + 0x300, API + 0x310, API + 0x320
 PROJECT_IMG = 0x40653514
@@ -453,7 +455,9 @@ def store_tests(p, symbols):
     assert var('store') == 2 and var('pending_save') == 0 and var('file_saves') == 1
     assert disk.writes[:2] == [CAT_AT(1), TABLE_AT(1)] and disk.writes[-2:] == [CAT_AT(0), TABLE_AT(0)]
     start, blocks, fseq, fbytes = ent(3)
-    assert start == 2 and blocks == 2 and BLK(2) in disk.writes and var('base_slot') == 3
+    nxt = lambda b: p.r16(NEXT + 2 * b)
+    assert (start, blocks) == (0, 2) and (nxt(0), nxt(2)) == (2, 0xffff)    # block 1 is not usable
+    assert BLK(0) in disk.writes and BLK(2) in disk.writes and var('base_slot') == 3
     assert all(where(k) == (1 if k in saved else 0) for k in range(128))
 
     # Power-off, nothing changed: the table only. Interrupted UI work: nothing.
@@ -522,10 +526,10 @@ def store_tests(p, symbols):
     assert not disk.writes                             # a failed native save: nothing
     query(40, 3, 1)
     start2, blocks2, fseq2, _ = ent(3)
-    assert start2 == 4 and fseq2 > fseq and disk.writes[-2:] == [CAT_AT(p.r32(CATBUF + 8) & 1), TABLE_AT(var('wseq') & 1)]
+    assert start2 == 3 and fseq2 > fseq and disk.writes[-2:] == [CAT_AT(p.r32(CATBUF + 8) & 1), TABLE_AT(var('wseq') & 1)]
     assert all(where(k) == (1 if k in saved else 0) for k in range(128))
     query(40, 7, 1)
-    assert ent(7)[0] == 2                              # the blocks the first file of slot 3 left
+    assert ent(7)[0] == 0 and nxt(0) == 2              # the blocks the first file of slot 3 left
     # Load: the slot's file; NEW PROJECT: nothing; a slot never saved: nothing.
     query(27, PROJECT_IMG)
     assert records() == {} and var('base_slot') == 0xffffffff
@@ -550,11 +554,32 @@ def store_tests(p, symbols):
     p.call('seq128_powerdown')
     saved = records()
     boot(); assert records() == saved and where(5) >= 2 and where(2) == 1
+    # Free space in pieces: a file takes any free blocks, chained.
+    p.u.mem_write(USABLE, bytes([0x49]) * ((NBLK + 7) // 8))
+    for k in (60, 61, 62, 63):
+        put(k, mkrec(rnd, [13] * 11 + [10], {0: 128}))
+    saved = records()
+    query(40, 12, 1)
+    st, bl, _, _ = ent(12)
+    blocks = [st]
+    for _ in range(bl - 1):
+        blocks.append(nxt(blocks[-1]))
+    assert bl >= 6 and nxt(blocks[-1]) == 0xffff and all(usable(b) for b in blocks)
+    assert all(b2 - b1 > 1 for b1, b2 in zip(blocks, blocks[1:]))
+    query(27, PROJECT_IMG); query(41, 12, 1)
+    assert records() == saved
+    boot(); assert records() == saved
+    # A catalog whose chains do not hold: not valid.
+    p.u.mem_write(FAKE + 0x20000, bytes(p.u.mem_read(CATBUF, CAT_SIZE)))
+    assert p.call('cat_ok', FAKE + 0x20000) == 1
+    p.w16(FAKE + 0x20000 + 16 + 12 * 12 + 2, bl + 1)
+    p.w32(FAKE + 0x20000 + CAT_SIZE - 4, p.call('crc', FAKE + 0x20000, CAT_SIZE - 4))
+    assert p.call('cat_ok', FAKE + 0x20000) == 0
     # No room: the save leaves the catalog as it was.
     p.u.mem_write(USABLE, bytes((NBLK + 7) // 8))
-    before = bytes(p.u.mem_read(CATBUF, 2240))
+    before = bytes(p.u.mem_read(CATBUF, CAT_SIZE))
     disk.writes.clear(); query(40, 11, 1)
-    assert not disk.writes and var('file_error') == 1 and bytes(p.u.mem_read(CATBUF, 2240)) == before
+    assert not disk.writes and var('file_error') == 1 and bytes(p.u.mem_read(CATBUF, CAT_SIZE)) == before
 
 
 def main():
@@ -884,7 +909,7 @@ def main():
     print('PASS: 128-step prototype 0.11: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
-          'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, free blocks, '
+          'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '
           'save, load, NEW, changed patterns, torn header, no room)')
     return 0
 

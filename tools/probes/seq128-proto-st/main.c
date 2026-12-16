@@ -568,7 +568,8 @@ static void pattern_enter(u32 p)
  * record from where it says, if its CRC agrees.
  *
  * A project save (core 2.17, host API 28: 40 {slot, result}) writes a file
- * for that slot in free blocks: a header block (for each pattern, a CRC of
+ * for that slot in free blocks, chained in the catalog (any free block will
+ * do, so free space never splits up): a header block (for each pattern, a CRC of
  * its encoded steps 1..64 as saved, and its record's place, size and CRC),
  * then the records packed; then the catalog names it and the working table
  * names it. A load (41 {slot, 1}) reads the file the catalog names for the
@@ -603,7 +604,9 @@ static void pattern_enter(u32 p)
 enum {W_NONE,W_BASE,W_WORK0,W_WORK1};
 struct wtab {u32 magic,version,seq,size,base_slot,base_seq;u8 where[128];u32 crc_of[128];u32 crc;};
 struct cent {u16 start,blocks;u32 seq,bytes;};
-struct cat {u32 magic,version,seq,size;struct cent ent[128];u8 usable[(NBLK+7u)/8u];u32 crc;};
+struct cat {u32 magic,version,seq,size;struct cent ent[128];u8 usable[(NBLK+7u)/8u];u16 next[NBLK];u32 crc;};
+#define END_OF_FILE 0xffffu
+#define MAX_BLOCKS 160u                 /* a file: the header and 4.3 MB of records at most */
 struct fhead {u32 magic,version,seq,slot,bytes,count,size;u32 print[128],off[128],len[128],rcrc[128];u32 crc;};
 #define BYTES(t) ((sizeof(t)+511u)&~511u)
 enum {STORE_UNKNOWN,STORE_SCAN,STORE_OURS,STORE_NO};
@@ -675,8 +678,17 @@ static u32 tab_ok(const u8 *p)
 static u32 cat_ok(const u8 *p)
 {
     const struct cat *c=(const struct cat *)p;u32 k;
-    if(c->magic!=CAT_MAGIC || c->version!=1u || c->size!=sizeof *c || sum(c,&c->crc)!=c->crc)return 0;
-    for(k=0;k<128;k++)if((u32)c->ent[k].start+c->ent[k].blocks>NBLK)return 0;
+    u32 i,b;u8 seen[(NBLK+7u)/8u];
+    if(c->magic!=CAT_MAGIC || c->version!=2u || c->size!=sizeof *c || sum(c,&c->crc)!=c->crc)return 0;
+    for(i=0;i<sizeof seen;i++)seen[i]=0;
+    for(k=0;k<128;k++){                 /* each file a chain of its own, `blocks` long */
+        if(c->ent[k].blocks>MAX_BLOCKS)return 0;
+        for(i=0,b=c->ent[k].start;i<c->ent[k].blocks;i++,b=c->next[b]){
+            if(b>=NBLK || (seen[b>>3]>>(b&7u))&1u)return 0;
+            seen[b>>3]|=(u8)(1u<<(b&7u));
+            if(i+1u==c->ent[k].blocks && c->next[b]!=END_OF_FILE)return 0;
+        }
+    }
     return 1;
 }
 /* The newer valid record of two into `into`; 2 if neither. */
@@ -765,49 +777,58 @@ static void drain(void)
 }
 
 /* ---- the project files ---- */
-static u32 taken(u32 b)
+/* The files' blocks are chained (the catalog's next[]): a file takes any
+ * free blocks, wherever they are, so free space never splits up. */
+static u16 fblk[MAX_BLOCKS];            /* the file being read or written, block by block */
+static u32 chain(u32 slot)              /* slot's file into fblk; its length */
 {
-    const struct cat *c=(const struct cat *)CATBUF;u32 k;
-    for(k=0;k<128;k++)if(c->ent[k].blocks && b>=c->ent[k].start && b<(u32)c->ent[k].start+c->ent[k].blocks)return 1;
-    return 0;
+    const struct cat *c=(const struct cat *)CATBUF;u32 i,b=c->ent[slot].start;
+    for(i=0;i<c->ent[slot].blocks;i++){fblk[i]=(u16)b;b=c->next[b];}
+    return c->ent[slot].blocks;
 }
-static u32 alloc(u32 need)              /* the first free run of `need` blocks */
+static u32 alloc(u32 need)              /* `need` free blocks into fblk; 0 if there are not as many */
 {
-    const struct cat *c=(const struct cat *)CATBUF;u32 b,run=0;
-    for(b=0;b<NBLK;b++){
-        if(!((c->usable[b>>3]>>(b&7u))&1u) || taken(b)){run=0;continue;}
-        if(++run==need)return b+1u-need;
-    }
-    return NONE32;
+    const struct cat *c=(const struct cat *)CATBUF;u8 *taken=STAGE;u32 k,i,b,n=0;
+    if(need>MAX_BLOCKS)return 0;
+    for(i=0;i<(NBLK+7u)/8u;i++)taken[i]=(u8)~c->usable[i];
+    for(k=0;k<128;k++)for(i=0,b=c->ent[k].start;i<c->ent[k].blocks;i++,b=c->next[b])taken[b>>3]|=(u8)(1u<<(b&7u));
+    for(b=0;b<NBLK && n<need;b++)if(!((taken[b>>3]>>(b&7u))&1u))fblk[n++]=(u16)b;
+    return n==need;
 }
 static u32 file_head(u32 slot)
 {
     const struct cent *e=&((const struct cat *)CATBUF)->ent[slot];const struct fhead *h=(const struct fhead *)HEADBUF;
-    if(!e->blocks || card_read(BLK(e->start),BYTES(struct fhead),HEADBUF))return 0;
+    if(!e->blocks || !chain(slot) || card_read(BLK(fblk[0]),BYTES(struct fhead),HEADBUF))return 0;
     return h->magic==FILE_MAGIC && h->version==2u && h->size==sizeof *h && h->slot==slot && h->seq==e->seq &&
-           h->bytes==e->bytes && sum(h,&h->crc)==h->crc;
+           h->bytes==e->bytes && h->bytes<=CHUNK*(e->blocks-1u) && sum(h,&h->crc)==h->crc;
 }
 static u32 file_rec(u32 slot,u32 k)     /* pattern k's record from the file in HEADBUF */
 {
-    const struct cent *e=&((const struct cat *)CATBUF)->ent[slot];const struct fhead *h=(const struct fhead *)HEADBUF;
-    u32 at,first,n;
-    if(!h->len[k] || h->off[k]>h->bytes || h->len[k]>h->bytes-h->off[k])return 0;
-    at=BLK(e->start+1u)+h->off[k];first=at&~511u;n=((at+h->len[k]+511u)&~511u)-first;
-    if(n>0x10000u || card_read(first,n,STAGE))return 0;
-    n=unpack(STAGE+(at-first),h->len[k],(u8 *)PREC(k),REC_ROOM);
-    return n>=REC_HEAD && n==PREC(k)->bytes && rec_valid(PREC(k)) && rec_sum(k)==h->rcrc[k];
+    const struct fhead *h=(const struct fhead *)HEADBUF;
+    u32 from,to,lead,o,blk,a,b,got=0;
+    (void)slot;                         /* fblk holds its chain (file_head) */
+    if(!h->len[k] || h->off[k]>h->bytes || h->len[k]>h->bytes-h->off[k] || h->len[k]>0x10000u-1024u)return 0;
+    from=h->off[k];to=from+h->len[k];lead=from&511u;
+    for(o=from&~511u;o<to;o=b){         /* the sectors it spans, block by block, end to end in STAGE */
+        blk=o/CHUNK;a=o%CHUNK;
+        b=(blk+1u)*CHUNK;if(b>((to+511u)&~511u))b=(to+511u)&~511u;
+        if(card_read(BLK(fblk[1u+blk])+a,b-o,STAGE+got))return 0;
+        got+=b-o;
+    }
+    o=unpack(STAGE+lead,h->len[k],(u8 *)PREC(k),REC_ROOM);
+    return o>=REC_HEAD && o==PREC(k)->bytes && rec_valid(PREC(k)) && rec_sum(k)==h->rcrc[k];
 }
 static void save_project(u32 slot)
 {
     struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;
-    u32 k,i,n,m,start,upper=0,pos=0,fill=0,b=0;
+    u32 k,i,n,m,upper=0,pos=0,fill=0,b=0;
     if(slot>=128u)return;
     if(store==STORE_SCAN){pending_save=slot+1u;return;}
     if(store!=STORE_OURS)return;
     busy++;
     gather();
     for(k=0;k<128;k++)if(PREC(k)->has)upper+=PREC(k)->bytes+PREC(k)->bytes/128u+2u;
-    if((start=alloc(1u+(upper+CHUNK-1u)/CHUNK))==NONE32){file_error=1;busy--;return;}   /* full */
+    if(!alloc(1u+(upper+CHUNK-1u)/CHUNK)){file_error=1;busy--;return;}   /* full */
     for(i=0;i<sizeof *h;i++)HEADBUF[i]=0;
     for(k=0;k<128;k++){
         if(!PREC(k)->has)continue;
@@ -816,19 +837,21 @@ static void save_project(u32 slot)
         for(i=0;i<n;i+=m){
             m=n-i<CHUNK-fill?n-i:CHUNK-fill;
             copy(STAGE+fill,PACKED+i,m);fill+=m;
-            if(fill==CHUNK){if(card_write(BLK(start+1u+b),CHUNK,STAGE)){file_error=2;busy--;return;}b++;fill=0;}
+            if(fill==CHUNK){if(card_write(BLK(fblk[1u+b]),CHUNK,STAGE)){file_error=2;busy--;return;}b++;fill=0;}
         }
         pos+=n;
     }
     if(fill){
         for(i=fill;i<((fill+511u)&~511u);i++)STAGE[i]=0;
-        if(card_write(BLK(start+1u+b),(fill+511u)&~511u,STAGE)){file_error=2;busy--;return;}
+        if(card_write(BLK(fblk[1u+b]),(fill+511u)&~511u,STAGE)){file_error=2;busy--;return;}
         b++;
     }
     h->magic=FILE_MAGIC;h->version=2;h->seq=c->seq+1u;h->slot=slot;h->bytes=pos;h->size=sizeof *h;
     h->crc=sum(h,&h->crc);
-    if(card_write(BLK(start),BYTES(struct fhead),HEADBUF)){file_error=2;busy--;return;}
-    c->ent[slot].start=(u16)start;c->ent[slot].blocks=(u16)(1u+b);c->ent[slot].seq=h->seq;c->ent[slot].bytes=pos;
+    if(card_write(BLK(fblk[0]),BYTES(struct fhead),HEADBUF)){file_error=2;busy--;return;}
+    for(i=0;i<b;i++)c->next[fblk[i]]=fblk[i+1u];
+    c->next[fblk[b]]=END_OF_FILE;
+    c->ent[slot].start=fblk[0];c->ent[slot].blocks=(u16)(1u+b);c->ent[slot].seq=h->seq;c->ent[slot].bytes=pos;
     if(cat_write()){file_error=3;busy--;return;}
     base_slot=slot;base_seq=h->seq;
     all_at(W_BASE);
@@ -920,7 +943,7 @@ static void scan_tick(void)
     }
     scan_at+=2u*CHUNK;
     if(scan_at<STORE_END)return;
-    c->magic=CAT_MAGIC;c->version=1;c->seq=0;c->size=sizeof *c;
+    c->magic=CAT_MAGIC;c->version=2;c->seq=0;c->size=sizeof *c;
     if(cat_write()){store=STORE_NO;return;}
     store=STORE_OURS;wseq=0;
     all_at(W_NONE);
