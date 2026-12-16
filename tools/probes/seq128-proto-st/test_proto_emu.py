@@ -47,8 +47,8 @@ SHADOW = 0x45dd0000
 STEP, LAST, LOOP = 0x43bd83fc, 0x43bd8416, 0x43bd853c
 NOW = 0x43bd8430
 T_IMG = SHADOW + SIZE
-RECS, REC_ROOM = 0x47420000, 0x8400   # each pattern's record: bytes, has, want[12], pad, tracks
-REC = lambda k: RECS + REC_ROOM * k
+RECS, REC_ROOM = 0x47420000, 0x8800   # each pattern's record: bytes, has, want[13], pad, tracks
+REC = lambda k: RECS + REC_ROOM * k if k < 124 else 0x45e40000 + 0x40000 + REC_ROOM * (k - 124)
 LOCKS, LOCKS_SIZE = 0x3bc5, 0x2447
 KIT = 0x41ad6134 + 2 * 0x1618  # live kit 2: Playhead's modes for pattern P
 FAKE = 0x47c00000            # the fake app, view, pattern object and its vtable
@@ -310,7 +310,7 @@ class Fake:
 
     def callee(self, name):
         p = self.p
-        self.calls.append((name, bytes(p.u.mem_read(p.s['seq128_live_half'], 12)),
+        self.calls.append((name, bytes(p.u.mem_read(p.s['seq128_live_half'], 13)),
                            bytes(p.u.mem_read(P, 0x40))))
         p.ret(1)
 
@@ -352,14 +352,14 @@ class Disk:
 
 def mkrec(rnd, cols, wants=None):
     """A record: one track per entry of `cols` (its number of lock columns)."""
-    body, has, want = b'', 0, [0] * 12
+    body, has, want = b'', 0, [0] * 13
     for t, n in enumerate(cols):
         has |= 1 << t
         want[t] = (wants or {}).get(t, 0)
         m = sum(1 << c for c in range(n)).to_bytes(9, 'little')
         body += bytes(rnd.randrange(256) for _ in range(0x400)) + bytes(71) + m
         body += bytes(rnd.randrange(255) for _ in range(128 * n))
-    return struct.pack('>IH', 20 + len(body), has) + bytes(want) + b'\0\0' + body
+    return struct.pack('>IH', 20 + len(body), has) + bytes(want) + b'\0' + body
 
 
 def store_tests(p, symbols):
@@ -403,7 +403,7 @@ def store_tests(p, symbols):
 
     # Records: each track's block, flags, the columns with a lock; the rest reads FFFFh.
     p.call('gather')
-    assert sorted(records()) == [2, 5] and p.r16(REC(2) + 4) == 3 and p.r16(REC(5) + 4) == 1
+    assert sorted(records()) == [2, 5] and p.r16(REC(2) + 4) == 3 | 1 << 12 and p.r16(REC(5) + 4) == 1
     lk = SHADOW + LOCKS + LOCKS_SIZE * 2               # a sparse track: two columns with a lock
     p.u.mem_write(lk, b'\xff' * LOCKS_SIZE); p.u.mem_write(lk + 0x2400, bytes(71))
     p.w8(lk + 0x2400 + 3, 1); p.w16(lk + 144 * 9 + 2 * 3, 0x1234); p.w16(lk + 144 * 63 + 2 * 71, 0x0042)
@@ -414,9 +414,15 @@ def store_tests(p, symbols):
     p.u.mem_write(lk, bytes(LOCKS_SIZE))
     assert p.call('track_unpack', SHADOW, 2, STAGE, n) == n and half(p, SHADOW, 2) == before
     assert p.call('track_pack', STAGE, 0x400, SHADOW, 2) == 0 and p.call('track_unpack', SHADOW, 2, STAGE, n - 1) == 0
-    # Its room: 12 tracks of 158 lanes fit; a record past the room drops columns, counted.
-    big = mkrec(rnd, [14] * 2 + [13] * 10)              # 158 lanes in 12 tracks
+    # Its room: 13 tracks (the FX track too) of 158 lanes fit, in the
+    # first 124 records and in the last four; a record past the room drops columns, counted.
+    big = mkrec(rnd, [13] * 2 + [12] * 11, {12: 128})   # 158 lanes in 13 tracks
     assert len(big) <= REC_ROOM
+    for k in (40, 123, 124, 127):
+        p.u.mem_write(REC(k), big); assert p.call('rec_valid', REC(k)) == 1
+    assert REC(123) + REC_ROOM <= 0x4784f2c0 and REC(127) + REC_ROOM <= 0x45ee0000 and REC(124) >= HEADBUF + 0x1000
+    for k in (123, 124, 127):
+        p.call('rec_empty', k)
     p.u.mem_write(REC(40), big); assert p.call('rec_valid', REC(40)) == 1
     p.w32(REC(40), len(big) - 1); assert p.call('rec_valid', REC(40)) == 0
     p.u.mem_write(REC(40), mkrec(rnd, [1], {0: 64})); assert p.call('rec_valid', REC(40)) == 0   # 64 is not past 64
@@ -607,7 +613,7 @@ def main():
     patched = lambda at: p.r16(at) == (0x4eb9 if SITES[at][0] == 0x4eb9 else 0x4ef9)
     want = lambda k, t: p.r8(REC(k) + 6 + t)
     has = lambda k, t: (p.r16(REC(k) + 4) >> t) & 1
-    assert all(want(k, t) == 0 and not has(k, t) for k in range(128) for t in range(12))
+    assert all(want(k, t) == 0 and not has(k, t) for k in range(128) for t in range(13))
 
     # The UI's sites go in at the first tick, over stock bytes only: one not
     # stock leaves all of them out.
@@ -712,6 +718,16 @@ def main():
     assert p.call('playhead_seq_set', 2, 0, 0) == 0
     p.w32(0x43bd843c, 0)
     assert all(patched(at) for at in SITES)
+    # The FX track (13th, t = 12) like the others: length, advance, its half B, then back.
+    f.track = 12
+    p.w16(P + TRACK * 12 + 0x3c9, 64)
+    assert p.call('seq128_len_set', 0, 128) == 64 and var8('st_steps_len', 12) == 128 and has(2, 12)
+    assert advance(p, P, 12, 127, 127) == (127, False) and advance(p, P, 12, 128, 128) == (0, True)
+    assert trig(p, 0x4008cf78, 0x4008cf86, 12, P, 70) == (SHADOW, 6)
+    assert trig(p, 0x4008cf78, 0x4008cf86, 12, P, 10) == (P, 10)
+    assert p.call('seq128_len_set', 0, 64) == 64 and var8('st_steps_len', 12) == 0
+    assert trig(p, 0x4008cf78, 0x4008cf86, 12, P, 70) == (P, 70)
+    f.track = 0
     GRID = FAKE + 0xa00                                           # grid recording: the other half is hidden
     p.w8(GRID + 353, 1); p.w8(GRID + 360, 1)
     p.w32(symbols['seq128_grid'], GRID)
@@ -760,8 +776,8 @@ def main():
     assert p.call('seq128_encode_call', 0, P, 0) == 1
     assert p.call('seq128_encode_call', 0, Q, 0) == 1           # another pattern: as is
     for name, live, first in f.calls[:3]:
-        assert live == bytes(12) and first == A[0][:0x40], name
-    assert f.calls[3][1] == bytes([1, 1] + [0] * 10)
+        assert live == bytes(13) and first == A[0][:0x40], name
+    assert f.calls[3][1] == bytes([1, 1] + [0] * 11)
     assert half(p, P, 0) == B[0] and p.var('bank') == 1 and var8('seq128_live_half', 1) == 1
 
     # LEDs: on pages 5..8 the PAGE key is lit; while the other half plays it blinks
@@ -843,7 +859,7 @@ def main():
     p.call('seq128_page_jump', FAKE + 0x100, 5)
     f.calls.clear()
     assert p.call('seq128_decode_call', P, 0, 0) == 1
-    assert f.calls[0][1] == bytes(12) and p.var('bank') == 0 and half(p, SHADOW, 0) == B[0]
+    assert f.calls[0][1] == bytes(13) and p.var('bank') == 0 and half(p, SHADOW, 0) == B[0]
 
     # The length back to 64 or less: the track is a stock track again, and
     # keeps its slot: past 64 again, its steps 65..128 are as they were.

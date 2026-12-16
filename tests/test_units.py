@@ -1312,7 +1312,7 @@ def test_high_ram_windows_stay_in_the_retired_blob():
     assert v['_SEQ128'] + 3 * 0x2138c <= v['_SEQ128_FILE'] and v['_SEQ128_FILE_END'] - v['_SEQ128_FILE'] == 0xa0000
     assert v['_SEQ128_FILE_END'] <= v['_CORE']
     assert v['_UPPER'] <= v['_PERFFX'] < v['_PERFFX_TAKE'] < v['_PERFFX_END'] <= v['_END']
-    assert v['_PERFFX_END'] <= v['_SEQ128_SLOTS'] and v['_SEQ128_SLOTS'] + 128 * 0x8400 <= v['_END']
+    assert v['_PERFFX_END'] <= v['_SEQ128_SLOTS'] and v['_SEQ128_SLOTS'] + 124 * 0x8800 <= v['_END']
     assert v['_PERFFX_TAKE'] - v['_PERFFX'] == v['_PERFFX_END'] - v['_PERFFX_TAKE'] == 10 * 1024**2
     assert (v['_PERFFX_TAKE'] - v['_PERFFX']) // 8 >= 3 * 4 * 96000  # two bars plus phase at 30 BPM
     sites = {int(s['addr'], 16): s.get('target') for s in

@@ -31,7 +31,7 @@ extern unsigned int playhead_seq_state;  /* PLAYHEAD_UNCHECKED, READY or REFUSED
 extern unsigned int playhead_seq_installed;
 
 /* ---- tracks longer than 64 steps (seqstep-st clients) ----
- * st_steps_len[t] (t < 12), when set, is the length track t of the pattern
+ * st_steps_len[t] (t < 13, the FX track too), when set, is the length track t of the pattern
  * st_steps_pattern counts to instead of its own (64 at most): the step order
  * works on it. st_steps_half is a register-ABI routine (d1 = a step, d7 = t,
  * a0 = the pattern -> d1 = the step in its half's image, a0 = that image;

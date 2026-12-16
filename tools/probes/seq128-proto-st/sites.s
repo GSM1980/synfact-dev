@@ -52,7 +52,7 @@ seq128_advance:
 1:      mvs.w 969(%a3),%d7
         cmpa.l st_steps_pattern,%a2
         bne.s 2f
-        cmpi.l #12,%d2
+        cmpi.l #13,%d2
         bcc.s 2f
         lea st_steps_len,%a1
         moveq #0,%d4
@@ -82,7 +82,7 @@ seq128_advance:
 seq128_pick:
         cmpa.l st_steps_pattern,%a0
         bne.s 9f
-        cmpi.l #12,%d7
+        cmpi.l #13,%d7
         bcc.s 9f
         cmpi.l #128,%d1
         bcc.s 9f
@@ -115,7 +115,7 @@ seq128_shown:
         movea.l 0x43bd8430,%a0
         cmpa.l st_steps_pattern,%a0
         bne.s 9f
-        cmpi.l #12,%d0
+        cmpi.l #13,%d0
         bcc.s 9f
         lea st_steps_len,%a0
         tst.b (%a0,%d0.l)

@@ -56,6 +56,7 @@ typedef unsigned int u32;typedef unsigned short u16;typedef unsigned char u8;
 #define PATTERNS 0x40a39b34u
 #define PATTERN_SIZE 0x2138cu
 #define TRACK_SIZE 0x499u
+#define TRACKS 13u                      /* the 12 audio tracks and the FX track */
 #define LOCKS_AT 0x3bc5u                /* 13 lock areas of 2447h: 64 rows of 144, 71 lane flags */
 #define LOCKS_SIZE 0x2447u
 #define HEADER_AT 0x21360u
@@ -67,11 +68,15 @@ typedef unsigned int u32;typedef unsigned short u16;typedef unsigned char u8;
  * have steps 65..128, then each such track: its 3C0h + 40h block bytes, its
  * 71 lane flags, a map of the lock columns kept (72 bits) and those columns,
  * 64 steps each. A column with no lock on any step is not kept: it reads
- * FFFFh. 158 lanes in 12 tracks fit; nothing is capped by the room. */
-struct prec {u32 bytes;u16 has;u8 want[12];u16 pad;};
-#define REC_ROOM 0x8400u
+ * FFFFh. 158 lanes in the 13 tracks fit; nothing is capped by the room.
+ * The last four records are in the store's buffer area (the first 124 fill
+ * ST_HIGH_RAM_SEQ128_SLOTS). */
+struct prec {u32 bytes;u16 has;u8 want[TRACKS];u8 pad;};
+#define REC_ROOM 0x8800u
 #define REC_HEAD ((u32)sizeof(struct prec))
-#define PREC(k) ((struct prec *)(ST_HIGH_RAM_SEQ128_SLOTS+REC_ROOM*(k)))
+#define REC_LOW 124u
+#define PREC(k) ((struct prec *)((k)<REC_LOW?ST_HIGH_RAM_SEQ128_SLOTS+REC_ROOM*(k):\
+    ST_HIGH_RAM_SEQ128_FILE+0x40000u+REC_ROOM*((k)-REC_LOW)))
 #define TRACK_FIXED 0x450u              /* 400h block bytes, 71 lane flags, 9 map bytes */
 #define NONE32 0xffffffffu
 #define BLOCK(p,t) ((u8 *)(p)+TRACK_SIZE*(t))
@@ -98,8 +103,8 @@ extern u32 st_steps_use_halves(u32 on),st_steps_played(u32 t);
 #define seq128_pattern st_steps_pattern
 #define seq128_len st_steps_len
 /* Read by sites.s. */
-volatile u32 seq128_route[24];
-u8 seq128_live_half[12];
+volatile u32 seq128_route[2*TRACKS];
+u8 seq128_live_half[TRACKS];
 u32 seq128_grid;                        /* the object 400c2f02 reads (grid recording) */
 #define GRID_LAST ((volatile u8 *)0x443dabfcu)   /* 400c2f12's last reading of it */
 
@@ -239,13 +244,13 @@ static void swap(u32 t)
 static void bank_set(u32 h)
 {
     u32 t;
-    for(t=0;t<12;t++)if(seq128_len[t] && seq128_live_half[t]!=h)swap(t);
+    for(t=0;t<TRACKS;t++)if(seq128_len[t] && seq128_live_half[t]!=h)swap(t);
     bank=h;
 }
 static u32 swapped_any(void)
 {
     u32 t;
-    for(t=0;t<12;t++)if(seq128_live_half[t])return 1;
+    for(t=0;t<TRACKS;t++)if(seq128_live_half[t])return 1;
     return 0;
 }
 static void back_to_64(u32 at,u32 t){volatile u8 *c=(volatile u8 *)at+t;if(*c>=64 && *c<128)*c=(u8)(*c-64);}
@@ -308,8 +313,8 @@ static u32 track_unpack(u8 *img,u32 t,const u8 *s,u32 n)
 static u32 rec_valid(const struct prec *r)
 {
     u32 t,n=REC_HEAD,c,m;const u8 *map;
-    if(r->bytes<REC_HEAD || r->bytes>REC_ROOM || r->has>=(1u<<12) || r->pad)return 0;
-    for(t=0;t<12;t++){
+    if(r->bytes<REC_HEAD || r->bytes>REC_ROOM || r->has>=(1u<<TRACKS) || r->pad)return 0;
+    for(t=0;t<TRACKS;t++){
         if(r->want[t]>128u || (r->want[t] && (r->want[t]<=64u || !(r->has&(1u<<t)))))return 0;
         if(!(r->has&(1u<<t)))continue;
         if(n+TRACK_FIXED>r->bytes)return 0;
@@ -324,7 +329,7 @@ static void rec_empty(u32 k)
 {
     struct prec *r=PREC(k);u32 t;
     r->bytes=REC_HEAD;r->has=0;r->pad=0;
-    for(t=0;t<12;t++)r->want[t]=0;
+    for(t=0;t<TRACKS;t++)r->want[t]=0;
     rec_crc[k]=rec_sum(k);
 }
 /* Pattern k's record from S, or from the live pattern for the halves it holds. */
@@ -333,7 +338,7 @@ static void rec_put(u32 k)
     struct prec *r=PREC(k);u8 *d=(u8 *)r+REC_HEAD;u32 t,n,room=REC_ROOM-REC_HEAD;
     u32 live=(u32)seq128_pattern==PATTERNS+PATTERN_SIZE*k;
     flux=k;
-    for(t=0;t<12;t++){
+    for(t=0;t<TRACKS;t++){
         if(!(r->has&(1u<<t)))continue;
         n=track_pack(d,room,live && seq128_live_half[t]?(const u8 *)seq128_pattern:S,t);
         if(!n){r->has&=(u16)~(1u<<t);r->want[t]=0;rec_dropped++;continue;}
@@ -346,7 +351,7 @@ static void rec_put(u32 k)
 static void rec_get(u32 k)              /* into S */
 {
     struct prec *r=PREC(k);const u8 *s=(const u8 *)r+REC_HEAD;u32 t,n,left=r->bytes-REC_HEAD;
-    for(t=0;t<12;t++){
+    for(t=0;t<TRACKS;t++){
         if(!(r->has&(1u<<t)))continue;
         n=track_unpack(S,t,s,left);
         if(!n){r->has&=(u16)((1u<<t)-1u);break;}       /* cannot happen: records are checked */
@@ -382,13 +387,13 @@ static u32 mine(u32 *t)                 /* the active track, of the playing patt
     void *model;u32 p;
     if(!seq128_pattern)return 0;
     p=edited(&model,t);
-    return p==seq128_pattern && *t<12 && can(p);
+    return p==seq128_pattern && *t<TRACKS && can(p);
 }
 static u32 active(void *model,u32 *t)  /* a 128 track is the active one */
 {
     if(!mine(t))return 0;
     if(model)*t=(u32)fw_track(model);
-    return *t<12 && seq128_len[*t];
+    return *t<TRACKS && seq128_len[*t];
 }
 static u32 pages(u32 t){return (seq128_len[t]+15u)/16u;}
 static void show(void *model,u32 vp)
@@ -410,9 +415,9 @@ static void apply(void)
 {
     u8 *L=(u8 *)seq128_pattern;struct prec *e=PREC(index_of((u32)L));
     u32 t,ok=can((u32)L),any=0,w;
-    for(t=0;t<12;t++)if(ok && e->want[t])any=1;
+    for(t=0;t<TRACKS;t++)if(ok && e->want[t])any=1;
     if(any && !seq_sites(1))ok=0;
-    for(t=0;t<12;t++){
+    for(t=0;t<TRACKS;t++){
         w=ok?e->want[t]:0u;
         if(w && !seq128_len[t])track_on(t,w);
         else if(!w && seq128_len[t])track_off(t,1);
@@ -499,7 +504,7 @@ int seq128_led_track(u32 track,u32 mgr,int playing,u32 phase)
 u32 seq128_mirror_src(u32 src)
 {
     u8 *L=(u8 *)seq128_pattern;u32 t;
-    if(!L || src<(u32)L || src>=(u32)BLOCK(L,12))return src;
+    if(!L || src<(u32)L || src>=(u32)BLOCK(L,TRACKS))return src;
     t=(src-(u32)L)/TRACK_SIZE;
     if(src!=(u32)BLOCK(L,t) || !seq128_live_half[t])return src;
     copy(BLOCK(S,t)+0x3c0u,BLOCK(L,t)+0x3c0u,0x18u);   /* the settings the mirror writes */
@@ -510,7 +515,7 @@ u32 seq128_matrix_check(u32 m){return seq128_pattern_check(m-LOCKS_AT);}
 u32 seq128_update_check(u32 t,u32 m)
 {
     if(!seq128_pattern || m-LOCKS_AT!=seq128_pattern)return 0;
-    if(t<12 && seq128_live_half[t])return 1;    /* a lane of steps 65..128: not in the image */
+    if(t<TRACKS && seq128_live_half[t])return 1;    /* a lane of steps 65..128: not in the image */
     return swapped_any() ? 2 : 0;
 }
 u32 seq128_decode_check(u32 p)
@@ -530,7 +535,7 @@ static void pattern_leave(void)
     if(!seq128_pattern)return;
     moving++;
     bank_set(0);
-    for(t=0;t<12;t++)if(seq128_len[t])track_off(t,1);
+    for(t=0;t<TRACKS;t++)if(seq128_len[t])track_off(t,1);
     rec_put(index_of(seq128_pattern));
     seq128_pattern=0;
     moving--;
@@ -539,7 +544,7 @@ static void pattern_enter(u32 p)
 {
     u32 t;
     moving++;
-    for(t=0;t<12;t++)seq128_live_half[t]=0;
+    for(t=0;t<TRACKS;t++)seq128_live_half[t]=0;
     rec_get(index_of(p));
     bank=0;entered=0;swaps=0;seq128_grid=0;
     seq128_pattern=p;
@@ -589,7 +594,7 @@ static void pattern_enter(u32 p)
 #define OLD_END 0x04fa0000u             /* 0.9's zone */
 #define BUDGET 32u                      /* chunks per power-off: 1 MiB */
 #define DRAIN_AT 12u
-#define BUF ((u8 *)ST_HIGH_RAM_SEQ128_FILE)
+#define BUF ((u8 *)ST_HIGH_RAM_SEQ128_FILE)   /* 40000h on: the last four records */
 #define STAGE BUF                       /* 64 KiB: reads, the scan, a file on its way */
 #define PACKED (BUF+0x10000u)           /* 64 KiB: a record packed */
 #define CATBUF (BUF+0x20000u)
@@ -864,7 +869,7 @@ static void save_project(u32 slot)
 static void forget(void)
 {
     u32 t,sr=seq128_lock();
-    for(t=0;t<12;t++){
+    for(t=0;t<TRACKS;t++){
         if(seq128_len[t]){back_to_64(STEP_AT,t);back_to_64(LAST_AT,t);back_to_64(LOOP_AT,t);}
         seq128_len[t]=0;seq128_live_half[t]=0;route(t,0,0);route(t,1,0);
     }
@@ -967,10 +972,10 @@ static void follow(void)
     if(p!=seq128_pattern){pattern_leave();if(a_pattern(p))pattern_enter(p);}
     if(!seq128_pattern)return;
     apply();
-    for(t=0;t<12;t++)if(seq128_len[t])shared_copy(S,(const u8 *)seq128_pattern,t);
+    for(t=0;t<TRACKS;t++)if(seq128_len[t])shared_copy(S,(const u8 *)seq128_pattern,t);
     if(!bank)return;
     p=edited(&model,&t);
-    if(p!=seq128_pattern || t>=12 || !seq128_len[t]){bank_set(0);return;}
+    if(p!=seq128_pattern || t>=TRACKS || !seq128_len[t]){bank_set(0);return;}
     if(4u+(u32)fw_page(model)>=pages(t))fw_set_page(model,(int)((pages(t)-1u)%4u));
 }
 

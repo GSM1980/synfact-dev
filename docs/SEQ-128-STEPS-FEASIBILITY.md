@@ -632,8 +632,10 @@ lo que respeta ahora:
   `ST_HIGH_RAM_SEQ128_SLOTS`): las longitudes, qué pistas tienen pasos
   65–128 y, por cada una, sus bytes de bloque, sus 71 marcas de carril y
   solo las columnas de locks que tienen algún lock (64 pasos × 2 B). Es
-  exacto (una columna sin locks se lee FFFFh) y caben 12 pistas con 158
-  carriles.
+  exacto (una columna sin locks se lee FFFFh) y caben las 13 pistas (la de
+  FX también) con 158 carriles. Registros de 8800h: los 124 primeros en
+  `ST_HIGH_RAM_SEQ128_SLOTS`, los 4 últimos en la zona de búferes del
+  almacén (`ST_HIGH_RAM_SEQ128_FILE` + 40000h).
 - **eMMC:** un almacén compartido con catálogo A/B. `03500000` tabla de
   trabajo (A/B), `03510000` copia de trabajo (dos copias de 64 KiB por
   patrón, 16 MiB), `04510000` catálogo (A/B), `04520000..0f000000` ficheros

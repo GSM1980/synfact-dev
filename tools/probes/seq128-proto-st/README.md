@@ -11,7 +11,8 @@ across pattern changes, in a working copy on the eMMC that the power-off
 writes after the stock's own state (step 4b), so a power-off without saving
 keeps them as the stock keeps steps 1..64, and in a file per project, saved
 and loaded with the project (step 4c, core 2.17). Nothing is capped below
-the stock: every track of all 128 patterns may be 128 steps long. The stock
+the stock: every track of all 128 patterns, the FX track too (13 tracks),
+may be 128 steps long. The stock
 keeps and saves steps 1..64 as always.
 
 ## The store on the eMMC (steps 4b and 4c)
@@ -68,7 +69,7 @@ cut leaves the one before whole.
 
 **Space.** A record holds a pattern's tracks past 64: each takes 1104 B and
 128 B per lock column with a lock. A normal 128-step pattern takes a few KB;
-12 tracks with 158 lanes, 33 KB. Packed, a project's file is its records;
+13 tracks with 158 lanes, 34 KB. Packed, a project's file is its records;
 the 171 MiB hold every project in normal use, and about 40 with all 128
 patterns at 128 steps and 158 lanes per half.
 
@@ -124,7 +125,9 @@ S belongs to the playing pattern. Each of the 128 patterns has a record of
 which tracks have steps 65..128, and each such track: its block bytes, its
 71 lane flags, a map of the lock columns kept and those columns (64 steps
 each). A column with no lock on any step is not kept and reads FFFFh, so
-the record is exact; 12 tracks with 158 lanes fit. When another pattern
+the record is exact; the 13 tracks with 158 lanes fit (records of 8800h:
+the first 124 at `ST_HIGH_RAM_SEQ128_SLOTS`, the last four in the store's
+buffer area at `ST_HIGH_RAM_SEQ128_FILE` + 40000h). When another pattern
 plays, S goes back to its record and the new one's comes in; a counter past
 64 goes on from the same step of the first half. The records are cleared at
 boot, then read from the eMMC.

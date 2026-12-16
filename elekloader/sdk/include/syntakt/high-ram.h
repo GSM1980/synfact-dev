@@ -29,8 +29,10 @@
                                               * the prototype uses two). */
 #define ST_HIGH_RAM_SEQ128_FILE 0x45e40000u  /* the eMMC store's buffers: reads, a
                                               * record packed, the catalog, the
-                                              * working table, a file's header,
-                                              * 640 KiB, up to ... */
+                                              * working table, a file's header
+                                              * (40000h on: the last four
+                                              * patterns' records), 640 KiB,
+                                              * up to ... */
 #define ST_HIGH_RAM_SEQ128_FILE_END 0x45ee0000u /* Unowned up to ... */
 #define ST_HIGH_RAM_CORE 0x46000000u         /* ... the resident core, then */
 #define ST_HIGH_RAM_UPPER 0x46020000u        /* end of resident core */
@@ -38,8 +40,8 @@
 #define ST_HIGH_RAM_PERFFX_TAKE 0x46a20000u  /* 10 MiB frozen take */
 #define ST_HIGH_RAM_PERFFX_END 0x47420000u   /* then */
 #define ST_HIGH_RAM_SEQ128_SLOTS 0x47420000u /* steps 65..128 of every pattern, a
-                                              * record of 8400h B for each of the
-                                              * 128 (all 12 tracks, 158 lanes),
-                                              * up to ... */
+                                              * record of 8800h B for each of the
+                                              * first 124 (all 13 tracks, 158
+                                              * lanes), up to ... */
 #define ST_HIGH_RAM_END 0x4784f2c0u          /* ... the retired blob's end */
 #endif

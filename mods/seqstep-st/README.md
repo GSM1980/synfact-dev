@@ -15,7 +15,8 @@ The native builder includes it once, before its first client
 The sequencer keeps counting forwards, as stock; each site hands on what the
 clients make of that count, in this order:
 
-1. **The length.** A track of `st_steps_pattern` with `st_steps_len[t]` set
+1. **The length.** A track of `st_steps_pattern` (any of the 13, the FX track
+   too) with `st_steps_len[t]` set
    counts to that length (up to 128); any other track to its stock length.
 2. **The order.** Playhead's mode for the track (`playhead_step`,
    `seq-direction.c`) maps the count to the step it plays, over that length.

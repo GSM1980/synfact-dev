@@ -112,7 +112,7 @@ static u32 below(u32 n){return ((random32()>>16)*n)>>16;}   /* 0..n-1 */
 static u32 track_length(const u8 *pattern,u32 t)
 {
     int n;
-    if((u32)pattern==st_steps_pattern && t<12 && st_steps_len[t])return st_steps_len[t];
+    if((u32)pattern==st_steps_pattern && t<13 && st_steps_len[t])return st_steps_len[t];
     n=pattern[0x21379]?*(const short *)(pattern+0x499*t+969):*(const short *)(pattern+0x21374);
     return n>0?(u32)n:1u;
 }
