@@ -1,26 +1,39 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * SY ACID's voice (engine.h). Signals inside are Q14 (16384 = 1.0) held in
- * 32-bit integers, so every product below stays under 2^31.
+ * SY ACID's voice (engine.h). The oscillator works in Q14 (16384 = 1.0);
+ * the filter and the high-passes in Q22, multiplied by Q15 coefficients in
+ * two halves (mul15), so every product stays under 2^31.
  */
 #include "engine.h"
 #include "tables.h"
 
-#define ONE 16384
-/* The accent's fixed short decay (the 303 forces the MEG to its minimum). */
-#define ACID_ACCENT_DECAY 24u
-/* Accent capacitor: charges faster than it leaks, per block, as shifts. */
-#define ACID_CAP_CHARGE 5
-#define ACID_CAP_LEAK 9
+#define ONE14 16384
+#define VCA_ATTACK_BLOCKS 5u          /* 3.3 ms */
 
 static acid_s32 clamp(acid_s32 x, acid_s32 lo, acid_s32 hi)
 {
     return x < lo ? lo : x > hi ? hi : x;
 }
 
+static acid_u32 knob(acid_u32 x)
+{
+    return x > 127u ? 127u : x;
+}
+
+/* x * c / 2^15 for |x| < 2^25 and 0 <= c < 2^15, keeping the low bits. */
+static acid_s32 mul15(acid_s32 x, acid_s32 c)
+{
+    return (((x >> 10) * c) >> 5) + (((x & 1023) * c) >> 15);
+}
+
+/* x * k / 2^12 for |x| < 2^25 and 0 <= k < 2^14. */
+static acid_s32 mul12(acid_s32 x, acid_s32 k)
+{
+    return (((x >> 10) * k) >> 2) + (((x & 1023) * k) >> 12);
+}
+
 acid_u32 acid_increment(acid_s32 pitch8)
 {
     acid_s32 fine, octave;
-    acid_u32 index;
     /* MIDI 0 .. 131.9 (the table's top octave starts at 120). */
     pitch8 = clamp(pitch8, 0, 132 * 256 - 1);
     fine = pitch8 >> 4;                    /* 1/16 semitones */
@@ -29,8 +42,7 @@ acid_u32 acid_increment(acid_s32 pitch8)
         fine += 12 * 16;
         octave++;
     }
-    index = (acid_u32)(fine - 120 * 16);
-    return acid_pitch_top[index] >> octave;
+    return acid_pitch_top[fine - 120 * 16] >> octave;
 }
 
 void acid_init(struct acid_voice *v)
@@ -39,17 +51,19 @@ void acid_init(struct acid_voice *v)
     v->phase = 0;
     v->pitch = 60 << 8;
     v->meg = 0;
+    v->vca = 0;
+    v->attack = 0;
     v->cap = 0;
     v->accented = 0;
     v->sounding = 0;
     for (i = 0; i < 4; i++)
-        v->y[i] = 0;
-    v->g = 0;
+        v->s[i] = 0;
+    v->fb = v->hin = v->hout = v->osc = 0;
     v->gain = 0;
 }
 
 /* The polyBLEP residual for a phase t (Q16) within one increment dt (Q16) of
- * a step, with inv = 0xffffffff / dt. Returns Q14, in [-ONE, ONE]. */
+ * a step, with inv = 0xffffffff / dt. Returns Q14, in [-ONE14, ONE14]. */
 static acid_s32 blep(acid_u32 t, acid_u32 dt, acid_u32 inv)
 {
     acid_s32 x;
@@ -64,13 +78,6 @@ static acid_s32 blep(acid_u32 t, acid_u32 dt, acid_u32 inv)
     return 0;
 }
 
-/* diff x g / 2^15 for a Q22 difference (|diff| < 2^25) and g < 2^15,
- * split so that no product passes 2^31 and the low bits are kept. */
-static acid_s32 stage(acid_s32 diff, acid_s32 g)
-{
-    return (((diff >> 10) * g) >> 5) + (((diff & 1023) * g) >> 15);
-}
-
 /* Cubic soft clip on [-2, 2] (Q14 = +-32768): slope 1 at 0, flat at the ends. */
 static acid_s32 soft(acid_s32 u)
 {
@@ -80,72 +87,99 @@ static acid_s32 soft(acid_s32 u)
     return u - ((c * 21845) >> 16);       /* u - u^3 / 12 */
 }
 
+/* A trapezoidal one-pole low-pass step (Q22): returns the low-pass of x. */
+static acid_s32 tpt(acid_s32 *s, acid_s32 x, acid_s32 g)
+{
+    acid_s32 v = mul15(x - *s, g), y = v + *s;
+    *s = y + v;
+    return y;
+}
+
 void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
 {
-    acid_u32 inc, dt, inv, g0, g1, gain0, gain1, i, wave, k, drive, decay;
-    acid_s32 note, target, a;
+    acid_u32 inc, dt, inv, gain0, gain1, i, wave, drive, coef, charge;
+    acid_s32 note, a, g, g2, g4, c1, c2, c3, c4, k, kh, d, meg14;
 
-    /* A new note: the pitch jumps and the envelope restarts, unless it
-     * slides in from a sounding note (legato: glide, no restart). */
+    /* A new note: the pitch jumps and both envelopes restart, unless it
+     * slides in from a sounding note (legato: glide, nothing restarts). */
     if (in->trig) {
         if (!(in->slide && v->sounding)) {
             v->pitch = in->pitch;
             v->meg = 1u << 30;
+            v->attack = VCA_ATTACK_BLOCKS;
             v->accented = in->accented;
-        } else if (in->accented && !v->accented) {
+        } else if (in->accented) {
             v->accented = 1;
         }
         v->sounding = 1;
     }
-    /* Glide: a one-pole move towards the target, per block. SLD 0 is
-     * instant; 127 takes about 400 ms. */
-    target = in->pitch;
-    if (in->slide && in->slide_time) {
-        acid_s32 shift = 1 + (acid_s32)(in->slide_time >> 4);   /* 1..8 */
-        acid_s32 step = (target - v->pitch) >> shift;
-        if (step == 0)
-            v->pitch = target;
-        else
-            v->pitch += step;
+    if (!v->sounding)
+        return;
+
+    /* Glide: an RC towards the target, per block (the 303's is about 60 ms). */
+    if (in->slide) {
+        coef = acid_slide[knob(in->slide_time)];
+        v->pitch = in->pitch + (((v->pitch - in->pitch) * (acid_s32)(coef >> 1)) >> 15);
     } else {
-        v->pitch = target;
+        v->pitch = in->pitch;
     }
 
-    /* The MEG: exponential decay per block; an accented note uses the short one. */
-    decay = v->accented ? ACID_ACCENT_DECAY : (in->decay > 127u ? 127u : in->decay);
-    v->meg = (v->meg >> 14) * acid_decay[decay];             /* Q16 x Q16 -> Q32 >> 2 = Q30 */
+    /* The MEG decays; an accented note uses the short decay. */
+    coef = v->accented ? ACID_ACCENT_DECAY : acid_decay[knob(in->decay)];
+    v->meg = (v->meg >> 16) * coef;                         /* Q14 x Q16 = Q30 */
+    meg14 = (acid_s32)(v->meg >> 16);
 
-    /* The accent capacitor follows MEG x ACC: quick to charge, slow to leak,
-     * so a run of accents climbs. */
-    a = v->accented ? (acid_s32)(((v->meg >> 16) * (in->accent > 127u ? 127u : in->accent)) >> 7) : 0;
+    /* The VCA: a short linear attack, then a slow decay. */
+    if (v->attack) {
+        v->vca += ((1u << 30) - v->vca) / v->attack;
+        v->attack--;
+    } else {
+        v->vca = (v->vca >> 16) * ACID_VCA_DECAY;              /* Q14 x Q16 = Q30 */
+    }
+
+    /* The accent capacitor follows MEG x ACC; the resonance slows it. */
+    a = v->accented ? (meg14 * (acid_s32)knob(in->accent)) >> 7 : 0;
+    charge = 4u + knob(in->reso) * 3u / 127u;
     if (a > v->cap)
-        v->cap += (a - v->cap) >> ACID_CAP_CHARGE;
+        v->cap += (a - v->cap) >> charge;
     else
-        v->cap += (a - v->cap) >> ACID_CAP_LEAK;
+        v->cap += (a - v->cap) >> (charge + 2u);
 
-    /* Cutoff as a note number: CUT spans note 24..120, ENV MOD adds up to
-     * 60 semitones of MEG, the accent capacitor up to 24 more. */
-    note = (24 << 8) + (acid_s32)(in->cutoff > 127u ? 127u : in->cutoff) * 192;
-    note += (acid_s32)(((v->meg >> 16) * (in->envmod > 127u ? 127u : in->envmod)) >> 7) * 60 >> 6;
-    note += v->cap * 24 >> 6;
+    /* Cutoff as a note number. CUT sets the base (G3 .. C#7); ENV MOD
+     * lowers it by up to 10 semitones and sweeps up to 50 above it with the
+     * MEG; the accent capacitor adds up to 30 more. */
+    note = (55 << 8) + (acid_s32)knob(in->cutoff) * 85;
+    note -= (acid_s32)knob(in->envmod) * 20;
+    note += ((meg14 * (acid_s32)knob(in->envmod)) >> 7) * 50 >> 6;
+    note += v->cap * 30 >> 6;
     note = clamp(note, 0, 135 * 256 - 1);
     {
         acid_u32 n = (acid_u32)note >> 8, f = (acid_u32)note & 255u;
-        g1 = acid_cutoff_g[n] + (((acid_cutoff_g[n + 1 > 135u ? 135u : n + 1] - acid_cutoff_g[n]) * f) >> 8);
+        acid_u32 n1 = n + 1 > 135u ? 135u : n + 1;
+        g = (acid_s32)acid_cutoff_g[n] + ((((acid_s32)acid_cutoff_g[n1] - (acid_s32)acid_cutoff_g[n]) * (acid_s32)f) >> 8);
     }
-    g0 = v->g ? v->g : g1;
-    v->g = g1;
-    /* Resonance: feedback 0 .. 3.9 (Q12). */
-    k = (in->reso > 127u ? 127u : in->reso) * 126u;
-    /* Output gain, Q12: LEV, then up to +3.5 dB from the accent capacitor. */
-    gain1 = ((in->level > 127u ? 127u : in->level) * 4096u) / 127u;
-    gain1 += (gain1 * (acid_u32)v->cap) >> 15;
-    /* Make up some of the level the resonance takes (up to +3.5 dB). */
-    gain1 += (gain1 * k) >> 15;
-    gain0 = v->sounding && v->gain ? v->gain : gain1;
+    /* The four stages' coefficients, and the loop solved for its input:
+     * y4 = G^4 u + S;  u = (x - k H (S - fb)) / (1 + k H G^4). */
+    g2 = (g * g) >> 15;
+    g4 = (g2 * g2) >> 15;
+    c4 = 32768 - g;
+    c3 = (g * c4) >> 15;
+    c2 = (g * c3) >> 15;
+    c1 = (g * c2) >> 15;
+    k = (acid_s32)knob(in->reso) * 126;                       /* Q12, 0 .. 3.9 */
+    kh = (k * (32768 - (acid_s32)ACID_G_FEEDBACK_HP)) >> 15;   /* Q12 */
+    d = (acid_s32)((4096u << 15) / (acid_u32)(4096 + ((kh * g4) >> 15)));   /* Q15 */
+    if (d > 32767)
+        d = 32767;
+
+    /* Output gain, Q12: LEV x VCA, up to +9.5 dB from the accent capacitor,
+     * and up to +3.5 dB to make up what the resonance takes. */
+    gain1 = (knob(in->level) * 4096u) / 127u;
+    gain1 = (gain1 * (v->vca >> 16)) >> 14;
+    gain1 += (gain1 * (acid_u32)v->cap) >> 13;
+    gain1 += (gain1 * (acid_u32)k) >> 15;
+    gain0 = v->gain ? v->gain : gain1;
     v->gain = gain1;
-    if (!v->sounding)
-        return;
 
     inc = acid_increment(v->pitch);
     dt = inc >> 16;
@@ -153,36 +187,42 @@ void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
         dt = 1;
     inv = 0xffffffffu / dt;
     wave = in->wave < ACID_WAVES ? in->wave : ACID_SAW;
-    drive = 4096u + (in->drive > 127u ? 127u : in->drive) * 96u;  /* Q12: 1 .. 4 */
+    drive = 4096u + knob(in->drive) * 96u;                    /* Q12: 1 .. 4 */
 
     for (i = 0; i < ACID_BLOCK; i++) {
         acid_u32 t = v->phase >> 16;
-        acid_s32 x, u, g, out, gain;
+        acid_s32 x, u, s, y, out, gain;
         if (wave == ACID_SAW) {
-            x = (acid_s32)t - 32768;          /* -1 .. 1 in Q15, as Q14 x2 */
-            x >>= 1;
+            x = ((acid_s32)t - 32768) >> 1;
             x -= blep(t, dt, inv);
         } else if (wave == ACID_SQUARE) {
-            x = t < 32768u ? ONE : -ONE;
+            x = t < 32768u ? ONE14 : -ONE14;
             x += blep(t, dt, inv);
             x -= blep((t + 32768u) & 65535u, dt, inv);
         } else {
             x = (acid_s32)t - 32768;
-            x = (x < 0 ? -x : x) - 16384;      /* triangle, Q14 */
+            x = (x < 0 ? -x : x) - ONE14;
         }
         v->phase += inc;
-        /* Drive into the filter (soft-clipped), then four one-pole stages
-         * with the fourth's output fed back through the soft clip. */
-        x = soft((x * (acid_s32)drive) >> 12);
-        g = (acid_s32)(g0 + (((acid_s32)(g1 - g0) * (acid_s32)i) >> 5));
-        u = soft(x - (((v->y[3] >> 8) * (acid_s32)k) >> 12)) << 8;
-        v->y[0] += stage(u - v->y[0], g);
-        v->y[1] += stage(v->y[0] - v->y[1], g);
-        v->y[2] += stage(v->y[1] - v->y[2], g);
-        v->y[3] += stage(v->y[2] - v->y[3], g);
-        out = clamp(v->y[3] >> 6, -131071, 131071);                 /* Q16 */
+        /* Drive (soft-clipped), rounded edges, then the input coupling's high-pass. */
+        x = soft((x * (acid_s32)drive) >> 12) << 8;            /* Q22 */
+        x = tpt(&v->osc, x, ACID_G_OSC_LP);
+        x -= tpt(&v->hin, x, ACID_G_INPUT_HP);
+        /* The filter: solve for the stages' input, clip it softly, run the
+         * stages, then the feedback path's high-pass. */
+        s = mul15(v->s[0], c1) + mul15(v->s[1], c2) + mul15(v->s[2], c3) + mul15(v->s[3], c4);
+        u = mul15(x - mul12(s - v->fb, kh), d);
+        u = soft(u >> 8) << 8;
+        y = tpt(&v->s[0], u, g);
+        y = tpt(&v->s[1], y, g);
+        y = tpt(&v->s[2], y, g);
+        y = tpt(&v->s[3], y, g);
+        tpt(&v->fb, y, ACID_G_FEEDBACK_HP);
+        /* The output coupling's high-pass, then the gain. */
+        y -= tpt(&v->hout, y, ACID_G_OUTPUT_HP);
+        out = clamp(y >> 6, -131071, 131071);                   /* Q16 */
         gain = (acid_s32)(gain0 + (((acid_s32)(gain1 - gain0) * (acid_s32)i) >> 5));
-        /* Q16 x Q12 = Q28: 1.0 sits at -12 dB below the Q30 full scale. */
+        /* Q16 x Q12 = Q28: 1.0 sits 12 dB below the Q30 full scale. */
         acc[i] += clamp(out * gain, 1 - (1 << 30), (1 << 30) - 1);
     }
 }

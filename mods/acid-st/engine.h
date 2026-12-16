@@ -2,15 +2,23 @@
  * SY ACID's voice: a 303-style monophonic synth in portable integer C, with
  * no firmware calls. The AUDIO glue (audio.c) and the host test
  * (tests/test_acid_st.py) both build this file. No FPU, no 64-bit
- * arithmetic, two divisions per block and none per sample.
+ * arithmetic, a few divisions per block and none per sample.
  *
- * Signal path: oscillator (band-limited saw or square, or triangle) ->
- * drive -> four-pole resonant low-pass with a soft-clipped feedback path ->
- * accent gain -> output. The filter envelope (the 303's MEG) decays from
- * each new note; an accented note forces its decay short, and its level,
- * smoothed by a slow "accent capacitor", pushes both the cutoff and the gain.
- * Accents close together do not let the capacitor discharge, so their sweep
- * rises from note to note, as on the original circuit.
+ * Signal path, after the 303's: oscillator (band-limited saw or square, or
+ * triangle) -> drive -> a gentle low-pass that rounds its edges (5 kHz) ->
+ * the input coupling's high-pass (44 Hz) -> a
+ * four-pole low-pass solved without a delay in its loop (trapezoidal
+ * stages), whose resonance feedback passes a high-pass at 150 Hz, as the
+ * 303's does (so the bass stays under the resonance) -> the VCA envelope
+ * (3 ms attack, slow decay) and the accent's gain -> the output coupling's
+ * high-pass (24 Hz).
+ *
+ * The filter envelope (the MEG) decays from each new note; ENV MOD sweeps
+ * the cutoff up with it and lowers its base, as the original's does. An
+ * accented note forces the decay short, and its level, smoothed by the
+ * accent capacitor, pushes the cutoff and the gain. The resonance also slows
+ * that capacitor (on the 303 one pot does both), so with high resonance
+ * accents close together climb in a "wow".
  */
 #ifndef ACID_ENGINE_H
 #define ACID_ENGINE_H
@@ -34,11 +42,14 @@ struct acid_voice {
     acid_u32 phase;            /* oscillator phase, 2^32 = one cycle */
     acid_s32 pitch;            /* current (gliding) pitch, Q8 semitones */
     acid_u32 meg;              /* filter envelope, Q30 */
+    acid_u32 vca;              /* VCA envelope, Q30 */
+    acid_u32 attack;           /* blocks left in the VCA's attack */
     acid_s32 cap;              /* accent capacitor, Q14 */
     acid_u32 accented;         /* the sounding note is accented */
     acid_u32 sounding;         /* a note has started since init */
-    acid_s32 y[4];             /* filter stages, Q22 */
-    acid_u32 g;                /* last block's filter coefficient, Q15 */
+    acid_s32 s[4];             /* the low-pass stages' states, Q22 */
+    acid_s32 fb, hin, hout;    /* the three high-passes' states, Q22 */
+    acid_s32 osc;              /* the oscillator's rounding low-pass, Q22 */
     acid_u32 gain;             /* last block's output gain, Q12 */
 };
 
