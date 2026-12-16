@@ -145,6 +145,15 @@ PROJECT while the transfer holds it waits for the next UI tick.
   file), so it survives a power-off; the stock forgets its mask at boot and
   keeps only its tables. PAGE + TRIG 9..12 on a pattern with no track past
   64 is the stock's.
+- **Live recording (0.15):** trigs, notes and knob locks recorded live
+  land in the half that plays. While the stock records live (playing, live
+  recording on), each 128 track holds in the live pattern the half that
+  plays, so every stock path writes into it; a trig's record message carries
+  its real step (0..127) and the recorder loads that half first, so a trig
+  quantized across steps 64/65 lands right too. When live recording stops,
+  the tracks go back to the half of the pages you view. Each crossing
+  copies the halves of the tracks past 64 in the UI task (about 10 KB a
+  track, three times).
 - **Page LEDs** show the page within the four: page 5 lights like page 1.
 - **Playing (no grid recording):** the LEDs follow the playing page as in
   the stock, whatever its half: the trig LEDs run, the page LEDs show the
@@ -187,7 +196,7 @@ boot, then read from the eMMC.
 
 ## What it changes
 
-`sites.s` lists the 31 code sites:
+`sites.s` lists the 36 code sites:
 
 - **sequencer:** the step advance's compares, both trig preparations and the
   Page Loop remap inside each, the mid-pattern trig, the UI copy of the
@@ -195,7 +204,9 @@ boot, then read from the eMMC.
 - **UI:** PAGE, PAGE+TRIG and its loop keys' bound, both page LED loops,
   the PAGE-held trig view (pages and loop), the loop mask's three reads, a
   track's Page Loop setter (the mask is kept) and "has a Page Loop", the
-  scale menu's length getter and setter, its PAGE steps and its LENGTH text;
+  scale menu's length getter and setter, its PAGE steps and its LENGTH text,
+  the record message's step (now and next), the live recorder's step, the
+  UI's step of a track and the live recording test;
 - **stock image:** the track mirror, the lock lane update, the compress, the
   five pattern encode calls and both pattern decode calls.
 
@@ -233,8 +244,6 @@ The stock image only ever holds steps 1..64:
   only.
 - **LFO3 and ARP locks** (state-st's own lanes) are not split: on pages 5..8
   they read and write the same steps as on pages 1..4.
-- **Live recording** is not handled: the UI gets step & 63 so nothing writes
-  out of the 64-step arrays, but a recorded trig can land in the half shown.
 - **Copy and clear of a whole pattern** act on the half in the live
   pattern only; a copied pattern does not take the other's steps 65..128
   nor its 8-page loop.

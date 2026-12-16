@@ -35,6 +35,7 @@
 .globl seq128_lock,seq128_unlock,seq128_code16,seq128_sync
 .globl seq128_native_a,seq128_native_b,seq128_loop_bound,seq128_capture_entry,seq128_has_entry,seq128_loop_map
 .globl seq128_mask_call,seq128_view_pages,seq128_view_end
+.globl seq128_rec_now,seq128_rec_next,seq128_rec_take,seq128_rec_get,seq128_live_obj
 
 | 4008d178: d1 = 21379h, a2 = pattern, a3 = track record, d2 = t,
 | a4 = &step[t] (already advanced, new value also in a0's low byte),
@@ -625,3 +626,86 @@ seq128_view_end:
         jmp 0x4003efe4
 3:      lea 0x40008220,%a5
         jmp 0x4003f00a
+
+| 4008dbe2 and 4008dbf6, in 4008dae6 (a trig's record message: d3 = t,
+| a3 = the UI's 444e3370, a5 = 444e337c, a0 = the track's pattern now or
+| next): move.l #21388h,d0 / mvs.b (a3,d3.l),d7 (or 1(a5,d3.l), the next
+| step) / move.l (a0,d0.l),d1. A 128 track of the playing pattern records
+| its real step, 0..127 (the step service's st_steps_ui_real), if the UI's
+| & 63 of it is the stock's. d0 is scratch after (4008dc06 sets it).
+seq128_rec_now:
+        move.l #0x21388,%d0
+        mvs.b (%a3,%d3.l),%d7
+        move.l (%a0,%d0.l),%d1
+        moveq #0,%d0
+        bsr.s rec_real
+        jmp 0x4008dbf0
+seq128_rec_next:
+        move.l #0x21388,%d0
+        mvs.b 1(%a5,%d3.l),%d7
+        move.l (%a0,%d0.l),%d1
+        moveq #16,%d0
+        bsr.s rec_real
+        jmp 0x4008dc04
+rec_real:
+        cmpa.l st_steps_pattern,%a0
+        bne.s 9f
+        cmpi.l #13,%d3
+        bcc.s 9f
+        move.l %a1,-(%sp)
+        move.l %d2,-(%sp)
+        lea st_steps_len,%a1
+        tst.b (%a1,%d3.l)
+        beq.s 8f
+        lea st_steps_ui_real,%a1
+        adda.l %d0,%a1
+        moveq #0,%d0
+        move.b (%a1,%d3.l),%d0
+        move.l %d0,%d2
+        andi.l #63,%d2
+        cmp.l %d7,%d2
+        bne.s 8f
+        move.l %d0,%d7
+8:      move.l (%sp)+,%d2
+        movea.l (%sp)+,%a1
+9:      rts
+
+| 4001ecda, the live recorder 4001ecb6 (d4 = t, d2 = the message's step):
+| move.l d2,d0 / not.l d0 / add.l d0,d0, then the stock's clamp to 0..63
+| and 4001ecec (d1 = 63 there). seq128_rec_step (main.c) gives the step and
+| loads its half first.
+seq128_rec_take:
+        lea -8(%sp),%sp
+        movem.l %a0-%a1,(%sp)
+        move.l %d2,-(%sp)
+        move.l %d4,-(%sp)
+        jsr seq128_rec_step
+        addq.l #8,%sp
+        move.l %d0,%d2
+        movem.l (%sp),%a0-%a1
+        lea 8(%sp),%sp
+        moveq #63,%d1
+        jmp 0x4001ecec
+
+| 400c216c (the UI's step of a track, 8(sp) = t): move.l 8(sp),d0 /
+| bge.s 400c2176 (else 400c2172). While recording live, the track's half
+| first (seq128_rec_follow). d0, d1, a0 are the stock's scratch; a1 kept.
+seq128_rec_get:
+        move.l %a1,-(%sp)
+        move.l 12(%sp),-(%sp)
+        jsr seq128_rec_follow
+        addq.l #4,%sp
+        movea.l (%sp)+,%a1
+        move.l 8(%sp),%d0
+        bge.s 1f
+        jmp 0x400c2172
+1:      jmp 0x400c2176
+
+| 400c3016 (live recording? 4(sp) = the recording object): jsr 4008b838
+| (playing). The object is kept for seq128_rec_obj, then the stock's call.
+seq128_live_obj:
+        move.l %a0,-(%sp)
+        movea.l 12(%sp),%a0
+        move.l %a0,seq128_rec_obj
+        movea.l (%sp)+,%a0
+        jmp 0x4008b838

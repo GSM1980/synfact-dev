@@ -27,6 +27,7 @@ extern void playhead_seq_unlock(u32),playhead_seq_code16(u32,u32),playhead_seq_s
 volatile u8 playhead_modes[PLAYHEAD_KITS][16];
 u32 playhead_seq_state,playhead_seq_installed;
 volatile u32 st_steps_pattern,st_steps_half,st_steps_shown,st_steps_loop;
+volatile u8 st_steps_ui_real[32];
 volatile u8 st_steps_len[16];
 static u32 halves_wanted;
 #define SITES 5u

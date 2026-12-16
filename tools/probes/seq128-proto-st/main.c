@@ -93,7 +93,8 @@ struct prec {u8 loop,spare;u16 bytes;u16 has;u8 want[TRACKS];u8 ovf;};
 #define PAL_WHITE 20u                   /* as Perf FX's arrows */
 
 extern void seq128_native_a(void),seq128_native_b(void),seq128_loop_bound(void),seq128_capture_entry(void),
-    seq128_has_entry(void),seq128_loop_map(void),seq128_mask_call(void),seq128_view_pages(void),seq128_view_end(void);
+    seq128_has_entry(void),seq128_loop_map(void),seq128_mask_call(void),seq128_view_pages(void),seq128_view_end(void),
+    seq128_rec_now(void),seq128_rec_next(void),seq128_rec_take(void),seq128_rec_get(void),seq128_live_obj(void);
 extern void seq128_advance(void),seq128_pick(void),seq128_shown(void),seq128_page_key(void),seq128_page_trig(void),
     seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
@@ -123,7 +124,7 @@ static u32 ui_in,seq_in,tried,bank,saved_bank,entered,swaps;
 enum {JMP,CALL};
 #define SEQ_SITES 3u
 #define SEQ_CONTEXTS 3u
-#define SITES 31u
+#define SITES 36u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
     {0x4008b954u,JMP,3,{0x1028u,0x0458u,0x670cu},seq128_native_a},
@@ -136,6 +137,11 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x4003ef6au,CALL,3,{0x4eb9u,0x4001u,0x635au},seq128_mask_call},
     {0x4003eee2u,JMP,4,{0x4281u,0x49f9u,0x4000u,0x8336u},seq128_view_pages},
     {0x4003efdcu,JMP,3,{0x7004u,0x5289u,0xb089u},seq128_view_end},
+    {0x4008dbe2u,JMP,3,{0x203cu,0x0002u,0x1388u},seq128_rec_now},
+    {0x4008dbf6u,JMP,3,{0x203cu,0x0002u,0x1388u},seq128_rec_next},
+    {0x4001ecdau,JMP,3,{0x2002u,0x4680u,0xd080u},seq128_rec_take},
+    {0x400c216cu,JMP,3,{0x202fu,0x0008u,0x6c04u},seq128_rec_get},
+    {0x400c3016u,CALL,3,{0x4eb9u,0x4008u,0xb838u},seq128_live_obj},
     {0x400404aeu,JMP,3,{0x2f2au,0x0080u,0x4eb9u},seq128_page_key},
     {0x400400aau,JMP,3,{0xb282u,0x6f1eu,0x2f02u},seq128_page_trig},
     {0x4003f324u,JMP,3,{0x7203u,0x4287u,0xcc81u},seq128_led_view},
@@ -157,7 +163,7 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x400bd3fau,JMP,3,{0x223cu,0xf0f0u,0xf0f0u},seq128_powerdown_stub},
     {0x400a81f4u,JMP,3,{0x784eu,0xb882u,0x6d42u},seq128_keep}};
 /* The code the stubs rely on (registers, returns, stack), stock in OS 1.42. */
-#define CONTEXTS 21u
+#define CONTEXTS 25u
 static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4008d14cu,0x4008d1c8u,0x1e3516f3u},     /* the advance */
     {0x4008b94cu,0x4008b96au,0x97a09e49u},     /* the trig preparations' Page Loop remap */
@@ -168,6 +174,10 @@ static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4003eee2u,0x4003f04eu,0x02bada82u},     /* PAGE held: the trigs' pages and loop */
     {0x40028820u,0x4002884cu,0xf2a877beu},     /* a length set re-applies the loop */
     {0x4001635au,0x40016370u,0xae36c382u},     /* the mask's accessors */
+    {0x4008dbdeu,0x4008dc06u,0x4159c7e4u},     /* the record message's step (now or next) */
+    {0x4001ecb6u,0x4001ecf0u,0xf943c943u},     /* the live recorder takes it */
+    {0x400c216cu,0x400c2188u,0x93ebb692u},     /* the UI's step of a track */
+    {0x400c3016u,0x400c3030u,0x9b1d0384u},     /* live recording? */
     {0x400404aeu,0x400404ceu,0x98ca1b95u},     /* PAGE */
     {0x40040070u,0x400400ccu,0xdb2dc410u},     /* PAGE+TRIG */
     {0x4003f2a0u,0x4003f384u,0x36014030u},     /* the view's page LEDs */
@@ -270,10 +280,24 @@ static void swap(u32 t)
     seq128_live_half[t]=(u8)b;swaps++;
     moving--;
 }
+/* ---- live recording ----
+ * The stock records into the live pattern at the step & 63 (the UI's
+ * arrays). While it records live (400c3016: playing and the recording
+ * object's +169h), each 128 track holds in the live pattern the half that
+ * plays, so a knob's lock or a trig lands in its half; the view's bank comes
+ * back when it stops. A trig's message carries its real step (4008dae6), and
+ * the recorder (4001ecb6) and the UI's step (400c216c) check the half first,
+ * so the crossing between two UI ticks is exact too. */
+u32 seq128_rec_obj;                    /* the recording object 400c3016 reads */
+static u32 live_rec(void)
+{
+    volatile u8 *o=(volatile u8 *)seq128_rec_obj;
+    return o && o[361] && (*(volatile u32 *)0x43bd8424u|*(volatile u32 *)0x43bd83bcu)==1u;
+}
 static void bank_set(u32 h)
 {
     u32 t;
-    for(t=0;t<TRACKS;t++)if(seq128_len[t] && seq128_live_half[t]!=h)swap(t);
+    if(!live_rec())for(t=0;t<TRACKS;t++)if(seq128_len[t] && seq128_live_half[t]!=h)swap(t);
     bank=h;
 }
 static u32 swapped_any(void)
@@ -1343,6 +1367,45 @@ static void scan_tick(void)
     if(tab_write())file_error=5;
     if(pending_save){i=pending_save-1u;pending_save=0;save_project(i);}
 }
+/* Each 128 track's half in the live pattern: the one that plays while
+ * recording live, the view's bank otherwise. */
+static void halves(void)
+{
+    u32 t,l=live_rec(),want;
+    if(!seq128_pattern)return;
+    for(t=0;t<TRACKS;t++){
+        if(!seq128_len[t])continue;
+        want=l?half_playing(t):bank;
+        if(seq128_live_half[t]!=want)swap(t);
+    }
+}
+static u32 rec_track(u32 t)
+{
+    void *model;u32 tt;
+    return t<TRACKS && seq128_pattern && seq128_len[t] && edited(&model,&tt)==seq128_pattern;
+}
+/* 4001ecda: the recorder's step (the message's: 0..127 for a 128 track,
+ * 4008dae6) -> the step it writes, 0..63, its half in the live pattern. */
+u32 seq128_rec_step(u32 t,u32 s)
+{
+    if((int)s<0)return 0;
+    if(rec_track(t)){
+        if(s>127u)s=127u;
+        if(seq128_live_half[t]!=(s>=64u))swap(t);
+        return s&63u;
+    }
+    return s>63u?63u:s;
+}
+/* 400c216c: the UI's step of track t, which the live recording's knobs and
+ * trigs read; while recording live, its half first. */
+void seq128_rec_follow(u32 t)
+{
+    u32 h;
+    if(!live_rec() || t>=TRACKS || !seq128_len[t] || !rec_track(t))return;
+    h=half_playing(t);
+    if(seq128_live_half[t]!=h)swap(t);
+}
+
 /* Every UI tick: the UI's sites in once; the playing pattern followed; S
  * follows the live pattern's settings; a view on a track that is not a 128
  * track goes back to pages 1..4. */
@@ -1360,10 +1423,12 @@ static void follow(void)
     if(!seq128_pattern)return;
     apply();
     for(t=0;t<TRACKS;t++)if(seq128_len[t])shared_copy(S,(const u8 *)seq128_pattern,t);
-    if(!bank)return;
-    p=edited(&model,&t);
-    if(p!=seq128_pattern || t>=TRACKS || !seq128_len[t]){bank_set(0);return;}
-    if(4u+(u32)fw_page(model)>=pages(t))fw_set_page(model,(int)((pages(t)-1u)%4u));
+    if(bank){
+        p=edited(&model,&t);
+        if(p!=seq128_pattern || t>=TRACKS || !seq128_len[t])bank_set(0);
+        else if(4u+(u32)fw_page(model)>=pages(t))fw_set_page(model,(int)((pages(t)-1u)%4u));
+    }
+    halves();
 }
 
 /* ---- events ---- */

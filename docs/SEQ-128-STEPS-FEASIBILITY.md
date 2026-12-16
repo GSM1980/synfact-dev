@@ -898,8 +898,21 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      orden, luego la tabla, luego la mitad), sin la tabla nativa; las de 64
      siguen con la nativa (páginas 1–4 de la misma máscara). Las condiciones
      A:B cuentan una vuelta al cerrar el bucle, como el stock.
-   - Pendiente: grabación en vivo en los pasos 65–128, copiar y borrar el
-     patrón entero con su mitad B, carriles de LFO3/ARP en 65–128, modo
+   - **7b, grabación en vivo: hecho** (prototipo 0.15, prueba en Unicorn
+     pasada, pendiente de la unidad). El stock graba en vivo por dos caminos:
+     los trigs y notas como un mensaje con el paso (`4008dae6`, que lee las
+     copias de la interfaz `444e3370`/`444e337d`) que procesa la tarea de
+     interfaz (`4001ecb6`), y los mandos leyendo el paso de una caché de la
+     interfaz (`400c216c`, que viene del paso de los LEDs). "Grabando en
+     vivo" es `400c3016`: tocando y el byte `+169h` del objeto de grabación.
+     Mientras se graba en vivo, cada pista de más de 64 pasos tiene cargada
+     la mitad que suena, así que todo camino del stock escribe en ella; el
+     mensaje de un trig lleva el paso real (0–127) y el grabador carga esa
+     mitad antes de escribir, de modo que un trig cuantizado entre los pasos
+     64 y 65 cae bien. Al dejar de grabar vuelve la mitad de las páginas que
+     se ven. Cada cruce de mitad copia unos 30 KB por pista larga en la
+     tarea de interfaz.
+   - Pendiente: copiar y borrar el patrón entero con su mitad B, carriles de LFO3/ARP en 65–128, modo
      patrón por encima de 64, comprobar cambio de patrón y canción, y el
      texto `LENGTH` del menú de escala.
 

@@ -70,7 +70,10 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x400400cc: (0x5182, 0x7003, 0xb082), 0x4002a43c: (0x588f, 0x4a80, 0x6700),
          0x4002a3a6: (0x4a28, 0x0458, 0x56c0), 0x400400e2: (0x4eb9, 0x4001, 0x635a),
          0x40028834: (0x4eb9, 0x4001, 0x635a), 0x4003ef6a: (0x4eb9, 0x4001, 0x635a),
-         0x4003eee2: (0x4281, 0x49f9, 0x4000, 0x8336), 0x4003efdc: (0x7004, 0x5289, 0xb089)}
+         0x4003eee2: (0x4281, 0x49f9, 0x4000, 0x8336), 0x4003efdc: (0x7004, 0x5289, 0xb089),
+         0x4008dbe2: (0x203c, 0x0002, 0x1388), 0x4008dbf6: (0x203c, 0x0002, 0x1388),
+         0x4001ecda: (0x2002, 0x4680, 0xd080), 0x400c216c: (0x202f, 0x0008, 0x6c04),
+         0x400c3016: (0x4eb9, 0x4008, 0xb838)}
 STORE, CHUNK, STORE_END = 0x03500000, 0x8000, 0x0f000000
 TABLE_AT = lambda i: STORE + CHUNK * i
 DISK_PAT = lambda k, c: STORE + 0x10000 + 0x10000 * (2 * k + c)
@@ -364,11 +367,59 @@ def loop_tests(p, symbols, var8, f):
     f.pattern = PATTERNS + 9 * SIZE                                           # a pattern with none past 64: stock
     out, got = view(2, 0, 0, 0)
     assert out['at'] == 0x4003efe4 and sorted(got) == list(range(12))
+    f.pattern = P
+    live_tests(p, symbols, var8)
     f.track, f.page, f.pattern, f.leds = kept[0], kept[1], kept[2], []
     p.w8(STEP + 1, kept[3]); p.w8(STEP + 2, kept[4])
     capture(P, 0)
     assert [var8('seq128_loop_n', t) for t in range(3)] == [0, 0, 0] and p.r8(REC(k)) == 0
     assert trig(p, 0x4008cf78, 0x4008cf86, 1, P, 3) == (P, 3)
+
+
+def live_tests(p, symbols, var8):
+    """Live recording: tracks 0 (100) and 1 (128) of P past 64, loop on page 6 (80..95), track 1 at step 83."""
+    real = lambda i: var8('st_steps_ui_real', i)
+    assert ui_copy(p, 1, 3, 4) == (19, 20) and (real(1), real(17)) == (83, 84)
+    # the record message: the real step of a 128 track, the stock's otherwise
+    for site, back, at, idx in ((0x4008dbe2, 0x4008dbf0, 0x444e3370 + 1, 1), (0x4008dbf6, 0x4008dc04, 0x444e337d + 1, 17)):
+        for t, ui, want in ((1, None, real(idx)), (1, 5, 5), (2, None, None)):
+            p.w8(at + (t - 1), ui if ui is not None else real(idx) & 63) if t == 1 else p.w8(at + 1, 9)
+            out, _ = p.run(site, {back}, {UC_M68K_REG_D3: t, UC_M68K_REG_A0: P, UC_M68K_REG_A3: 0x444e3370,
+                                          UC_M68K_REG_A5: 0x444e337c, UC_M68K_REG_D2: 0x2222})
+            assert out[UC_M68K_REG_D7] & 0xff == (want if want is not None else 9), (hex(site), t, ui)
+            assert out[UC_M68K_REG_D1] == p.r32(P + 0x21388) and out[UC_M68K_REG_D2] == 0x2222
+    p.w8(0x444e3371, 19); p.w8(0x444e337e, 20)
+    # the recorder: the step's half in the live pattern first
+    live = lambda t: var8('seq128_live_half', t)
+    a, b = half(p, P, 1), half(p, SHADOW, 1)
+    assert live(1) == 0
+    out, _ = p.run(0x4001ecda, {0x4001ecec}, {UC_M68K_REG_D4: 1, UC_M68K_REG_D2: 83})
+    assert out[UC_M68K_REG_D2] == 19 and out[UC_M68K_REG_D1] == 63 and live(1) == 1, (out[UC_M68K_REG_D2], live(1), hex(p.var("st_steps_pattern")), var8("st_steps_len", 1))
+    assert half(p, P, 1) == b and half(p, SHADOW, 1) == a
+    assert p.call('seq128_rec_step', 1, 10) == 10 and live(1) == 0 and half(p, P, 1) == a
+    assert p.call('seq128_rec_step', 2, 70) == 63 and p.call('seq128_rec_step', 2, 0xffffffff) == 0
+    assert p.call('seq128_rec_step', 2, 12) == 12 and live(2) == 0
+    # live recording: the recording object, then the UI's step follows the playing half
+    obj = FAKE + 0xb000
+    p.w8(obj + 361, 1)
+    p.w32(STACK - 0x100 + 4, obj)
+    playing = (p.r32(0x43bd8424), p.r32(0x43bd83bc))
+    p.w32(0x43bd8424, 1); p.w32(0x43bd83bc, 0)
+    out, _ = p.run(0x400c3016, {0x400c301c}, {UC_M68K_REG_D0: 0})
+    assert p.var('seq128_rec_obj') == obj and out[UC_M68K_REG_D0] == 1
+    def ui_step(t):
+        p.w32(STACK - 0x100 + 8, t)
+        out, _ = p.run(0x400c216c, {0x400c2172, 0x400c2176}, {UC_M68K_REG_A1: 0x4a1a1a1a, UC_M68K_REG_D0: 0})
+        assert out[UC_M68K_REG_A1] == 0x4a1a1a1a and out[UC_M68K_REG_D0] == t
+        return out['at']
+    assert ui_step(1) == 0x400c2176 and live(1) == 1                         # step 83 plays: half B
+    assert ui_step(2) == 0x400c2176 and live(2) == 0                         # a stock track: nothing
+    p.w8(obj + 361, 0)                                                        # not recording live: no change
+    p.call('seq128_rec_step', 1, 10)
+    assert ui_step(1) == 0x400c2176 and live(1) == 0
+    p.w32(0x43bd8424, playing[0]); p.w32(0x43bd83bc, playing[1])
+    p.w32(symbols['seq128_rec_obj'], 0)
+    assert half(p, P, 1) == a and half(p, SHADOW, 1) == b
 
 
 def behaviour(p):
@@ -1260,7 +1311,7 @@ def main():
     assert behaviour(p) == stock
     store_tests(p, symbols)
     lanes_tests(p, symbols)
-    print('PASS: 128-step prototype 0.14: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.15: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

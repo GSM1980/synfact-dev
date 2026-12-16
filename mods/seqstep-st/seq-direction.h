@@ -45,6 +45,9 @@ extern unsigned int playhead_seq_installed;
 extern volatile unsigned int st_steps_pattern;
 extern volatile unsigned char st_steps_len[16];
 extern volatile unsigned int st_steps_half,st_steps_shown,st_steps_loop;
+/* The UI copy's steps of a long track before the & 63 (0..127, after the
+ * loop): [t] the one playing (the UI's 444e3370), [16 + t] the next. */
+extern volatile unsigned char st_steps_ui_real[32];
 /* Asks for the sites (on 1) or gives them up; 0 done, 1 refused (the stock
  * bytes are not the expected ones: nothing is written). */
 unsigned int st_steps_use_halves(unsigned int on);

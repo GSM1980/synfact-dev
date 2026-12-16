@@ -25,7 +25,8 @@ clients make of that count, in this order:
    step & 63; `st_steps_shown` gives the LEDs' step, and `st_steps_loop`,
    if set, the client's page loop: the UI copy runs a long track's step
    through it before the & 63 (the UI's own loop remap leaves these tracks
-   to the client).
+   to the client), and keeps the steps before the & 63 in
+   `st_steps_ui_real` (a client's live recording reads the real step).
 
 The sites go in while some kit has a Playhead mode or a client has called
 `st_steps_use_halves(1)`, and come out when neither holds; with none of them
