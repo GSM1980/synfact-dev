@@ -390,17 +390,15 @@ eso bastó.
    sucio. Coste: el mismo trabajo que el stock, otra dirección; solo en
    patrones con más de 64 pasos, en la tarea de UI.
 2. **Volcado a la eMMC**: dos niveles.
-   - **C-a, ahora**: desde la tarea de UI, escribir el registro del patrón
+   - **C-a** (desagüe, solo si lo sucio pasa de 1 MiB): desde la tarea de UI, escribir el registro del patrón
      sucio en la zona de trabajo del hueco, como mucho una vez por patrón
      cada pocos segundos (se agrupan las ráfagas: girar un mando sobre un
      lock produce muchos trabajos de espejo). No depende del apagado. Un
      corte justo después de editar pierde esos segundos, cosa que al stock no
      le pasa.
-   - **C-b, después**: añadir los patrones sucios al guardado del apagado,
-     detrás del stock. Así se igualaría al stock del todo, pero antes hay que
-     medir en la unidad el tiempo que da el corte de alimentación y localizar
-     el disparador. Si no da tiempo, el CRC descarta el registro a medias y
-     queda C-a.
+   - **C-b** (principal, medido abajo): añadir los patrones sucios al
+     guardado del apagado, detrás del stock, hasta 1 MiB. Iguala al stock.
+     Si algo se corta, el CRC descarta el registro a medias.
 3. **Zona de trabajo**: un anillo de registros en el hueco (~10 MiB), cada
    uno con el patrón, el id del proyecto de trabajo, un número de secuencia y
    un CRC. Gana el último válido de cada patrón. El anillo reparte el
@@ -416,8 +414,30 @@ Para C-b ya se sabe el disparador, qué escribe el stock y dónde iría lo
 nuestro: un gancho en `400bd3fa`, cuando el stock ya ha escrito su imagen y
 ha invalidado la otra copia, que escribe los registros sucios con el mismo
 `400bce58`. Si el corte llega a mitad, el stock ya está completo y nuestro
-registro cortado lo descarta su CRC. Falta el margen de tiempo: lo mide la
-prueba de apagado de la sonda, con ese mismo gancho.
+registro cortado lo descarta su CRC.
+
+**Margen medido (2026-12-16, medida 6, tres apagados):** los tres llegaron
+a los **128 trozos (4 MiB) completos**, el tope de la prueba, en 71,1–71,2
+millones de ticks del primero al último: **~0,59 s, unos 7 MB/s**, siempre
+después de que el stock termine. El margen real es mayor; 4 MiB es lo que
+se probó.
+
+**Decisión: C-b es el volcado principal.** En el apagado se escriben los
+registros de los patrones sucios detrás del stock. Un patrón de 128 pasos
+ocupa ~13 KB (peor caso ~34 KB): los 128 patrones de un proyecto con todo
+editado caben en 1,7–4,3 MiB, pero lo normal son unos pocos (decenas de
+KB, milisegundos). Para no depender nunca del extremo del margen, el
+apagado escribe **como mucho 1 MiB** (un cuarto de lo medido, ~0,15 s);
+C-a queda solo como desagüe: si lo sucio pasa de 1 MiB, la tarea de UI
+vuelca los registros más viejos a la zona de trabajo hasta bajar del tope.
+En el uso normal C-a no escribe nada, y la copia de trabajo se comporta como
+la del stock: un apagado sin guardar no pierde lo editado en 5–8.
+
+Al implementar: el manejador del apagado solo escribe si el stock tiene su
+estado marcado como cambiado (`43be3154`, lo pone `400bd8a0`). Una edición
+en la mitad B también pasa por `Track::updateMirror`, pero el código debe
+llamar al mismo marcador cuando un patrón B quede sucio, para que el
+manejador entre y llegue al gancho aunque la imagen stock no cambie.
 
 ## Coste en MAIN
 
@@ -573,20 +593,20 @@ se arma si esa zona tiene datos que no sean de la sonda.
    último.
 4. Repetir 2 o 3 veces (hay que volver a armar cada vez).
 
+Hecho: tres veces `128 OK`, ~0,59 s. Ver "Copia de trabajo".
+
 **7. Temporizador.** Foto de la fila `DTMR`: con ella paso los ticks de las
 medidas 3 y 6 a milisegundos. **Medido:** `DTMR 0003`, `DTRR FFFFFFFF`: el
 reloj del bus sin preescalado, en marcha libre. El stock usa 1.319.999.999
 ticks como espera de 11 s (`400a599a`), es decir 120 MHz: 1 ms = 120.000
 ticks. Entre dos ticks de la UI pasaron 4.400.871 (unos 37 ms).
 
-Con las fotos cierro el diseño: agrupación de la copia de trabajo, ubicación definitiva
-de la zona de trabajo en el hueco y si C-b entra en el margen del apagado.
+Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
 
 ## Orden de trabajo sugerido
 
-1. Lo que falta del firmware, con la sonda (sección anterior): LEDs de
-   página, ritmo del espejo de patrón, contenido del hueco y margen del
-   apagado. Page Loop, temporizador y límite de 79 ya están.
+1. ~~Lo que falta del firmware, con la sonda~~: hecho (Page Loop, LEDs,
+   espejo, hueco, apagado, temporizador; límite de 79 en el código).
 2. Prototipo de reproducción: longitud virtual fija a 128 en una pista, mitad
    B rellena con un patrón de prueba, sin edición ni guardado. Medir MAIN.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
