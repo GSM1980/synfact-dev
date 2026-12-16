@@ -1,6 +1,6 @@
 # SY ACID (Syntakt)
 
-Version **0.1.0**, machine type **74**. Built and tested against **core 2.16.0**.
+Version **0.2.0**, machine type **74**. Built and tested against **core 2.16.0**.
 Status: **in development**, not yet heard on a unit.
 
 A 303-style bass voice for the digital tracks, voiced for hypnotic and psy
