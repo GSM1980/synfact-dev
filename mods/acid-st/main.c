@@ -13,12 +13,12 @@
 typedef st_u32 u32;
 #define P(label,name,hi,init) {label,name,0,hi,init,0x13}
 static const struct core_machine_param acid_controls[12]={
-    P("CUT","CUTOFF",0x7f00,0x3000),
-    P("RES","RESONANCE",0x7f00,0x5000),
-    P("ENV","ENV MOD",0x7f00,0x4000),
-    P("DEC","DECAY",0x7f00,0x3c00),
+    P("CUT","CUTOFF",0x7f00,0x2000),
+    P("RES","RESONANCE",0x7f00,0x6800),
+    P("ENV","ENV MOD",0x7f00,0x3000),
+    P("DEC","DECAY",0x7f00,0x2800),
     P("ACC","ACCENT",0x7f00,0x5000),
-    P("SLD","SLIDE TIME",0x7f00,0x3000),
+    P("SLD","SLIDE TIME",0x7f00,0x5e00),
     P("ACNT","ACCENT STEP",0x0100,0),
     P("SLDE","SLIDE STEP",0x0100,0),
     {"TUNE","TUNE",0x1000,0x7000,0x4000,0x13},

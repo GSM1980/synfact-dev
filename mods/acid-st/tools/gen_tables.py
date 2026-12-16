@@ -24,26 +24,43 @@ def pitch_table():
     return rows
 
 
+def tpt(f):
+    """A trapezoidal one-pole's G = g / (1 + g), g = tan(pi f / fs), Q15."""
+    g = math.tan(math.pi * min(f, RATE * 0.45) / RATE)
+    return int(round(g / (1 + g) * 32768))
+
+
 def cutoff_table():
-    """One-pole coefficient g (Q15) per semitone of cutoff, note 0..135, with
-    the frequency mapped as MIDI notes (note 69 = 440 Hz). Clamped below 0.95."""
-    rows = []
-    for n in range(136):
-        f = 440.0 * 2 ** ((n - 69) / 12)
-        g = 1 - math.exp(-2 * math.pi * min(f, RATE * 0.45) / RATE)
-        rows.append(min(int(round(g * 32768)), 31130))
-    return rows
+    """G (Q15) per semitone of cutoff, note 0..135 (note 69 = 440 Hz)."""
+    return [min(tpt(440.0 * 2 ** ((n - 69) / 12)), 32767) for n in range(136)]
+
+
+def decay(tau):
+    """Per-block multiplier (Q16) of an exponential decay of time constant tau (s)."""
+    return min(int(round(math.exp(-BLOCK / (tau * RATE)) * 65536)), 65535)
 
 
 def decay_table():
-    """Per-block multiplier (Q16) of an exponential decay whose time to -60 dB
-    runs from 20 ms (0) to 4 s (127), exponentially."""
-    rows = []
-    for i in range(128):
-        t60 = 0.020 * (4.0 / 0.020) ** (i / 127)
-        tau = t60 / math.log(1000)
-        rows.append(int(round(math.exp(-BLOCK / (tau * RATE)) * 65536)))
-    return [min(r, 65535) for r in rows]
+    """DEC 0..127: the filter envelope's decay. Its time constant runs from
+    60 ms to 800 ms (about 200 ms to 2.5 s to near silence), exponentially."""
+    return [decay(0.060 * (0.800 / 0.060) ** (i / 127)) for i in range(128)]
+
+
+def slide_table():
+    """SLD 0..127: the glide's time constant, 2 ms to 200 ms per block (Q16);
+    the 303's fixed slide (about 60 ms) is at 94."""
+    return [decay(0.002 * (0.200 / 0.002) ** (i / 127)) for i in range(128)]
+
+
+def constants():
+    return {
+        'ACID_G_FEEDBACK_HP': tpt(150.0),     # the high-pass inside the resonance loop
+        'ACID_G_INPUT_HP': tpt(44.0),         # the coupling into the filter
+        'ACID_G_OSC_LP': tpt(5000.0),         # rounds the oscillator's edges, as the original's are
+        'ACID_G_OUTPUT_HP': tpt(24.0),        # the coupling after it
+        'ACID_ACCENT_DECAY': decay(0.060),    # an accented note's forced decay (about 200 ms)
+        'ACID_VCA_DECAY': decay(1.2),         # the VCA envelope's slow decay while the note lasts
+    }
 
 
 def fmt(name, ctype, rows, per=8):
@@ -62,6 +79,8 @@ def main():
             fmt('acid_pitch_top', 'unsigned int', pitch_table(), 6),
             fmt('acid_cutoff_g', 'unsigned short', cutoff_table()),
             fmt('acid_decay', 'unsigned short', decay_table()),
+            fmt('acid_slide', 'unsigned short', slide_table()),
+            '\n'.join('#define %s %du' % kv for kv in constants().items()),
             '#endif', '']
     OUT.write_text('\n'.join(text))
     print('wrote', OUT)
