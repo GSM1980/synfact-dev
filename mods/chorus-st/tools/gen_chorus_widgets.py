@@ -59,11 +59,13 @@ def routing_icon():
         hline(img,1,last-1,edge)
         vline(img,edge,1,last-1)
     center=ROUTE_SIZE//2
-    for y in range(2,last-1):
-        half=(last-2-y)//2
+    base,tip=2,last-2
+    for y in range(base+1,tip+1):
+        half=(tip-y)//2
         put(img,center-half,y)
         put(img,center+half,y)
-    hline(img,center-4,center+4,2)
+    base_half=(tip-(base+1))//2
+    hline(img,center-base_half,center+base_half,base)
     return img
 
 def words(img):
