@@ -158,8 +158,12 @@ nuevos.
   de una tabla (`40008366(página)` lee `405d45e8`), y la llamada pasa por
   `4000828a(gestor, led, encendido, paleta)`, que convierte encendido en modo
   2 (sí) o 1 (no) y salta al setter `40008220`. Paleta 39 (`27h`) para las
-  páginas que existen; la página que suena alterna 38/39 (`26h`) según una
-  fase de 4 (`4001ff74` & 3), que es su parpadeo. La tecla PAGE (id 24) solo
+  páginas que existen; una página usa la 38 (`26h`), más intensa, cuando
+  `400c2120` lo permite y el valor de `4001ff74` módulo 4 es 0 o 1. En la
+  unidad: los cuatro encendidos, y con REC uno sube de intensidad. El bucle
+  los vuelve a escribir en cada refresco, por eso la prueba de LED de la
+  sonda no los cambia; no hace falta, porque el gancho cambia el índice de
+  página del bucle, no los ids. La tecla PAGE (id 24) solo
   la toca el bucle genérico que apaga los LEDs que nadie ha reclamado
   (`40008302`, ids 1..44): está libre. Para 8 páginas, el gancho va en ese
   bucle: con la vista en 5–8 se pasa página − 4 y el número de páginas
@@ -462,11 +466,10 @@ donde se indica.
    veces. Luego darle a PLAY unos compases y parar.
 3. SEQ PROBE: fotos de las filas `LED` (id, modo, paleta, quién lo llamó,
    veces).
-4. `LED TEST ID`: con ENC B elegir 41, YES, y anotar qué LED se enciende.
-   Igual con 42, 43, 44 y 24 (PAGE), y con `LED TEST PALETTE` en 39 y 38
-   para ver los dos colores. `LED TEST MODE` 1 lo apaga.
+4. (Sobra: el stock reescribe los LEDs de página en cada refresco y la
+   prueba de LED no se ve.)
 
-   Resultado de los pasos 1–3: ids 41–44 (ver "Interfaz").
+   Resultado: ids 41–44 (ver "Interfaz").
 
 **3. Ritmo del espejo del patrón**
 
