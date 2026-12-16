@@ -96,19 +96,29 @@ en la tarea de UI, como hace FUNC + NO.
 
 La UI nativa edita las páginas 1–4 del patrón vivo. Para editar 5–8 se
 **intercambian** las dos mitades en memoria (pasos y filas de locks de cada
-pista, pista a pista con interrupciones enmascaradas) y una bandera por
-pista le dice al secuenciador qué buffer tiene qué mitad. Así toda la edición
-nativa (trigs, locks, condiciones, copiar/pegar página, grabación por rejilla)
-funciona sin tocarla. El intercambio cuesta unos 270 KB de copia, en la tarea
-de UI, solo al pasar de la página 4 a la 5 o al revés.
+pista) y una tabla por pista y mitad le dice al secuenciador qué imagen
+tiene qué mitad. Así toda la edición nativa (trigs, locks, condiciones,
+copiar/pegar página, grabación por rejilla) funciona sin tocarla. El
+intercambio cuesta unos 30 KB de copia por pista (10,3 KB por mitad, tres
+copias), en la tarea de UI, solo al pasar de la página 4 a la 5 o al revés.
+
+El intercambio no enmascara interrupciones: pasa por una tercera imagen T.
+La mitad a se copia a T y el secuenciador se manda allí; el patrón vivo
+recibe la mitad b y el secuenciador se manda a él; la sombra recibe la mitad
+a y el secuenciador vuelve a ella. Cada cambio de destino es una sola
+escritura de 32 bits, así que el secuenciador encuentra siempre una mitad
+entera (lo hace así el prototipo del paso 3).
 
 Lo que obliga ese intercambio:
 
 - **Los codificadores** (guardado, espejos, quick save, copia de patrón)
   deben escribir siempre la mitad A en el slot nativo y la B en el fichero,
-  sea cual sea el buffer que la tenga. state-st ya engancha esos codecs para
-  los carriles de LFO3/ARP (`lfo3_pattern_encode/compress/decode/copy`): es el
-  sitio natural.
+  sea cual sea el buffer que la tenga. state-st engancha esas entradas para
+  los carriles de LFO3/ARP, pero su `pattern.c` sale de un generador
+  (`gen_locks.py`, con procedencia por hash) y no se edita a mano. El
+  prototipo del paso 3 pone sus guardas en los **puntos de llamada** (el
+  espejo de pista, la actualización de un carril, `compress`, los cinco
+  `encode` y los dos `decode`), que nadie más engancha; state-st no cambia.
 - **Lo que se intercambia** (mapa abajo): por pista, los arrays por paso del
   bloque de pista (1 KiB) y las 64 filas de locks (9.216 B). Los ajustes de
   pista y la cabecera del patrón no se mueven.
@@ -483,6 +493,46 @@ sin él). Con `COPY` suena igual en las dos mitades. **MAIN no cambia de
 forma visible** en System info. Los LEDs de página siguen como en stock
 (páginas 1–4 también mientras suena la mitad B): lo resuelve el paso 3.
 
+### Prototipo de edición (paso 3, seq128-proto-st 0.3)
+
+El mismo módulo pasa a editar. Con `128` en ON (patrón en escala por pista,
+maestra INF o múltiplo de 128):
+
+- **Longitud:** en el menú de escala la longitud de la pista activa sigue
+  por encima de 64, hasta 128 (con FUNC, de 16 en 16 como el stock). El
+  stock recibe 64; la longitud real vive en el módulo. 64 o menos la
+  devuelve a pista stock.
+- **Páginas:** PAGE recorre las páginas que tiene la pista activa (hasta
+  8); PAGE + TRIG 1–8 salta a una. PAGE + TRIG 9–12 sigue siendo el Page
+  Loop stock de las páginas 1–4 (paso 5).
+- **LEDs:** los de página muestran la página dentro del grupo de cuatro; el
+  LED de la tecla PAGE (id 24) está encendido en 5–8 y parpadea cuando
+  suena la otra mitad. Los LEDs de página y de trig solo muestran el cursor
+  en la mitad que ves.
+- **Imagen stock a salvo:** el espejo de una pista intercambiada recibe la
+  mitad A de la sombra; la actualización de un carril de una pista
+  intercambiada no se hace (sus locks quedan en RAM); `compress` y
+  `encode` (guardar) corren con todo devuelto a la mitad A y luego se
+  vuelve a intercambiar; `decode` (recargar) devuelve primero la mitad B a
+  la sombra.
+
+22 sitios, todos sobre bytes stock y con el código de alrededor comprobado
+por CRC. Ningún otro mod usa los nuevos.
+
+**Sin guardar:** la mitad B se pierde al apagar `128` o la unidad (paso 4).
+Tampoco cubre: locks propios de LFO3/ARP en 5–8 (comparten los pasos de
+1–4), grabación en vivo, copiar/borrar el patrón entero, el límite de 79
+carriles (cuenta la mitad que ves) ni el número de LEDs de página en 5–8
+(siempre cuatro).
+
+La prueba en Unicorn sobre la MAIN stock pasa: lo que no pasa de 64 da lo
+mismo que el stock en cada sitio, la longitud, el avance y los trigs de cada
+mitad, PAGE y PAGE+TRIG por sus sitios, los intercambios (exactos en los dos
+sentidos), los dos bucles de LEDs, las guardas de la imagen stock y el
+apagado al salir del patrón. No probado aún en la unidad: los accesores de
+la UI (vista, pista, página, patrón editado) y el LED de PAGE son los del
+firmware, pero en la prueba los contesta Python.
+
 ## Riesgos y huecos
 
 1. **Grabación en vivo** escribe en el paso que suena (`4008da6e` lee
@@ -642,6 +692,9 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    reproducción"); probado en la unidad el 2026-12-16: suena, y MAIN no
    cambia de forma visible en System info.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
+   **Hecho** como `seq128-proto-st` 0.3 (sección "Prototipo de edición");
+   prueba en Unicorn pasada, **pendiente de la unidad**. PAGE mantenido
+   mostrando las 8 páginas en los trigs queda para después.
 4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,
    copia de trabajo (C-b en el apagado, C-a como desagüe; disparada por la
    copia de espejo de cada pista).

@@ -1,13 +1,16 @@
 """The 128-step prototype in Unicorn, over the stock OS 1.42 MAIN.
 
-Builds main.c and sites.s at a fixed address and checks: turning 128 on takes
-only 64-step tracks of a per-track pattern and refuses a site that is not
-stock; the shadow is a copy (FILL EMPTY clears its trigs); every stock
-instruction a site covers gives what the stock gives for the tracks and
-patterns that are not chosen; a chosen track counts to 128 and its steps 65..128
-go to the trig preparation as step - 64 with the shadow, and to the UI and the
-LEDs as step - 64; turning it off puts the stock words back and moves a track
-past 64 to the same step of the first half.
+Builds main.c and sites.s at a fixed address, with the firmware's UI
+accessors (the view, its track and page, the edited pattern, the LED setter)
+answered by Python, and checks: turning 128 on needs a per-track pattern and
+stock sites; every stock instruction a site covers gives what the stock gives
+while no track is past 64; the scale menu's length goes on to 128 and hands
+the stock 64; such a track counts to its length and each step goes to the
+trig preparation with the image of its half and step & 63; PAGE, PAGE+TRIG
+and the LEDs; a bank change swaps the halves exactly and back; the stock
+image only sees steps 1..64 (the track mirror, the lane update, the
+compress, the encode, the decode); leaving the pattern turns 128 off; off
+puts the stock words back.
 
     python tools/probes/seq128-proto-st/test_proto_emu.py --stock <Syntakt OS 1.42 .syx>
 
@@ -39,9 +42,20 @@ Q = PATTERNS + 5 * SIZE
 SHADOW = 0x45dd0000
 STEP, LAST, LOOP = 0x43bd83fc, 0x43bd8416, 0x43bd853c
 NOW = 0x43bd8430
+T_IMG = SHADOW + SIZE
+LOCKS, LOCKS_SIZE = 0x3bc5, 0x2447
+FAKE = 0x47c00000            # the fake app, view, pattern object and its vtable
 SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x7396),
          0x4008cf8c: (0x2f05, 0x42a7, 0x7396), 0x4008c27c: (0x2f00, 0x2f08, 0x2f39),
-         0x4008d230: (0x139e, 0x0800, 0x2247), 0x4008b7be: (0x41f9, 0x43bd, 0x8414)}
+         0x4008d230: (0x139e, 0x0800, 0x2247), 0x4008b7be: (0x41f9, 0x43bd, 0x8414),
+         0x400404ae: (0x2f2a, 0x0080, 0x4eb9), 0x400400aa: (0xb282, 0x6f1e, 0x2f02),
+         0x4003f324: (0x7203, 0x4287, 0xcc81), 0x40036f92: (0x4286, 0x49f9, 0x4000, 0x8366),
+         0x400d30f0: (0x4fef, 0xfff0, 0x48d7, 0x1c04), 0x400d317a: (0x4fef, 0xffd4, 0x48d7, 0x7cfc),
+         0x400a7e1a: (0x4fef, 0xffd4, 0x48d7, 0x7cfc), 0x40017870: (0x4eb9, 0x400a, 0x82f4),
+         0x4001788a: (0x4eb9, 0x400a, 0x8192), 0x400154c4: (0x4eb9, 0x400a, 0x8264),
+         0x400161b2: (0x4eb9, 0x400a, 0x8264), 0x4001a3f6: (0x4eb9, 0x400a, 0x8264),
+         0x400b0c30: (0x4eb9, 0x400a, 0x8264), 0x400b0e72: (0x4eb9, 0x400a, 0x8264),
+         0x40019e38: (0x4eb9, 0x400a, 0x80c0), 0x400aeea2: (0x4eba, 0x921c, 0x486a, 0x5c00)}
 KEPT = (UC_M68K_REG_D2, UC_M68K_REG_D3, UC_M68K_REG_D5, UC_M68K_REG_D6, UC_M68K_REG_A2, UC_M68K_REG_A3,
         UC_M68K_REG_A6)
 
@@ -239,7 +253,50 @@ def behaviour(p):
     return r
 
 
+class Fake:
+    """The firmware's UI accessors and the callees the guards wrap, in Python."""
+
+    def __init__(self, p):
+        self.p, self.track, self.page, self.pattern = p, 0, 0, P
+        self.pages_set, self.leds, self.calls = [], [], []
+        p.w32(FAKE + 0x200, FAKE + 0x300)            # the pattern object -> its vtable
+        p.w32(FAKE + 0x300 + 40, FAKE + 0x400)       # vtable[10]: its header
+        arg = lambda i: p.r32(p.u.reg_read(UC_M68K_REG_A7) + 4 + 4 * i)
+        h = p.hooks
+        h[0x4016e9c8] = lambda: p.ret(FAKE)                       # the app
+        h[0x40018458] = lambda: p.ret(FAKE + 0x100)               # its view
+        h[0x40019000] = lambda: p.ret(FAKE + 0x180)               # its pattern slot
+        h[0x40016056] = lambda: p.ret(FAKE + 0x200)               # its pattern object
+        h[FAKE + 0x400] = lambda: p.ret(self.pattern + 0x21360)
+        h[0x4001ff74] = lambda: p.ret(self.track)
+        h[0x40020172] = lambda: p.ret(self.page)
+        h[0x40022a10] = lambda: (self.pages_set.append(arg(1)), setattr(self, 'page', arg(1)), p.ret(0))
+        h[0x4000828a] = lambda: (self.leds.append((arg(0), arg(1), arg(2) & 0xff, arg(3))), p.ret(0))
+        for name, at in (('update', 0x400a82f4), ('compress', 0x400a8192), ('encode', 0x400a8264),
+                         ('decode', 0x400a80c0)):
+            h[at] = (lambda n: lambda: self.callee(n))(name)
+
+    def callee(self, name):
+        p = self.p
+        self.calls.append((name, bytes(p.u.mem_read(p.s['seq128_live_half'], 12)),
+                           bytes(p.u.mem_read(P, 0x40))))
+        p.ret(1)
+
+
+def half(p, img, t):
+    b, l = img + TRACK * t, img + LOCKS + LOCKS_SIZE * t
+    return bytes(p.u.mem_read(b, 0x3c0)) + bytes(p.u.mem_read(b + 0x3d8, 0x40)) + bytes(p.u.mem_read(l, LOCKS_SIZE))
+
+
+def fill_half(p, img, t, rnd):
+    b, l = img + TRACK * t, img + LOCKS + LOCKS_SIZE * t
+    p.u.mem_write(b, bytes(rnd.randrange(256) for _ in range(0x3c0)))
+    p.u.mem_write(b + 0x3d8, bytes(rnd.randrange(256) for _ in range(0x40)))
+    p.u.mem_write(l, bytes(rnd.randrange(256) for _ in range(LOCKS_SIZE)))
+
+
 def main():
+    import random
     ap = argparse.ArgumentParser()
     ap.add_argument('--stock', default=os.environ.get('SYNTAKT_STOCK'))
     ap.add_argument('--sgdk', default=os.environ.get('SGDK_BIN'))
@@ -252,74 +309,187 @@ def main():
         image, symbols = build(a.sgdk, pathlib.Path(d))
     p = Proto(main_image, image, symbols)
     p.w32(NOW, P)
-
     stock = behaviour(p)
+    f = Fake(p)
+    var8 = lambda name, i: p.r8(symbols[name] + i)
+    route = lambda t, h: p.r32(symbols['seq128_route'] + 8 * t + 4 * h)
+    words = lambda at: tuple(p.r16(at + 2 * k) for k in range(len(SITES[at])))
 
-    # Refusals: not per track, a master length that is not a multiple of 128,
-    # no 64-step track, a site that is not stock.
-    p.w32(NOW, P)
+    # Refusals: not per track, a master length that is not a multiple of 128, a site that is not stock.
     pattern(p, per_track=0)
-    p.w32(symbols['choice'], 13); p.call('turn_on'); assert p.var('error') == 2 and not p.var('on')
+    p.call('turn_on'); assert p.var('error') == 2 and not p.var('on')
     pattern(p, master=96)
     p.call('turn_on'); assert p.var('error') == 3
     pattern(p, master=256)
-    p.w32(symbols['choice'], 3); p.call('turn_on'); assert p.var('error') == 4    # track 3 is 16 steps
-    pattern(p)
     p.code(0x4008cf78, 0x4e71)
-    p.w32(symbols['choice'], 13); p.call('turn_on'); assert p.var('error') == 5 and not p.var('on')
-    assert all(p.r16(at + 2 * k) == w[k] for at, w in SITES.items() if at != 0x4008cf78 for k in range(3))
+    p.call('turn_on'); assert p.var('error') == 4 and not p.var('on')
+    assert all(words(at) == w for at, w in SITES.items() if at != 0x4008cf78)
     p.code(0x4008cf78, 0x2f05)
 
-    # On, FILL EMPTY: tracks 1 and 2 (64 steps); track 3 (16) is not taken.
+    # On (FILL COPY): S is a copy of the pattern; no track is past 64, so everything stays stock.
+    rnd = random.Random(128)
+    pattern(p)
     for t in range(3):
-        p.w16(P + TRACK * t, 0x0001)                  # a trig on step 1
-    p.w32(symbols['fill'], 1)
+        fill_half(p, P, t, rnd)
+    pattern(p)
     p.call('turn_on')
-    assert p.var('error') == 0 and p.var('on') == 1 and p.var('seq128_mask') == 3, (p.var('error'), p.var('seq128_mask'))
-    assert p.var('seq128_pattern') == P and p.var('seq128_shadow') == SHADOW
-    for at in SITES:
-        assert p.r16(at) == 0x4ef9
-    assert bytes(p.u.mem_read(SHADOW + 0x200, 0x100)) == bytes(p.u.mem_read(P + 0x200, 0x100))
-    assert p.r16(SHADOW) == 0 and p.r16(SHADOW + TRACK) == 0 and p.r16(SHADOW + 2 * TRACK) == 1
-
-    # What is not chosen stays stock.
+    assert p.var('error') == 0 and p.var('on') == 1 and p.var('seq128_pattern') == P
+    assert all(p.r16(at) == (0x4eb9 if w[0] == 0x4eb9 else 0x4ef9) for at, w in SITES.items())
+    assert bytes(p.u.mem_read(SHADOW, SIZE)) == bytes(p.u.mem_read(P, SIZE))
     assert behaviour(p) == stock
+    pattern(p)
+    for t in (0, 1):                                  # steps 65..128, distinct from 1..64
+        fill_half(p, SHADOW, t, rnd)
+    A = {t: half(p, P, t) for t in (0, 1, 2)}
+    B = {t: half(p, SHADOW, t) for t in (0, 1)}
 
-    # A chosen track: 128 steps, the second half from the shadow.
+    # The scale menu: the active track's length goes on to 128; the stock gets 64.
+    f.track = 0
+    assert p.call('seq128_len_set', 0, 80) == 64 and var8('seq128_len', 0) == 80
+    assert (route(0, 0), route(0, 1)) == (P, SHADOW)
+    assert p.call('seq128_len_set', 0, 200) == 64 and var8('seq128_len', 0) == 128
+    assert p.call('seq128_len_set', 0, 100) == 64 and var8('seq128_len', 0) == 100
+    assert p.call('seq128_len_get', 0) == 100 and p.call(0x400d30f0, 0) == 100   # through the site
+    f.track = 1
+    assert p.call('seq128_len_set', 0, 128) == 64 and var8('seq128_len', 1) == 128
+    f.track = 2
+    assert p.call('seq128_len_set', 0, 48) == 48 and p.call('seq128_len_get', 0) == 0
+    f.pattern = Q
+    f.track = 0
+    assert p.call('seq128_len_set', 0, 90) == 90 and var8('seq128_len', 0) == 100   # not the 128 pattern
+    f.pattern = P
+
+    # The sequencer: track 1 (100 steps) and 2 (128), each step from its half's image.
     pattern(p)
     assert advance(p, P, 0, 64, 64) == (64, False)
-    assert advance(p, P, 1, 127, 127) == (127, False)
-    assert advance(p, P, 0, 128, 128) == (0, True)              # the A:B count once per 128
-    pattern(p, loop=(8, 0, 0))
-    assert advance(p, P, 0, 9, 8) == (9, True)                   # a Page Loop still wraps loop[t]
-    pattern(p)
-    b0 = p.var('seq128_b_trigs')
+    assert advance(p, P, 0, 99, 99) == (99, False)
+    assert advance(p, P, 0, 100, 100) == (0, True)               # the A:B count once per 100
+    assert advance(p, P, 1, 127, 127) == (127, False) and advance(p, P, 1, 128, 128) == (0, True)
+    assert advance(p, P, 2, 64, 64) == (0, True)                  # a stock track
     assert trig(p, 0x4008cf78, 0x4008cf86, 0, P, 70) == (SHADOW, 6)
-    assert trig(p, 0x4008cf8c, 0x4008cf9a, 1, P, 64) == (SHADOW, 0)
-    assert trig(p, 0x4008cf78, 0x4008cf86, 1, P, 127) == (SHADOW, 63)
-    assert trig(p, 0x4008cf78, 0x4008cf86, 0, P, 63) == (P, 63)
-    assert trig(p, 0x4008cf78, 0x4008cf86, 0, P, 255) == (P, 255)
+    assert trig(p, 0x4008cf8c, 0x4008cf9a, 1, P, 127) == (SHADOW, 63)
+    assert trig(p, 0x4008cf78, 0x4008cf86, 0, P, 10) == (P, 10)
+    assert trig(p, 0x4008cf78, 0x4008cf86, 2, P, 70) == (P, 70)
+    assert trig(p, 0x4008cf78, 0x4008cf86, 0, P, 200) == (P, 200)
     p.w32(NOW, P)
-    assert mid(p, 0, 70) == (SHADOW, 6)
-    assert mid(p, 1, 0xffffffc8) == (P, 0xffffffc8)              # a negative step stays
-    assert p.var('seq128_b_trigs') == b0 + 4
-    assert ui_copy(p, 0, 70, 71) == (6, 7)
-    assert ui_copy(p, 1, 63, 64) == (63, 0)
-    assert ui_copy(p, 0, 255, 0) == (255, 0)
-    assert shown(p, 0, 100) == 36 and shown(p, 1, 20) == 20
-    p.w32(NOW, Q)
-    assert ui_copy(p, 0, 70, 71) == (70, 71) and shown(p, 0, 100) == 100
-    p.w32(NOW, P)
+    assert mid(p, 0, 70) == (SHADOW, 6) and mid(p, 1, 0xffffffc8) == (P, 0xffffffc8)
+    assert ui_copy(p, 0, 70, 71) == (6, 7) and ui_copy(p, 1, 63, 64) == (63, 0)
+    assert shown(p, 0, 70) == 127 and shown(p, 0, 10) == 10 and shown(p, 2, 70) == 70
 
-    # Off: stock words back; a track past 64 goes on from the same step of the first half.
-    p.w8(STEP + 0, 101); p.w8(LAST + 0, 100); p.w8(LOOP + 0, 101); p.w8(STEP + 2, 101)
-    p.call('turn_off')
-    assert not p.var('on') and not p.var('seq128_mask')
-    for at, w in SITES.items():
-        assert tuple(p.r16(at + 2 * k) for k in range(3)) == w
-    assert (p.r8(STEP), p.r8(LAST), p.r8(LOOP), p.r8(STEP + 2)) == (37, 36, 37, 101)
+    # The stock image before any swap: what the mirror writes for track 0.
+    MIRROR_DST = FAKE + 0x10000
+    mask = (0xffffffff, 0xffffffff)
+    p.call(0x400a7e1a, MIRROR_DST, P, 0, *mask)
+    mirrored = bytes(p.u.mem_read(MIRROR_DST, 0x3d8))
+
+    # PAGE from page 4 of track 0 (7 pages): pages 5..8, every 128 track swapped.
+    f.page = 3
+    assert p.call('seq128_page_next', FAKE + 0x100) == 1
+    assert f.pages_set[-1] == 0 and p.var('bank') == 1
+    assert (var8('seq128_live_half', 0), var8('seq128_live_half', 1), var8('seq128_live_half', 2)) == (1, 1, 0)
+    assert half(p, P, 0) == B[0] and half(p, SHADOW, 0) == A[0] and half(p, P, 1) == B[1]
+    assert half(p, P, 2) == A[2]
+    assert (route(0, 0), route(0, 1)) == (SHADOW, P)
+    assert trig(p, 0x4008cf78, 0x4008cf86, 0, P, 70) == (P, 6)
+    assert trig(p, 0x4008cf78, 0x4008cf86, 0, P, 10) == (SHADOW, 10)
+    assert mid(p, 0, 70) == (P, 6)
+    assert shown(p, 0, 70) == 6 and shown(p, 0, 10) == 127
+
+    # The mirror of a swapped track writes steps 1..64.
+    p.u.mem_write(MIRROR_DST, bytes(0x3d8))
+    p.call(0x400a7e1a, MIRROR_DST, P, 0, *mask)
+    assert bytes(p.u.mem_read(MIRROR_DST, 0x3d8)) == mirrored
+
+    # A lane of a swapped track is not written; another lane, or a compress, an
+    # encode, runs with every track back on steps 1..64, then swapped again.
+    f.calls.clear()
+    assert p.call('seq128_update_call', 0, P + LOCKS, 0, 5, 0) == 1 and f.calls == []
+    assert p.call('seq128_update_call', 0, P + LOCKS, 0, 5, 2) == 1
+    assert p.call('seq128_compress_call', 0, P + LOCKS, 0) == 1
+    assert p.call('seq128_encode_call', 0, P, 0) == 1
+    assert p.call('seq128_encode_call', 0, Q, 0) == 1           # another pattern: as is
+    for name, live, first in f.calls[:3]:
+        assert live == bytes(12) and first == A[0][:0x40], name
+    assert f.calls[3][1] == bytes([1, 1] + [0] * 10)
+    assert half(p, P, 0) == B[0] and p.var('bank') == 1 and var8('seq128_live_half', 1) == 1
+
+    # LEDs: on pages 5..8 the PAGE key is lit; while the other half plays it blinks
+    # and no page LED shows the playing page.
+    f.leds.clear()
+    p.w8(LAST + 0, 70)
+    assert p.call('seq128_led_model', FAKE + 0x100, 0x777, 0, 0) == 0
+    p.w8(LAST + 0, 10)
+    assert p.call('seq128_led_model', FAKE + 0x100, 0x777, 0, 1) == 0xffffffff
+    assert p.call('seq128_led_model', FAKE + 0x100, 0x777, 0, 2) == 0xffffffff
+    assert p.call('seq128_led_model', FAKE + 0x100, 0x777, 0xffffffff, 2) == 0xffffffff
+    assert f.leds == [(0x777, 24, 1, 38), (0x777, 24, 1, 38), (0x777, 24, 0, 38), (0x777, 24, 1, 38)]
+    assert p.call('seq128_led_track', 1, 0x777, 2, 0) == 2      # not the active track: untouched
+    assert len(f.leds) == 4
+    obj = FAKE + 0x800
+    p.w32(obj + 128, FAKE + 0x100)
+    out, _ = p.run(0x4003f324, {0x4003f32a}, {UC_M68K_REG_A2: obj, UC_M68K_REG_D2: 0x777,
+                                              UC_M68K_REG_D4: 1, UC_M68K_REG_D6: 0x10})
+    assert out[UC_M68K_REG_D4] == 0xffffffff and out[UC_M68K_REG_D6] == 0 and out[UC_M68K_REG_D7] == 0
+    assert out[UC_M68K_REG_D1] == 3 and out[UC_M68K_REG_A2] == obj
+    out, _ = p.run(0x40036f92, {0x40036f9a}, {UC_M68K_REG_D6: 0, UC_M68K_REG_D3: 0x777,
+                                              UC_M68K_REG_D7: 2, UC_M68K_REG_D4: 3})
+    assert out[UC_M68K_REG_D7] == 0xffffffff and out[UC_M68K_REG_D6] == 0 and out[UC_M68K_REG_A4] == 0x40008366
+    assert f.leds[-1] == (0x777, 24, 0, 38)
+
+    # PAGE+TRIG through the site: trig 2 is page 3 (bank 0); trig 9 is the stock's.
+    out, _ = p.run(0x400400aa, {0x400400b0, 0x400400ba, 0x400400cc},
+                   {UC_M68K_REG_A2: obj, UC_M68K_REG_D1: 4, UC_M68K_REG_D2: 2})
+    assert out['at'] == 0x400400ba and out[UC_M68K_REG_A7] == out['sp0'] - 8
+    assert p.var('bank') == 0 and f.page == 2 and half(p, P, 0) == A[0] and half(p, SHADOW, 0) == B[0]
+    assert half(p, P, 1) == A[1] and half(p, SHADOW, 1) == B[1]          # back exactly
+    out, _ = p.run(0x400400aa, {0x400400b0, 0x400400ba, 0x400400cc},
+                   {UC_M68K_REG_A2: obj, UC_M68K_REG_D1: 4, UC_M68K_REG_D2: 9})
+    assert out['at'] == 0x400400cc
+    assert p.call('seq128_page_jump', FAKE + 0x100, 7) == 0          # 100 steps: 7 pages, 0..6
+    assert p.call('seq128_page_jump', FAKE + 0x100, 6) == 1 and p.var('bank') == 1 and f.page == 2
+
+    # PAGE through the site: page 7 of 7 goes to page 1; a stock track goes on as stock.
+    out, _ = p.run(0x400404ae, {0x400404b8, 0x400404c6}, {UC_M68K_REG_A2: obj})
+    assert out['at'] == 0x400404c6 and out[UC_M68K_REG_A7] == out['sp0'] - 12
+    assert p.var('bank') == 0 and f.page == 0
+    f.track, f.page = 2, 1
+    out, _ = p.run(0x400404ae, {0x400404b8, 0x400404c6}, {UC_M68K_REG_A2: obj})
+    assert out['at'] == 0x400404b8 and out[UC_M68K_REG_A7] == out['sp0'] - 4 and p.u.reg_read(UC_M68K_REG_D0) == 1
+    assert p.r32(out['sp0'] - 4) == FAKE + 0x100
+
+    # The view leaves the 128 tracks: back to pages 1..4. A decode puts steps 1..64
+    # in the live pattern first; steps 65..128 stay in S.
+    f.track = 0
+    p.call('seq128_page_jump', FAKE + 0x100, 4)
+    assert p.var('bank') == 1
+    f.track = 2
+    p.call('follow')
+    assert p.var('bank') == 0 and half(p, P, 0) == A[0]
+    f.track = 0
+    p.call('seq128_page_jump', FAKE + 0x100, 5)
+    f.calls.clear()
+    assert p.call('seq128_decode_call', P, 0, 0) == 1
+    assert f.calls[0][1] == bytes(12) and p.var('bank') == 0 and half(p, SHADOW, 0) == B[0]
+
+    # The length back to 64 or less: the track is a stock track again.
+    p.call('seq128_page_jump', FAKE + 0x100, 4)
+    p.w8(STEP + 0, 70); p.w8(LAST + 0, 69)
+    assert p.call('seq128_len_set', 0, 64) == 64
+    assert var8('seq128_len', 0) == 0 and var8('seq128_live_half', 0) == 0 and route(0, 0) == route(0, 1) == 0
+    assert half(p, P, 0) == A[0] and (p.r8(STEP), p.r8(LAST)) == (6, 5)
+    assert var8('seq128_live_half', 1) == 1                           # track 2 is still on 65..128
+
+    # Leaving the pattern turns 128 off: the halves back, the stock words back.
+    p.w8(STEP + 1, 101)
+    p.w32(NOW, Q)
+    p.call('follow')
+    assert not p.var('on') and p.var('error') == 5
+    assert half(p, P, 1) == A[1] and half(p, SHADOW, 1) == B[1]
+    assert all(words(at) == w for at, w in SITES.items())
+    p.w32(NOW, P)
     assert behaviour(p) == stock
-    print('PASS: 128-step prototype sites, refusals, shadow, second half, stock elsewhere, off')
+    print('PASS: 128-step prototype 0.3: sites, refusals, length, halves, swaps, PAGE, LEDs, '
+          'stock image guards, off')
     return 0
 
 
