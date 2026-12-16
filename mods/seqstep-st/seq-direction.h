@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Sequencer step order per track (seq-direction.s). Task side only. */
+ * Sequencer step order per track (seq-direction.s), and the second halves of
+ * tracks longer than 64 steps. Built once into the seqstep-st service, which
+ * Playhead and the 128-step tracks share. Task side only. */
 #ifndef PLAYHEAD_SEQ_DIRECTION_H
 #define PLAYHEAD_SEQ_DIRECTION_H
 #define PLAYHEAD_TRACKS 13u              /* 12 audio tracks and the FX track */
@@ -27,4 +29,22 @@ void playhead_seq_load(unsigned int k,const unsigned char *modes);
 unsigned int playhead_step(unsigned int t,unsigned int j,const unsigned char *pattern,unsigned int compute);
 extern unsigned int playhead_seq_state;  /* PLAYHEAD_UNCHECKED, READY or REFUSED */
 extern unsigned int playhead_seq_installed;
+
+/* ---- tracks longer than 64 steps (seqstep-st clients) ----
+ * st_steps_len[t] (t < 12), when set, is the length track t of the pattern
+ * st_steps_pattern counts to instead of its own (64 at most): the step order
+ * works on it. st_steps_half is a register-ABI routine (d1 = a step, d7 = t,
+ * a0 = the pattern -> d1 = the step in its half's image, a0 = that image;
+ * every other register kept): the five sites hand the trig preparation that
+ * image and step, and the UI step & 63. st_steps_shown (d0 = t, d1 = the step
+ * a track plays -> d0 = the step the trig LEDs show; d1/a0/a1 scratch)
+ * follows the LEDs' step. Either may be 0. */
+extern volatile unsigned int st_steps_pattern;
+extern volatile unsigned char st_steps_len[16];
+extern volatile unsigned int st_steps_half,st_steps_shown;
+/* Asks for the sites (on 1) or gives them up; 0 done, 1 refused (the stock
+ * bytes are not the expected ones: nothing is written). */
+unsigned int st_steps_use_halves(unsigned int on);
+/* The step track t of the playing pattern plays now, in its order (UI task). */
+unsigned int st_steps_played(unsigned int t);
 #endif

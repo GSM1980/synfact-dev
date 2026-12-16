@@ -1,6 +1,6 @@
 # Playhead: step order per track (playhead-st)
 
-Desktop OS 1.42 release: **1.3.2**, core **2.9 / host API 20**.
+Desktop OS 1.42 release: **1.4.0**, core **2.9 / host API 20**.
 The builder includes the internal `state-st` service automatically. Modes
 persist through native Kit mirrors without loading the third LFO or saving
 the project; the core resolves the actual application-owned KitActive and
@@ -167,15 +167,15 @@ existing synchronous semantics.
 The sequencer keeps counting each track's step forwards, exactly as stock:
 every place that starts, resyncs or hands over a pattern (several places) sets
 that count from the pattern's position. The step a track plays is changed
-where the count is used (`seq-direction.s`), to what `playhead_step`
-(`seq-direction.c`) makes of it:
+where the count is used (`../seqstep-st/seq-direction.s`), to what
+`playhead_step` (`../seqstep-st/seq-direction.c`) makes of it:
 
 | site | what uses the step |
 |---|---|
-| `4008cf00`, `4008cf14` | the trig preparation at a step's tick 0 (`4008b882`, `4008bcec`) |
-| `4008c204` | the trig of a pattern started mid-way |
-| `4008d1b8` | each tick's copy of the step and the step before for the UI (`444e237d`, `444e2370`): screen, live recording |
-| `4008b746` | the accessor `4008b734(t)`, the step a track plays (`43bd7416 + t`): the trig LEDs' playhead (`400c20ee`) |
+| `4008cf78`, `4008cf8c` | the trig preparation at a step's tick 0 (`4008b882`, `4008bcec`) |
+| `4008c27c` | the trig of a pattern started mid-way |
+| `4008d230` | each tick's copy of the step and the step before for the UI (`444e237d`, `444e2370`): screen, live recording |
+| `4008b7be` | the accessor `4008b7ac(t)`, the step a track plays (`43bd8416 + t`): the trig LEDs' playhead (`400c20ee`) |
 
 Each site is a `jmp abs.l` over whole stock instructions; its stub does what
 they did, with the track's step, and jumps back. A FORWARD track's stub never
@@ -203,10 +203,12 @@ gate for stock-code patchers (`mods/core-st/boot-preimages.c`, which LFO3 and
 MODULATION SKIP need because they patch at init) is not involved, and no core
 change is needed.
 
-`seq-direction.c`/`.s` are written in the core's shape (their sites, one
-table, their own files): a sequencer step-order service another module could
-use too, and that could move into the core. A new mode is a case in
-`playhead_step` and a name in `main.c`.
+The sites and the step order are the internal `seqstep-st` service (1.4.0;
+`mods/seqstep-st`), in the core's shape: Playhead and the tracks longer than
+64 steps share the five sites through it, and either may have them in. A
+track longer than 64 steps (`st_steps_len`) plays its order over its whole
+length, then the service hands its half the step. A new mode is a case in
+`playhead_step` (`../seqstep-st/seq-direction.c`) and a name in `main.c`.
 
 The header icon: the MainScreen's header (`40032b0e..40032b72`) draws the
 tempo `%d.%d` right-aligned to x 125 in the font `443da1f0` and the metronome

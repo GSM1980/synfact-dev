@@ -39,7 +39,7 @@
  * returns at its first test.
  */
 #include <syntakt/modules.h>
-#include "seq-direction.h"
+#include "../seqstep-st/seq-direction.h"
 #include "persist.h"
 typedef unsigned int u32;typedef unsigned char u8;
 #define KEY_TRK 2u

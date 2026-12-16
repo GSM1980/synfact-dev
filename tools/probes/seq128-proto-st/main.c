@@ -73,8 +73,7 @@ struct pat {u8 want[12];u16 slot[12];};  /* per pattern: the length asked for (0
 #define PAL_RED 38u                     /* the page LEDs' bright palette, red on PAGE */
 #define PAL_WHITE 20u                   /* as Perf FX's arrows */
 
-extern void seq128_advance(void),seq128_trig_a(void),seq128_trig_b(void),seq128_trig_c(void),
-    seq128_ui_copy(void),seq128_shown(void),seq128_page_key(void),seq128_page_trig(void),
+extern void seq128_advance(void),seq128_pick(void),seq128_shown(void),seq128_page_key(void),seq128_page_trig(void),
     seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
     seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),
@@ -83,10 +82,17 @@ extern void seq128_advance(void),seq128_trig_a(void),seq128_trig_b(void),seq128_
 extern u32 seq128_lock(void);
 extern void seq128_unlock(u32),seq128_code16(u32,u32);
 
+/* The step service (seqstep-st, mods/seqstep-st/seq-direction.h) holds the
+ * five sequencer sites Playhead uses too: it plays a track's order over its
+ * length here, then hands seq128_pick the step for its half. */
+extern volatile u32 st_steps_pattern,st_steps_half,st_steps_shown;
+extern volatile u8 st_steps_len[16];
+extern u32 st_steps_use_halves(u32 on),st_steps_played(u32 t);
+#define seq128_pattern st_steps_pattern
+#define seq128_len st_steps_len
 /* Read by sites.s. */
-u32 seq128_pattern;
 volatile u32 seq128_route[24];
-u8 seq128_len[12],seq128_live_half[12];
+u8 seq128_live_half[12];
 u32 seq128_grid;                        /* the object 400c2f02 reads (grid recording) */
 #define GRID_LAST ((volatile u8 *)0x443dabfcu)   /* 400c2f12's last reading of it */
 
@@ -94,16 +100,11 @@ static u32 ui_in,seq_in,tried,bank,saved_bank,entered,swaps;
 
 /* ---- the sites: the sequencer's first (SEQ_SITES, SEQ_CONTEXTS), then the UI's ---- */
 enum {JMP,CALL};
-#define SEQ_SITES 6u
-#define SEQ_CONTEXTS 5u
-#define SITES 24u
+#define SEQ_SITES 1u
+#define SEQ_CONTEXTS 1u
+#define SITES 19u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
-    {0x4008cf78u,JMP,3,{0x2f05u,0x42a7u,0x7396u},seq128_trig_a},
-    {0x4008cf8cu,JMP,3,{0x2f05u,0x42a7u,0x7396u},seq128_trig_b},
-    {0x4008c27cu,JMP,3,{0x2f00u,0x2f08u,0x2f39u},seq128_trig_c},
-    {0x4008d230u,JMP,3,{0x139eu,0x0800u,0x2247u},seq128_ui_copy},
-    {0x4008b7beu,JMP,3,{0x41f9u,0x43bdu,0x8414u},seq128_shown},
     {0x400404aeu,JMP,3,{0x2f2au,0x0080u,0x4eb9u},seq128_page_key},
     {0x400400aau,JMP,3,{0xb282u,0x6f1eu,0x2f02u},seq128_page_trig},
     {0x4003f324u,JMP,3,{0x7203u,0x4287u,0xcc81u},seq128_led_view},
@@ -123,13 +124,9 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x40019e38u,CALL,3,{0x4eb9u,0x400au,0x80c0u},seq128_decode_call},
     {0x400aeea2u,JMP,4,{0x4ebau,0x921cu,0x486au,0x5c00u},seq128_decode_pc}};
 /* The code the stubs rely on (registers, returns, stack), stock in OS 1.42. */
-#define CONTEXTS 15u
+#define CONTEXTS 11u
 static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4008d14cu,0x4008d1c8u,0x1e3516f3u},     /* the advance */
-    {0x4008cf72u,0x4008cfa4u,0xcc47c601u},     /* both trig pushes and calls */
-    {0x4008c26au,0x4008c28eu,0xb810e12au},     /* the mid-pattern trig */
-    {0x4008d1f8u,0x4008d24au,0x1be04482u},     /* the UI copy loop */
-    {0x4008b7acu,0x4008b7cau,0xc43b9480u},     /* the step the LEDs show */
     {0x400404aeu,0x400404ceu,0x98ca1b95u},     /* PAGE */
     {0x40040070u,0x400400ccu,0xdb2dc410u},     /* PAGE+TRIG */
     {0x4003f2a0u,0x4003f384u,0x36014030u},     /* the view's page LEDs */
@@ -173,12 +170,19 @@ static void patch(u32 seq,u32 in)
     seq128_sync();
     seq128_unlock(sr);
 }
-/* The sequencer's sites: in while the playing pattern has a track past 64. */
+/* The sequencer's sites: in while the playing pattern has a track past 64.
+ * The advance is ours; the five step sites are the service's, shared with
+ * Playhead, which keeps them in while either of us wants them. */
 static u32 seq_sites(u32 in)
 {
     if(in==seq_in)return 1;
-    if(in && !stock_code(1))return 0;   /* another module (Playhead) has them */
-    patch(1,in);seq_in=in;
+    if(in){
+        if(!stock_code(1))return 0;
+        st_steps_half=(u32)seq128_pick;st_steps_shown=(u32)seq128_shown;
+        if(st_steps_use_halves(1))return 0;   /* the step sites are not stock */
+        patch(1,1);
+    }else{patch(1,0);st_steps_use_halves(0);}
+    seq_in=in;
     return 1;
 }
 
@@ -386,7 +390,7 @@ u32 seq128_page_jump(void *model,u32 trig)
     show(model,trig);
     return 1;
 }
-static u32 half_playing(u32 t){u8 s=((volatile u8 *)LAST_AT)[t];return s>=64 && s<128;}
+static u32 half_playing(u32 t){u32 s=st_steps_played(t);return s>=64 && s<128;}   /* in its order */
 static u32 grid(void)
 {
     volatile u8 *g=(volatile u8 *)seq128_grid;

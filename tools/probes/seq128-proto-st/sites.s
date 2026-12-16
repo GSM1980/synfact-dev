@@ -1,17 +1,20 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | 128-step editing prototype, OS 1.42 (docs/SEQ-128-STEPS-FEASIBILITY.md).
 |
-| A track of the pattern seq128_pattern whose seq128_len[t] is set counts
+| A track of the pattern st_steps_pattern whose st_steps_len[t] is set counts
 | 0..len-1 instead of 0..63. Each of its halves (steps 1..64 = half 0,
 | 65..128 = half 1) lives in a whole pattern image: seq128_route[2t+h] names
 | it (the live pattern, the shadow or the swap buffer; 0 = a stock track).
 | The live pattern holds the half the UI shows (seq128_live_half[t]), so the
 | stock editor edits it; main.c swaps the halves when the view changes bank.
-| The sequencer is handed the image of the half it plays and step & 63.
+| The sequencer is handed the image of the half it plays and step & 63: the
+| step service (seqstep-st, mods/seqstep-st/seq-direction.s) owns the five
+| sites where the step is used, shared with Playhead; it plays the track's
+| order over its length, then calls seq128_pick for the half.
 |
 | Sites, each over whole stock instructions (main.c lists the stock words):
-|   sequencer   4008d178 advance, 4008cf78/4008cf8c/4008c27c trig
-|               preparation, 4008d230 UI copy, 4008b7be the step the LEDs show
+|   sequencer   4008d178 advance (the step service: 4008cf78/4008cf8c/4008c27c
+|               trig preparation, 4008d230 UI copy, 4008b7be the LEDs' step)
 |   UI          400404ae PAGE, 400400aa PAGE+TRIG, 4003f324 / 40036f92 the
 |               page LED loops, 400d30f0 / 400d317a the scale menu's length,
 |               400d351a its PAGE steps, 400d3d66 its LENGTH text
@@ -24,7 +27,7 @@
 | swapped back (main.c, seq128_enter / seq128_leave).
 .text
 .balign 4
-.globl seq128_advance,seq128_trig_a,seq128_trig_b,seq128_trig_c,seq128_ui_copy,seq128_shown
+.globl seq128_advance,seq128_shown
 .globl seq128_page_key,seq128_page_trig,seq128_led_view,seq128_led_play,seq128_len_get_entry
 .globl seq128_len_set_entry,seq128_mirror_entry,seq128_update_call,seq128_compress_call
 .globl seq128_encode_call,seq128_decode_call,seq128_decode_pc,seq128_pick
@@ -38,7 +41,7 @@
 | is set, else the pattern's (+21374h); step[t] wraps when it reaches L;
 | loop[t] wraps at the Page Loop's count (+458) if set, else at L, and its
 | wrap goes on at 4008d1bc (clear, then the A:B counter); else 4008d1c6.
-| A 128 track of seq128_pattern takes L = seq128_len[t].
+| A 128 track of st_steps_pattern takes L = st_steps_len[t].
 | Scratch as stock: d0, d1, d4, d7, a1.
 seq128_advance:
         move.b (%a2,%d1.l),%d1
@@ -47,11 +50,11 @@ seq128_advance:
         mvs.w (%a2,%a1.l),%d7
         bra.s 2f
 1:      mvs.w 969(%a3),%d7
-        cmpa.l seq128_pattern,%a2
+        cmpa.l st_steps_pattern,%a2
         bne.s 2f
         cmpi.l #12,%d2
         bcc.s 2f
-        lea seq128_len,%a1
+        lea st_steps_len,%a1
         moveq #0,%d4
         move.b (%a1,%d2.l),%d4
         beq.s 2f
@@ -74,10 +77,10 @@ seq128_advance:
 6:      jmp 0x4008d1c6
 
 | d1 = a step (0..255), d7 = t, a0 = a pattern. For a 128 track of
-| seq128_pattern and a step below 128: a0 = the image of the step's half,
+| st_steps_pattern and a step below 128: a0 = the image of the step's half,
 | d1 = step & 63. Otherwise nothing changes. Only d1 and a0 change.
 seq128_pick:
-        cmpa.l seq128_pattern,%a0
+        cmpa.l st_steps_pattern,%a0
         bne.s 9f
         cmpi.l #12,%d7
         bcc.s 9f
@@ -97,102 +100,24 @@ seq128_pick:
         and.l %d0,%d1
         move.l (%sp)+,%d0
         rts
-7:      movea.l seq128_pattern,%a0
+7:      movea.l st_steps_pattern,%a0
         move.l (%sp)+,%d0
 9:      rts
 
-| 4008cf78 / 4008cf8c: move.l d5,-(sp) / clr.l -(sp) / mvz.b (a6),d1 /
-| move.l d1,-(sp); then the stock pushes a1 (kit), d0 (pattern), d6 (t) and
-| calls. d0 is only pushed: the half's image goes in its place.
-seq128_trig_a:
-        bsr.s seq128_trig
-        jmp 0x4008cf80
-seq128_trig_b:
-        bsr.s seq128_trig
-        jmp 0x4008cf94
-| Called with our return on the stack: leaves d5, 0, step under it.
-seq128_trig:
-        lea -12(%sp),%sp
-        move.l 12(%sp),(%sp)            | the return, at the new top
-        move.l %d5,12(%sp)
-        clr.l 8(%sp)
-        lea -8(%sp),%sp
-        movem.l %d7/%a0,(%sp)           | 0 d7, 4 a0, 8 return, 12 step, 16 0, 20 d5
-        move.l %d6,%d7
-        movea.l %d0,%a0
-        moveq #0,%d1
-        move.b (%a6),%d1
-        bsr.w seq128_pick
-        move.l %a0,%d0
-        move.l %d1,12(%sp)
-        movem.l (%sp),%d7/%a0
-        addq.l #8,%sp
-        rts
-
-| 4008c27c: move.l d0,-(sp) / move.l a0,-(sp) / move.l 43bd8430,-(sp).
-| d0 = the step (sign-extended byte), d2 = t, a0 = the kit. d0 is kept, and
-| pushed as it is unless the step is of a second half.
-seq128_trig_c:
-        lea -24(%sp),%sp
-        movem.l %d1/%d7/%a0,(%sp)       | 0 d1, 4 d7, 8 a0; 12 pattern, 16 kit, 20 step
-        move.l 8(%sp),16(%sp)
-        move.l %d0,20(%sp)
-        moveq #0,%d1
-        move.b %d0,%d1
-        move.l %d2,%d7
-        movea.l 0x43bd8430,%a0
-        bsr.w seq128_pick
-        move.l %a0,12(%sp)
-        moveq #0,%d7
-        move.b %d0,%d7
-        cmp.l %d7,%d1
-        beq.s 1f
-        move.l %d1,20(%sp)              | a step of the second half: step & 63
-1:      movem.l (%sp),%d1/%d7/%a0
-        lea 12(%sp),%sp
-        jmp 0x4008c286
-
-| 4008d230: move.b (a6)+,(a1,d0.l) / movea.l d7,a1 / addq.l #1,d0 /
-| move.b (a5)+,(a4)+. d0 = t, d4 = the playing pattern, a6 = &last[t],
-| a5 = &step[t], a1 = the UI's last[] array. The UI gets step & 63, so live
-| recording never writes past the 64-step arrays.
-seq128_ui_copy:
-        lea -12(%sp),%sp
-        movem.l %d1/%d7/%a0,(%sp)
-        move.l %d0,%d7
-        movea.l %d4,%a0
-        moveq #0,%d1
-        move.b (%a6)+,%d1
-        bsr.w seq128_pick
-        move.b %d1,(%a1,%d0.l)
-        movea.l %d4,%a0
-        moveq #0,%d1
-        move.b (%a5)+,%d1
-        bsr.w seq128_pick
-        move.b %d1,(%a4)+
-        movem.l (%sp),%d1/%d7/%a0
-        lea 12(%sp),%sp
-        movea.l %d7,%a1
-        addq.l #1,%d0
-        jmp 0x4008d23a
-
-| 4008b7be: lea 43bd8414,a0 / mvz.b 2(a0,d0.l),d0 / rts: last[t], t < 13,
-| for the trig and page LEDs (UI task). d0-d1/a0-a1 are the caller's
-| scratch. A 128 track gives step & 63; in grid recording (the flags at
+| The step service's st_steps_shown (seq-direction.h): d0 = t, d1 = the step
+| track t plays, in its order -> d0 = the step the trig and page LEDs show
+| (UI task); d1/a0/a1 scratch. A 128 track gives step & 63; in grid recording (the flags at
 | +353/+360 of seq128_grid, which 400c2f02 reads; before the UI has shown
 | its object, 443dabfc, where 400c2f12 keeps the last reading) a step of
 | the half the UI does not show gives 127 instead (on no page, so no LED
 | runs).
 seq128_shown:
-        lea 0x43bd8416,%a0
-        moveq #0,%d1
-        move.b (%a0,%d0.l),%d1
         movea.l 0x43bd8430,%a0
-        cmpa.l seq128_pattern,%a0
+        cmpa.l st_steps_pattern,%a0
         bne.s 9f
         cmpi.l #12,%d0
         bcc.s 9f
-        lea seq128_len,%a0
+        lea st_steps_len,%a0
         tst.b (%a0,%d0.l)
         beq.s 9f
         cmpi.l #128,%d1

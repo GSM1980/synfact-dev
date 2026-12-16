@@ -37,11 +37,17 @@
       "always": true
     },
     {
+      "id": "seqstep-st",
+      "path": "mods/seqstep-st",
+      "kind": "module"
+    },
+    {
       "id": "playhead-st",
       "path": "mods/playhead-st",
       "kind": "module",
       "requires": [
-        "state-st"
+        "state-st",
+        "seqstep-st"
       ]
     },
     {

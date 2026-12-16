@@ -73,6 +73,16 @@ LFO3 2.0 only enables the optional LFO feature; ARP 1.11 and Playhead 1.3.1
 use storage independently. The service remains a deferred patcher with the
 same boot preimage checks, all before executable hooks are changed.
 
+`seqstep-st` is the internal service for the sequencer's step sites
+(`mods/seqstep-st/seq-direction.h`): the five places where the stock uses a
+track's step (the trig preparation, the mid-pattern trig, the UI copy and the
+LEDs' step). A client asks for them and the service keeps them in while any
+client wants them, so two modules never patch the same site. Playhead 1.4
+sets its step orders through it; a module with tracks longer than 64 steps
+sets `st_steps_len[t]` for `st_steps_pattern` (the order then runs over that
+length) and `st_steps_half`, the register routine that gives the image and
+step of the step's half, and calls `st_steps_use_halves(1)`.
+
 Global preferences accept keys 1..8 and up to eight words per key, task
 context only. Reads return 1 found, 0 absent, -1 IO; writes commit and verify
 a redundant CRC/sequence record. Keys 1/2/3 belong to Recorder/KIT BANK/

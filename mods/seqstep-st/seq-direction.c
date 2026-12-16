@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Sequencer step order per track: the modes of every pattern's kit, and the
  * five step sites, installed only while some kit has a track that is not
- * FORWARD (seq-direction.s says what each replaces and why the step is
- * changed where it is used).
+ * FORWARD or a client asks for the second halves of tracks longer than 64
+ * steps (seq-direction.s says what each replaces and why the step is changed
+ * where it is used). Built once into the seqstep-st service: Playhead and the
+ * 128-step tracks share the sites, the order first, then the half.
  *
  * Modes belong to a pattern: they are kept per live kit (each pattern has its
  * own, 41ad5134 + k * 1618h, k < 128), and the sequencer's pattern pointers
@@ -24,6 +26,9 @@ extern u32 playhead_seq_lock(void);
 extern void playhead_seq_unlock(u32),playhead_seq_code16(u32,u32),playhead_seq_sync(void);
 volatile u8 playhead_modes[PLAYHEAD_KITS][16];
 u32 playhead_seq_state,playhead_seq_installed;
+volatile u32 st_steps_pattern,st_steps_half,st_steps_shown;
+volatile u8 st_steps_len[16];
+static u32 halves_wanted;
 #define SITES 5u
 static const struct {u32 at;u16 stock[3];} sites[SITES]={
     {0x4008cf78u,{0x2f05u,0x42a7u,0x7396u}},    /* + 2f01 */
@@ -106,7 +111,9 @@ static u32 random32(void)
 static u32 below(u32 n){return ((random32()>>16)*n)>>16;}   /* 0..n-1 */
 static u32 track_length(const u8 *pattern,u32 t)
 {
-    int n=pattern[0x21379]?*(const short *)(pattern+0x499*t+969):*(const short *)(pattern+0x21374);
+    int n;
+    if((u32)pattern==st_steps_pattern && t<12 && st_steps_len[t])return st_steps_len[t];
+    n=pattern[0x21379]?*(const short *)(pattern+0x499*t+969):*(const short *)(pattern+0x21374);
     return n>0?(u32)n:1u;
 }
 static u32 start(u32 mode,struct playhead_track *s,u32 j,u32 n)
@@ -211,10 +218,12 @@ u32 playhead_step(u32 t,u32 j,const u8 *pattern,u32 compute)
     s->kit_address=PLAYHEAD_KIT_BASE+k*PLAYHEAD_KIT_BYTES;
     return playhead_advance(s,j);
 }
-/* The sites go in when some kit has a mode, and out when none has. */
+/* The sites go in when some kit has a mode or a client asks for halves, and
+ * out when none does. */
 static u32 sites_wanted(void)
 {
     u32 k,t;
+    if(halves_wanted)return 1;
     for(k=0;k<PLAYHEAD_KITS;k++)for(t=0;t<PLAYHEAD_TRACKS;t++)if(playhead_modes[k][t])return 1;
     return 0;
 }
@@ -241,6 +250,18 @@ u32 playhead_seq_set(u32 k,u32 t,u32 mode)
         return 1;
     }
     return 0;
+}
+u32 st_steps_use_halves(u32 on)
+{
+    halves_wanted=on;
+    if(update_sites()){halves_wanted=0;return 1;}
+    return 0;
+}
+u32 st_steps_played(u32 t)
+{
+    const u8 *pattern=*(const u8 *const volatile *)0x43bd8430u;
+    u32 j=((const volatile u8 *)0x43bd8416u)[t];
+    return t<PLAYHEAD_TRACKS ? playhead_step(t,j,pattern,0) : j;
 }
 void playhead_seq_load(u32 k,const u8 *modes)
 {

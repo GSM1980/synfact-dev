@@ -1,6 +1,7 @@
 """The 128-step prototype in Unicorn, over the stock OS 1.42 MAIN.
 
-Builds main.c and sites.s at a fixed address, with the firmware's UI
+Builds main.c and sites.s, with the step service it shares with Playhead
+(mods/seqstep-st), at a fixed address, with the firmware's UI
 accessors (the view, its track and page, the edited pattern, the LED setter)
 answered by Python, and checks: the UI's sites go in at the first tick over
 stock bytes only, the sequencer's only while the playing pattern has a track
@@ -8,7 +9,8 @@ past 64; every stock instruction a sequencer site covers gives what the
 stock gives while no track is past 64; the scale menu's length goes past 64
 only in per-track mode with a master length of INF or a multiple of 128, and
 hands the stock 64; such a track counts to its length and each step goes to
-the trig preparation with the image of its half and step & 63; PAGE,
+the trig preparation with the image of its half and step & 63, after
+Playhead's order over the whole length; PAGE,
 PAGE+TRIG and the LEDs; a bank change swaps the halves exactly and back; the
 stock image only sees steps 1..64 (the track mirror, the lane update, the
 compress, the encode, the decode); every pattern keeps its steps 65..128
@@ -48,6 +50,7 @@ T_IMG = SHADOW + SIZE
 TAB = SHADOW + 2 * SIZE      # the pattern table: want[12], slot[12] (u16) per pattern
 SLOTS_AT, SLOT_SIZE = 0x47420000, 0x2848
 LOCKS, LOCKS_SIZE = 0x3bc5, 0x2447
+KIT = 0x41ad6134 + 2 * 0x1618  # live kit 2: Playhead's modes for pattern P
 FAKE = 0x47c00000            # the fake app, view, pattern object and its vtable
 SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x7396),
          0x4008cf8c: (0x2f05, 0x42a7, 0x7396), 0x4008c27c: (0x2f00, 0x2f08, 0x2f39),
@@ -72,9 +75,13 @@ def build(sgdk, work):
     flags = DEVICE.toolchain['cflags'] + ['-fno-jump-tables', '-fkeep-static-functions', '-I', ROOT / 'elekloader/sdk/include']
     run([tool('gcc')] + flags + ['-c', HERE / 'main.c', '-o', work / 'main.o'])
     run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', HERE / 'sites.s', '-o', work / 'sites.o'])
+    service = ROOT / 'mods/seqstep-st'
+    run([tool('gcc')] + flags + ['-c', service / 'seq-direction.c', '-o', work / 'steps.o'])
+    run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', service / 'seq-direction.s', '-o', work / 'steps_s.o'])
     (work / 'p.ld').write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) . = ALIGN(4); '
                                '*(.bss*) *(COMMON) . = ALIGN(16); } /DISCARD/ : { *(.comment) } }\n' % LOAD)
-    run([tool('ld'), '--no-warn-rwx-segments', '-T', work / 'p.ld', '-o', work / 'p.elf', work / 'main.o', work / 'sites.o'])
+    run([tool('ld'), '--no-warn-rwx-segments', '-T', work / 'p.ld', '-o', work / 'p.elf', work / 'main.o', work / 'sites.o',
+         work / 'steps.o', work / 'steps_s.o'])
     run([tool('objcopy'), '-O', 'binary', '-j', '.image', work / 'p.elf', work / 'p.bin'])
     undefined = [s for s in run([tool('nm'), '-u', work / 'p.elf']).split() if s != 'U']
     assert undefined == [], undefined
@@ -97,7 +104,8 @@ class Proto:
         u.mem_write(LOAD, image)
         self.stops = set()
         self.stopped = None
-        self.hooks = {symbols['seq128_code16']: self.code16, symbols['seq128_sync']: lambda: self.ret(0)}
+        self.hooks = {symbols['seq128_code16']: self.code16, symbols['seq128_sync']: lambda: self.ret(0),
+                      symbols['playhead_seq_code16']: self.code16, symbols['playhead_seq_sync']: lambda: self.ret(0)}
         u.hook_add(UC_HOOK_CODE, self.on_code)
         self.api()
 
@@ -340,7 +348,7 @@ def main():
     pattern(p)
     p.call('follow')
     assert p.var('ui_in') and all(patched(at) for at in ui_sites) and all(words(at) == SITES[at] for at in seq_sites)
-    assert p.var('seq128_pattern') == P and not p.var('seq_in')
+    assert p.var('st_steps_pattern') == P and not p.var('seq_in')
     assert behaviour(p) == stock
 
     rnd = random.Random(128)
@@ -357,22 +365,24 @@ def main():
     pattern(p, master=96); p.call('follow')
     assert p.call('seq128_len_set', 0, 80) == 80 and slot(2, 0) == 0xffff
     pattern(p, master=256); p.call('follow')
-    p.code(0x4008cf78, 0x4e71)                         # Playhead holds a sequencer site
-    assert p.call('seq128_len_set', 0, 80) == 80 and var8('seq128_len', 0) == 0 and want(2, 0) == 0
-    assert not p.var('seq_in') and all(patched(at) for at in ui_sites)
+    p.code(0x4008cf78, 0x4e71)                         # a step site not stock: the service refuses
+    assert p.call('seq128_len_set', 0, 80) == 80 and var8('st_steps_len', 0) == 0 and want(2, 0) == 0
+    assert not p.var('seq_in') and all(patched(at) for at in ui_sites) and words(0x4008d178) == SITES[0x4008d178]
+    assert not p.var('playhead_seq_installed')
     p.code(0x4008cf78, 0x2f05)
+    p.w32(symbols['playhead_seq_state'], 0)           # the service checks once per boot: as after one
     pattern(p); p.call('follow')
 
     # Past 64: a slot, its steps 65..128 start as steps 1..64; the stock gets 64.
-    assert p.call('seq128_len_set', 0, 80) == 64 and var8('seq128_len', 0) == 80 and want(2, 0) == 80
+    assert p.call('seq128_len_set', 0, 80) == 64 and var8('st_steps_len', 0) == 80 and want(2, 0) == 80
     assert slot(2, 0) == 0 and half(p, SHADOW, 0) == A[0] and p.var('seq_in')
     assert all(patched(at) for at in SITES)
     assert (route(0, 0), route(0, 1)) == (P, SHADOW)
-    assert p.call('seq128_len_set', 0, 200) == 64 and var8('seq128_len', 0) == 128
-    assert p.call('seq128_len_set', 0, 100) == 64 and var8('seq128_len', 0) == 100
+    assert p.call('seq128_len_set', 0, 200) == 64 and var8('st_steps_len', 0) == 128
+    assert p.call('seq128_len_set', 0, 100) == 64 and var8('st_steps_len', 0) == 100
     assert p.call('seq128_len_get', 0) == 100 and p.call(0x400d30f0, 0) == 100   # through the site
     f.track = 1
-    assert p.call('seq128_len_set', 0, 128) == 64 and var8('seq128_len', 1) == 128 and slot(2, 1) == 1
+    assert p.call('seq128_len_set', 0, 128) == 64 and var8('st_steps_len', 1) == 128 and slot(2, 1) == 1
     f.track = 2
     assert p.call('seq128_len_set', 0, 48) == 48 and p.call('seq128_len_get', 0) == 0 and slot(2, 2) == 0xffff
     for t in (0, 1):                                  # steps 65..128, distinct from 1..64
@@ -397,7 +407,7 @@ def main():
     out, _ = p.run(0x400d3d66, {0x400d3d6c}, {UC_M68K_REG_A7: sp0 - 8})
     assert p.r32(out[UC_M68K_REG_A7]) == 0x40250cb8
     f.track = 0
-    assert p.call('seq128_len_set', 0, 90) == 90 and var8('seq128_len', 0) == 100
+    assert p.call('seq128_len_set', 0, 90) == 90 and var8('st_steps_len', 0) == 100
     f.pattern = P
 
     # The sequencer: track 1 (100 steps) and 2 (128), each step from its half's image.
@@ -416,6 +426,19 @@ def main():
     assert mid(p, 0, 70) == (SHADOW, 6) and mid(p, 1, 0xffffffc8) == (P, 0xffffffc8)
     assert ui_copy(p, 0, 70, 71) == (6, 7) and ui_copy(p, 1, 63, 64) == (63, 0)
     assert shown(p, 0, 70) == 6 and shown(p, 0, 10) == 10 and shown(p, 2, 70) == 70   # playing: followed
+    # Playhead's order over the whole length (the shared step service): track 0
+    # (100 steps) backwards plays count j as step 99 - j, then its half.
+    p.w32(0x43bd843c, KIT)
+    assert p.call('playhead_seq_set', 2, 0, 1) == 0
+    assert trig(p, 0x4008cf78, 0x4008cf86, 0, P, 0) == (SHADOW, 35)        # step 99
+    assert trig(p, 0x4008cf8c, 0x4008cf9a, 0, P, 40) == (P, 59)            # step 59
+    assert trig(p, 0x4008cf78, 0x4008cf86, 2, P, 10) == (P, 10)            # FORWARD, 64 steps
+    assert mid(p, 0, 10) == (SHADOW, 25)                                    # step 89
+    assert ui_copy(p, 0, 0, 1) == (35, 34) and shown(p, 0, 0) == 35         # steps 99 and 98
+    assert p.call('half_playing', 0) == 1 and p.call('half_playing', 1) == 0
+    assert p.call('playhead_seq_set', 2, 0, 0) == 0
+    p.w32(0x43bd843c, 0)
+    assert all(patched(at) for at in SITES)
     GRID = FAKE + 0xa00                                           # grid recording: the other half is hidden
     p.w8(GRID + 353, 1); p.w8(GRID + 360, 1)
     p.w32(symbols['seq128_grid'], GRID)
@@ -554,20 +577,20 @@ def main():
     p.call('seq128_page_jump', FAKE + 0x100, 4)
     p.w8(STEP + 0, 70); p.w8(LAST + 0, 69)
     assert p.call('seq128_len_set', 0, 64) == 64
-    assert var8('seq128_len', 0) == 0 and var8('seq128_live_half', 0) == 0 and route(0, 0) == route(0, 1) == 0
+    assert var8('st_steps_len', 0) == 0 and var8('seq128_live_half', 0) == 0 and route(0, 0) == route(0, 1) == 0
     assert half(p, P, 0) == A[0] and half(p, SHADOW, 0) == B[0] and (p.r8(STEP), p.r8(LAST)) == (6, 5)
     assert want(2, 0) == 0 and slot(2, 0) == 0
     assert var8('seq128_live_half', 1) == 1                           # track 2 is still on 65..128
     p.call('follow')                                  # the view is on a stock track: pages 1..4
     assert p.var('bank') == 0
-    assert p.call('seq128_len_set', 0, 112) == 64 and half(p, SHADOW, 0) == B[0] and var8('seq128_len', 0) == 112
+    assert p.call('seq128_len_set', 0, 112) == 64 and half(p, SHADOW, 0) == B[0] and var8('st_steps_len', 0) == 112
 
     # The pattern mode changes: the lengths stay asked for, the tracks play 64.
     p.w8(P + 0x21379, 0); p.call('follow')
-    assert var8('seq128_len', 0) == var8('seq128_len', 1) == 0 and not p.var('seq_in') and want(2, 0) == 112
+    assert var8('st_steps_len', 0) == var8('st_steps_len', 1) == 0 and not p.var('seq_in') and want(2, 0) == 112
     assert all(words(at) == SITES[at] for at in seq_sites)
     p.w8(P + 0x21379, 1); p.call('follow')
-    assert (var8('seq128_len', 0), var8('seq128_len', 1)) == (112, 128) and p.var('seq_in')
+    assert (var8('st_steps_len', 0), var8('st_steps_len', 1)) == (112, 128) and p.var('seq_in')
 
     # Another pattern: steps 65..128 of P go to their slots, Q has its own.
     p.call('seq128_page_jump', FAKE + 0x100, 5)
@@ -575,7 +598,7 @@ def main():
     p.w8(STEP + 1, 101)
     p.w32(NOW, Q)
     p.call('follow')
-    assert p.var('seq128_pattern') == Q and p.var('bank') == 0 and not p.var('seq_in')
+    assert p.var('st_steps_pattern') == Q and p.var('bank') == 0 and not p.var('seq_in')
     assert half(p, P, 0) == A[0] and half(p, P, 1) == A[1] and p.r8(STEP + 1) == 37
     assert bytes(p.u.mem_read(SLOTS_AT, 0x3c0)) == B[0][:0x3c0]
     assert all(words(at) == SITES[at] for at in seq_sites)
@@ -589,20 +612,28 @@ def main():
     QB = half(p, SHADOW, 0)
     p.w32(NOW, P); f.pattern = P
     p.call('follow')
-    assert p.var('seq128_pattern') == P and p.var('seq_in') and half(p, SHADOW, 0) == B[0] and half(p, SHADOW, 1) == B[1]
-    assert (var8('seq128_len', 0), var8('seq128_len', 1)) == (112, 128) and (route(1, 0), route(1, 1)) == (P, SHADOW)
+    assert p.var('st_steps_pattern') == P and p.var('seq_in') and half(p, SHADOW, 0) == B[0] and half(p, SHADOW, 1) == B[1]
+    assert (var8('st_steps_len', 0), var8('st_steps_len', 1)) == (112, 128) and (route(1, 0), route(1, 1)) == (P, SHADOW)
     assert trig(p, 0x4008cf78, 0x4008cf86, 1, P, 70) == (SHADOW, 6)
     p.w32(NOW, Q); f.pattern = Q
     p.call('follow')
-    assert half(p, SHADOW, 0) == QB and var8('seq128_len', 0) == 128 and var8('seq128_len', 1) == 0
+    assert half(p, SHADOW, 0) == QB and var8('st_steps_len', 0) == 128 and var8('st_steps_len', 1) == 0
+    # Playhead keeps the step sites while a kit has a mode: a pattern with
+    # none past 64 takes out the advance only; without the mode, all of them.
+    p.w32(0x43bd843c, KIT)
+    assert p.call('playhead_seq_set', 2, 3, 1) == 0
     p.w32(NOW, PATTERNS + 9 * SIZE)                    # a pattern with none past 64
     p.call('follow')
-    assert not p.var('seq_in') and all(words(at) == SITES[at] for at in seq_sites)
+    assert not p.var('seq_in') and words(0x4008d178) == SITES[0x4008d178]
+    assert all(patched(at) for at in seq_sites[1:])
+    assert p.call('playhead_seq_set', 2, 3, 0) == 0
+    p.w32(0x43bd843c, 0)
+    assert all(words(at) == SITES[at] for at in seq_sites)
     assert all(patched(at) for at in ui_sites)
     p.w32(NOW, P)
     assert behaviour(p) == stock
-    print('PASS: 128-step prototype 0.7: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
-          'stock image guards, slots across patterns')
+    print('PASS: 128-step prototype 0.8: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+          'stock image guards, slots across patterns, Playhead orders over 128 steps through the step service')
     return 0
 
 

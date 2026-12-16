@@ -180,7 +180,8 @@ See [Performance FX](../mods/perffx-st/README.md).
 - **Module order matters**: `lfo3-st` must come **before** `poly-st` (both
   use the core's native LFO operation; LFO3 is non-consuming and runs first).
   Core 2.9's builder inserts the internal `state-st` service once before
-  LFO3, ARP or Playhead. ARP and Playhead can each be built without LFO3.
+  LFO3, ARP or Playhead, and the internal `seqstep-st` service (the
+  sequencer's step sites) before Playhead. ARP and Playhead can each be built without LFO3.
   Put `playhead-st` before the optional UI modules: its mode selector must
   consume KEY/ENC before ARP or the recorder can edit a page behind the modal.
 - The three always-included modules go last, before nothing else, in this

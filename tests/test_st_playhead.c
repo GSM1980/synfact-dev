@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
-#include "../mods/playhead-st/seq-direction.c"
+#include "../mods/seqstep-st/seq-direction.c"
 
 void playhead_trig_a(void){} void playhead_trig_b(void){}
 void playhead_trig_c(void){} void playhead_ui_copy(void){}
