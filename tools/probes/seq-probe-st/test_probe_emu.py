@@ -195,7 +195,7 @@ def main():
     # trace sites: in over stock bytes, out back to stock bytes
     sites = [(0x40008220, 't0'), (0x400166ea, 't1'), (0x400171a0, 't2'), (0x400170ee, 't3'), (0x400bdc48, 't4')]
     p.call('trace_set', 1)
-    assert p.var('trace_on') == 1 and p.var('trace_refused') == 0
+    assert p.var('trace_on') == 1 and p.var('trace_refused') == 0 and p.var('trace_installed') == 31
     for at, stub in sites:
         assert bytes(p.u.mem_read(at, 6)) == b'\x4e\xf9' + struct.pack('>I', symbols['seq_probe_' + stub]), hex(at)
 
@@ -226,6 +226,22 @@ def main():
     assert p.var('trace_on') == 0
     for at, _ in sites:
         assert bytes(p.u.mem_read(at, 8)) == stock(at, 8), hex(at)
+
+    # a site another mod took (LFO3's jmp over the lane total) is skipped, not refused
+    foreign = b'\x4e\xf9\x46\x01\x23\x40\x48\xd7'
+    p.u.mem_write(0x400171a0, foreign)
+    p.call('trace_set', 1)
+    assert p.var('trace_on') == 1 and p.var('trace_refused') == 1 << 2
+    assert bytes(p.u.mem_read(0x400171a0, 8)) == foreign
+    for at, stub in sites:
+        if at != 0x400171a0:
+            assert bytes(p.u.mem_read(at, 2)) == b'\x4e\xf9', hex(at)
+    p.call('trace_set', 0)
+    assert bytes(p.u.mem_read(0x400171a0, 8)) == foreign
+    for at, _ in sites:
+        if at != 0x400171a0:
+            assert bytes(p.u.mem_read(at, 8)) == stock(at, 8), hex(at)
+    p.u.mem_write(0x400171a0, stock(0x400171a0, 8))
 
     # snapshots
     pattern = 0x40a39b34 + 3 * 0x2138c

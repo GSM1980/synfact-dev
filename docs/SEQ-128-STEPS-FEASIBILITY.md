@@ -132,12 +132,14 @@ intercambio; sí para mostrar o editar pasos desde un módulo.
 
 **Ganchos que ya existen.** state-st (fuentes en `mods/lfo3-st/locks/`) ya
 engancha casi todo lo que la mitad B tiene que seguir: decodificar, comprimir,
-codificar y actualizar el patrón (`400a80c8`, `400a819a`, `400a826c`,
-`400a82fc`), borrarlo (`400b37bc`), copiar patrón (`4001e2b0`), copiar y pegar
-página (`4002a81e`, `4002bb2e`), copiar, pegar y borrar pista (`4002a96e`,
-`4002bfbe`, `4002c1b2`) y el getter/setter de locks (`40017232`,
-`4001760a`). El trabajo es añadir la mitad B a esos mismos puntos, no buscar
-puntos nuevos.
+codificar y actualizar el patrón (`400a80c0`, `400a8192`, `400a8264`,
+`400a82f4`), borrarlo (`400b37b4`), copiar patrón (`4001e2a8`), copiar y pegar
+página (`4002a816`, `4002bb26`), copiar, pegar y borrar pista (`4002a966`,
+`4002bfb6`, `4002c1aa`), el getter/setter de locks (`4001722a`,
+`40017602`) y los recuentos de locks por pista y por paso (`400171a0`,
+`400170ee`); son las entradas de la tabla de sitios de `mods/lfo3-st/main.c`.
+El trabajo es añadir la mitad B a esos mismos puntos, no buscar puntos
+nuevos.
 
 ### Interfaz propuesta
 
@@ -312,7 +314,7 @@ eso bastó.
 **Diseño.**
 
 1. **Disparador**: el gancho de codificación de state-st
-   (`lfo3_pattern_encode_body`, `400a826c`) ya ve cada codificación de un
+   (`lfo3_pattern_encode`, entrada `400a8264`) ya ve cada codificación de un
    espejo. Si el destino es el hueco del patrón k en la imagen
    (`40653404 + cabecera + 200h + k × 5C00h`, el mismo criterio de "hueco
    conocido" que usa state-st) y el patrón k tiene datos en 65–128, se
@@ -389,12 +391,16 @@ System info (MAIN y pico) en un proyecto con 12 pistas a 128 pasos.
 5. **Page Loop nativo**: localizado en la unidad (ver "Interfaz"): tabla de
    pasos por pista en `+458h..+498h` del bloque de pista.
 6. **Mapa del bloque de pista**: hecho (arriba).
-7. **Límite de creación de carriles** (79): sigue sin localizar. No está en
-   el setter de locks (`4001760a`, que solo marca la bandera de carril en
-   `+2400h`), y no hay ninguna constante 79 u 80 en el código de la matriz
-   (`40016e00..40018400`); estará en el camino de la UI que crea un lock y
-   pregunta el total. La sonda traza quién llama al total y al recuento de
-   filas. Solo hace falta para doblar los locks dentro de 1–64.
+7. **Límite de creación de carriles** (79): **localizado en el códec**, no en
+   la matriz. La matriz viva es densa (71 parámetros × 64 pasos por pista) y
+   su setter (`40017602`) no limita nada. El límite está al pasarla al bloque
+   comprimido de 80 carriles: la compresión (`400a8192`) solo guarda carriles
+   con índice ≤ 78 (`400a81f4`) y la actualización (`400a82f4`) no crea uno
+   nuevo por encima de 78 (`400a83b0`). Los dos son ya sitios de state-st,
+   que aplica la misma cuenta a sus carriles (`lfo3_pattern_set_body`).
+   Doblar los locks dentro de 1–64 es, por tanto, un bloque de
+   desbordamiento detrás de esos dos sitios. (Los recuentos `400171a0` y
+   `400170ee` son de la UI y LFO3 ya los sustituye.)
 8. **Copias de patrón, borrar, recargar (FUNC + NO), deshacer, SysEx de
    patrón**: cada uno debe llevar o limpiar la mitad B. state-st ya ve copia,
    borrado y decodificación; el SysEx no la llevará.
@@ -455,15 +461,9 @@ donde se indica.
 4. Repetir con un mando sin trig (cambio de sonido normal) y con una
    edición de trigs (poner y quitar unos cuantos).
 
-**4. Límite de 79 carriles** (solo si se quiere el desbordamiento en 1–64)
-
-1. `TRACE` a cero como en el 3.
-2. En un patrón, crear locks en parámetros distintos (todos los mandos de
-   SYN, FLTR, AMP y LFO de varias pistas) hasta que la unidad no deje crear
-   más.
-3. Intentar uno más y entrar en SEQ PROBE: fotos de `LANES ROWS LED` y de las
-   filas `S2`, `S3` y `R`.
-4. `TRACE` → OFF.
+**4. Límite de 79 carriles**: ya no hace falta medirlo; está localizado en
+el códec (riesgo 7). La sonda 0.2 salta los dos sitios de traza que LFO3 ya
+sustituye (`TRACE ON SKIP 2 3`).
 
 **5. Hueco de la eMMC** (solo lectura)
 
@@ -497,16 +497,14 @@ reloj del bus sin preescalado, en marcha libre. El stock usa 1.319.999.999
 ticks como espera de 11 s (`400a599a`), es decir 120 MHz: 1 ms = 120.000
 ticks. Entre dos ticks de la UI pasaron 4.400.871 (unos 37 ms).
 
-Con las fotos cierro el diseño: máscara del Page Loop y cómo ampliarla a 8
-páginas, ids de LED, agrupación de la copia de trabajo, ubicación definitiva
+Con las fotos cierro el diseño: ids de LED, agrupación de la copia de trabajo, ubicación definitiva
 de la zona de trabajo en el hueco y si C-b entra en el margen del apagado.
 
 ## Orden de trabajo sugerido
 
-1. Lo que falta del firmware, con la sonda (sección siguiente): Page Loop
-   nativo, LEDs de página, ritmo del espejo de patrón, contenido del hueco,
-   margen del apagado y, si se quiere el desbordamiento en 1–64, el límite de
-   79 carriles.
+1. Lo que falta del firmware, con la sonda (sección anterior): LEDs de
+   página, ritmo del espejo de patrón, contenido del hueco y margen del
+   apagado. Page Loop, temporizador y límite de 79 ya están.
 2. Prototipo de reproducción: longitud virtual fija a 128 en una pista, mitad
    B rellena con un patrón de prueba, sin edición ni guardado. Medir MAIN.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.

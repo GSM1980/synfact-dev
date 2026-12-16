@@ -24,7 +24,7 @@ closes it. The rows:
 | `SNAP B` | the same again, then the differences that did not change by themselves | number of runs and blocks |
 | address, length, old, new | — | each changed run in the copied areas (first four bytes before and after) |
 | `BLK` address | watch or unwatch this block in the next `SNAP A` | each changed hashed block |
-| `TRACE` | puts in or takes out the five trace sites (only over stock bytes) | `NOT STOCK n` if site n was not stock |
+| `TRACE` | puts in or takes out the five trace sites, each only over its stock bytes | `SKIP n` for each site another mod already took (with LFO3 in the bank: 2 and 3, which it replaces) |
 | `MIRROR`, `JOBS` | — | calls of `Pattern::updateMirror` (`400166ea`) and of the named job queue (`400bdc48`), and the shortest interval between two, in MAIN timer ticks |
 | `LANES ROWS LED` | — | calls of the lane total (`400171a0`), the row count (`400170ee`) and the LED setter (`40008220`) |
 | `S` site caller count | — | up to eight callers per traced site (1 mirror, 2 lanes, 3 rows, 4 jobs) |

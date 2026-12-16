@@ -138,18 +138,25 @@ void seq_probe_log(u32 site,const u32 *frame)
     ring[ring_pos][0]=site;ring[ring_pos][1]=frame[0];ring[ring_pos][2]=frame[1];ring[ring_pos][3]=frame[2];
     ring_pos=(ring_pos+1)%RING;if(ring_n<RING)ring_n++;
 }
+/* Each site goes in only over its stock bytes; a site another mod already
+ * took (LFO3 replaces the lane total and the row count, 2 and 3) is skipped
+ * and shown as SKIP. Off puts back only the sites the probe put in. */
+static u32 trace_installed;
 static void trace_set(u32 on)
 {
     u32 i,sr;
     if(on){
-        for(i=0;i<TRACE_SITES;i++)if(!site_stock(i)){trace_refused=i+1;return;}
         trace_refused=0;
+        for(i=0;i<TRACE_SITES;i++)if(!site_stock(i))trace_refused|=1u<<i;
         zero(calls,sizeof calls);zero(caller_at,sizeof caller_at);zero(caller_n,sizeof caller_n);
         zero(led_calls,sizeof led_calls);ring_pos=ring_n=0;
         for(i=0;i<TRACE_SITES;i++)min_gap[i]=0xffffffffu;
-    }else for(i=0;i<TRACE_SITES;i++)if(!site_ours(i))return;
+    }
     sr=seq_probe_lock();
-    for(i=0;i<TRACE_SITES;i++)site_set(i,on);
+    for(i=0;i<TRACE_SITES;i++){
+        if(on && !(trace_refused&1u<<i)){site_set(i,1);trace_installed|=1u<<i;}
+        else if(!on && trace_installed&1u<<i && site_ours(i)){site_set(i,0);trace_installed&=~(1u<<i);}
+    }
     seq_probe_sync();seq_probe_unlock(sr);
     trace_on=on;
 }
@@ -443,7 +450,8 @@ static void row_text(u32 row,char *o)
     case R_BLOCK:{u32 w;p=put(p,"BLK ");p=hex(p,coarse_at[i],8);
         for(w=0;w<watches;w++)if(watch_at[w]==coarse_at[i])p=put(p," WATCHED");break;}
     case R_TRACE:p=put(p,"TRACE ");p=put(p,trace_on?"ON":"OFF");
-        if(trace_refused){p=put(p," NOT STOCK ");p=dec(p,trace_refused-1);}break;
+        if(trace_refused){u32 k;p=put(p," SKIP");
+            for(k=0;k<TRACE_SITES;k++)if(trace_refused&1u<<k){p=put(p," ");p=dec(p,k);}}break;
     case R_MIRROR:p=put(p,"MIRROR ");p=dec(p,calls[1]);p=put(p," MIN ");p=dec(p,calls[1]>1?min_gap[1]:0);break;
     case R_JOBS:p=put(p,"JOBS ");p=dec(p,calls[4]);p=put(p," MIN ");p=dec(p,calls[4]>1?min_gap[4]:0);break;
     case R_LANES:p=put(p,"LANES ");p=dec(p,calls[2]);p=put(p," ROWS ");p=dec(p,calls[3]);
