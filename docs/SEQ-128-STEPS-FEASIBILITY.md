@@ -151,6 +151,19 @@ nuevos.
   apagado, 1–4, como stock. Si la página que suena está en el otro banco, el
   LED de PAGE parpadea. Así no se pisa el parpadeo que ya usa el stock para la
   página que suena.
+
+  **Medido (2026-12-16, sonda, medida 2):** los LEDs de página son los ids
+  **41–44**. Los pone un único bucle en cada refresco de la vista
+  (`40036f92..40036fd4`, cuatro vueltas, `moveq #4` en `40036fd0`): el id sale
+  de una tabla (`40008366(página)` lee `405d45e8`), y la llamada pasa por
+  `4000828a(gestor, led, encendido, paleta)`, que convierte encendido en modo
+  2 (sí) o 1 (no) y salta al setter `40008220`. Paleta 39 (`27h`) para las
+  páginas que existen; la página que suena alterna 38/39 (`26h`) según una
+  fase de 4 (`4001ff74` & 3), que es su parpadeo. La tecla PAGE (id 24) solo
+  la toca el bucle genérico que apaga los LEDs que nadie ha reclamado
+  (`40008302`, ids 1..44): está libre. Para 8 páginas, el gancho va en ese
+  bucle: con la vista en 5–8 se pasa página − 4 y el número de páginas
+  menos 4, y se reclama el id 24.
 - **Manteniendo PAGE**, los trigs 1–8 muestran las 8 páginas en color
   (disponibles tenues, editada brillante, la que suena parpadeando, las del
   bucle en otro color). La OS 1.30 ya añadió "mantener PAGE + TRIG" para
@@ -449,9 +462,11 @@ donde se indica.
    veces. Luego darle a PLAY unos compases y parar.
 3. SEQ PROBE: fotos de las filas `LED` (id, modo, paleta, quién lo llamó,
    veces).
-4. `LED TEST ID`: con ENC B elegir 40, YES, y anotar qué LED se enciende.
-   Igual con 41 a 44 y con cualquier id que haya salido en el paso 3.
-   `LED TEST MODE` 0 lo apaga.
+4. `LED TEST ID`: con ENC B elegir 41, YES, y anotar qué LED se enciende.
+   Igual con 42, 43, 44 y 24 (PAGE), y con `LED TEST PALETTE` en 39 y 38
+   para ver los dos colores. `LED TEST MODE` 1 lo apaga.
+
+   Resultado de los pasos 1–3: ids 41–44 (ver "Interfaz").
 
 **3. Ritmo del espejo del patrón**
 
@@ -497,7 +512,7 @@ reloj del bus sin preescalado, en marcha libre. El stock usa 1.319.999.999
 ticks como espera de 11 s (`400a599a`), es decir 120 MHz: 1 ms = 120.000
 ticks. Entre dos ticks de la UI pasaron 4.400.871 (unos 37 ms).
 
-Con las fotos cierro el diseño: ids de LED, agrupación de la copia de trabajo, ubicación definitiva
+Con las fotos cierro el diseño: agrupación de la copia de trabajo, ubicación definitiva
 de la zona de trabajo en el hueco y si C-b entra en el margen del apagado.
 
 ## Orden de trabajo sugerido
