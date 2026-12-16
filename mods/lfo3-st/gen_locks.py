@@ -7,6 +7,7 @@ adaptations: elekloader LFO3 IDs (0x3f9..), the module's publication counter
 (lfo3_publication_begin/end) and its memcpy chain (lfo3_memcpy_entry). The
 engine overlay (events_before) and the store routing live in ui.c.
 Native lock edits count lanes only when the combined-capacity guard needs it;
+the lane limit is a variable other modules may raise (lfo3_lane_limit, 80);
 the original sparse-lock writes and writer mutex remain unchanged.
 Output: locks/*.c, locks/*.s (committed; regenerate only from the pinned
 Synfact sources below).
@@ -70,6 +71,60 @@ def native_set_census_on_demand(text):
     return text.replace(old, new)
 
 
+LANE_LIMIT = [
+    # pattern.c: the native guards and the block's native share.
+    ('pattern', '''u32 lfo3_pattern_compress_body(void *dst,const void *matrix,u32 flags)
+{
+    store_t *s=lfo3_owned_lookup((u32)matrix);u32 ok;
+    if(s && lfo3_pattern_native_lanes((u32)matrix)+s->count>80) return 0;
+    ok=lfo3_pattern_native_compress(dst,matrix,flags);''',
+     '''u32 lfo3_pattern_compress_body(void *dst,const void *matrix,u32 flags)
+{
+    store_t *s=lfo3_owned_lookup((u32)matrix);u32 ok;
+    if(s && lfo3_pattern_native_lanes((u32)matrix)+s->count>lfo3_lane_limit) return 0;
+    lfo3_native_keep=!s ? 79u : s->count>=80u ? 0u : s->count ? 80u-s->count : 79u;
+    ok=lfo3_pattern_native_compress(dst,matrix,flags);'''),
+    ('pattern', '''    if(s && lfo3_pattern_native_lanes((u32)pattern+0x3bc5u)+s->count>80) return 0;''',
+     '''    if(s && lfo3_pattern_native_lanes((u32)pattern+0x3bc5u)+s->count>lfo3_lane_limit) return 0;'''),
+    ('pattern', '''        lfo3_pattern_native_lanes(matrix)+s->count>=79) return 0;''',
+     '''        lfo3_pattern_native_lanes(matrix)+s->count>=lfo3_lane_limit-1u) return 0;'''),
+    ('pattern', '''u32 lfo3_pattern_context_bytes(void)''',
+     '''/* Lanes one pattern half may hold, native and sparse together: the stock
+ * block's 80. A module that keeps the native lanes past the block elsewhere
+ * raises it (the 128-step prototype: 158). lfo3_native_keep is the native
+ * lanes a compress keeps in the block (79, or 80 less the sparse ones); the
+ * stock compress keeps 79 unless a module reads this at its lane limit. */
+u32 lfo3_lane_limit __attribute__((section(".data")))=80;
+u32 lfo3_native_keep __attribute__((section(".data")))=79;
+u32 lfo3_pattern_context_bytes(void)'''),
+    # Sparse lanes: a new one while native and sparse stay below the limit (80: as before).
+    ('bounded', '''        if(native>=79 || s->count>=79-native) return 0;''',
+     '''        if(s->count>=79 || native+s->count>=lfo3_lane_limit-1u) return 0;'''),
+    ('bounded', '''u32 lfo3_bounded_set(''', '''extern u32 lfo3_lane_limit;
+u32 lfo3_bounded_set('''),
+    ('owned', '''(native>=79 || count>=79-native)) return 0;''',
+     '''(count>=79 || native+count>=lfo3_lane_limit-1u)) return 0;'''),
+    ('owned', '''extern u32 lfo3_pattern_native_decode(void *,const void *,u32);''',
+     '''extern u32 lfo3_pattern_native_decode(void *,const void *,u32);
+extern u32 lfo3_lane_limit;'''),
+]
+
+
+def lane_limit(name, text):
+    """A lane limit other modules may raise (stock 80) in place of the fixed
+    79/80, and the native share of the stock block for each compress.
+
+    At 80 every check decides as before: native+sparse>=79 is the old
+    native>=79 || sparse>=79-native. Exact source matches refuse a changed
+    donor contract.
+    """
+    for file, old, new in LANE_LIMIT:
+        if file == name:
+            assert text.count(old) == 1, (name, old[:60])
+            text = text.replace(old, new)
+    return text
+
+
 def publication_owner_invalidation(text):
     """Invalidate task publication pointer memos before owner metadata changes.
 
@@ -98,7 +153,7 @@ def main():
         text = re.sub(r'\blfo3_locks_' + name + r'\b', 'lfo3_sparse_' + name, text)
         aliases['lfo3_locks_' + name] = 'lfo3_owned_' + name
     files['locks.c'] = text
-    text = native_set_census_on_demand(read(R / 'pattern_proto/lfo3_pattern.c'))
+    text = lane_limit('pattern', native_set_census_on_demand(read(R / 'pattern_proto/lfo3_pattern.c')))
     prototypes = []
     for name, result, args in (('lookup', 'store_t *', 'u32'), ('register', 'u32', 'u32'),
                                ('unregister', 'u32', 'u32'), ('decode', 'u32', 'void *,const void *,u32')):
@@ -118,8 +173,8 @@ def main():
     text = text.replace('((void *(*)(u32))0x4010350c)(n)', 'lfo3_owned_native_allocate(n)')
     text = text.replace('((void (*)(void *))0x40103712)(p)', 'lfo3_owned_native_release(p)')
     files['budget.c'] = text
-    files['bounded.c'] = read(R / 'budget_proto/lfo3_bounded.c')
-    text = read(R / 'owned_matrix_proto/lfo3_owned.c')
+    files['bounded.c'] = lane_limit('bounded', read(R / 'budget_proto/lfo3_bounded.c'))
+    text = lane_limit('owned', read(R / 'owned_matrix_proto/lfo3_owned.c'))
     text = 'extern unsigned int lfo3_shadow_owner_allocate(unsigned int,unsigned int);\nextern void lfo3_shadow_owner_release(unsigned int);\n' + text
     text = text.replace('    if(!p || !c) return p;',
         '    if(!p || !c) return p;\n    if(!lfo3_shadow_owner_allocate((u32)p,bytes)){lfo3_owned_native_release(p);return 0;}')

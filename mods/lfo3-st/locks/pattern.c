@@ -33,6 +33,13 @@ extern store_t * lfo3_owned_lookup(u32);
 extern u32 lfo3_owned_register(u32);
 extern u32 lfo3_owned_unregister(u32);
 extern u32 lfo3_owned_pattern_decode(void *,const void *,u32);
+/* Lanes one pattern half may hold, native and sparse together: the stock
+ * block's 80. A module that keeps the native lanes past the block elsewhere
+ * raises it (the 128-step prototype: 158). lfo3_native_keep is the native
+ * lanes a compress keeps in the block (79, or 80 less the sparse ones); the
+ * stock compress keeps 79 unless a module reads this at its lane limit. */
+u32 lfo3_lane_limit __attribute__((section(".data")))=80;
+u32 lfo3_native_keep __attribute__((section(".data")))=79;
 u32 lfo3_pattern_context_bytes(void) {return sizeof(context_t);}
 void lfo3_pattern_init(context_t *c,u32 patterns)
 {
@@ -98,14 +105,15 @@ u32 lfo3_pattern_native_lanes(u32 matrix)
 u32 lfo3_pattern_compress_body(void *dst,const void *matrix,u32 flags)
 {
     store_t *s=lfo3_owned_lookup((u32)matrix);u32 ok;
-    if(s && lfo3_pattern_native_lanes((u32)matrix)+s->count>80) return 0;
+    if(s && lfo3_pattern_native_lanes((u32)matrix)+s->count>lfo3_lane_limit) return 0;
+    lfo3_native_keep=!s ? 79u : s->count>=80u ? 0u : s->count ? 80u-s->count : 79u;
     ok=lfo3_pattern_native_compress(dst,matrix,flags);
     return ok && (!s || lfo3_locks_merge(s,dst));
 }
 u32 lfo3_pattern_encode_body(void *dst,const void *pattern,u32 flags)
 {
     store_t *s=pattern ? lfo3_owned_lookup((u32)pattern+0x3bc5u) : 0;
-    if(s && lfo3_pattern_native_lanes((u32)pattern+0x3bc5u)+s->count>80) return 0;
+    if(s && lfo3_pattern_native_lanes((u32)pattern+0x3bc5u)+s->count>lfo3_lane_limit) return 0;
     return lfo3_pattern_native_encode(dst,pattern,flags);
 }
 u32 lfo3_pattern_update_body(void *dst,const void *matrix,u32 flags,u32 slot,u32 track)
@@ -158,7 +166,7 @@ u32 lfo3_pattern_set_body(void *model,u32 track,u32 step,u32 slot,s32 value)
     }
     if(track<13 && slot<71 && s->count &&
         !*((const u8 *)matrix+track*0x2447u+0x2400u+slot) &&
-        lfo3_pattern_native_lanes(matrix)+s->count>=79) return 0;
+        lfo3_pattern_native_lanes(matrix)+s->count>=lfo3_lane_limit-1u) return 0;
     return lfo3_pattern_native_set(model,track,step,slot,value);
 }
 u32 lfo3_pattern_present(void *model,u32 track,u32 step,u32 slot)

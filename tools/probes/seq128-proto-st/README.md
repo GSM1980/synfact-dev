@@ -15,6 +15,22 @@ the stock: every track of all 128 patterns, the FX track too (13 tracks),
 may be 128 steps long. The stock
 keeps and saves steps 1..64 as always.
 
+**158 lanes per 64 steps (0.12, state-st 1.1).** A lane is one parameter of
+one track locked over 64 steps; the stock keeps 79 per pattern (its saved
+block holds 80, LFO3/ARP lanes included). Here steps 1..64 and steps 65..128
+each hold 158:
+
+- steps 1..64: the live pattern holds every lane; the stock block keeps its
+  79 (fewer with LFO3/ARP lanes: `lfo3_native_keep`, set by state-st, read
+  at the stock compress's lane cap, 400a81f4), and the pattern's record the
+  rest, so they are kept at power-off and with the project as steps 65..128
+  are. A lock edit the stock would refuse ("Lock mem full!") is accepted
+  while the lanes stay at 158 or fewer (`seq128_update_done`);
+- steps 65..128: the record keeps every column; a new lane past 158 is
+  refused with the stock's message;
+- the module raises state-st's `lfo3_lane_limit` to 158, so its guards
+  (LFO3/ARP lanes and native lanes together) count to 158.
+
 ## The store on the eMMC (steps 4b and 4c)
 
 In the eMMC gap (`03400200..0f400000`, measured blank but for one leftover
@@ -68,8 +84,9 @@ cut leaves the one before whole.
 - **NEW PROJECT** (27): every record is cleared.
 
 **Space.** A record holds a pattern's tracks past 64: each takes 1104 B and
-128 B per lock column with a lock. A normal 128-step pattern takes a few KB;
-13 tracks with 158 lanes, 34 KB. Packed, a project's file is its records;
+128 B per lock column with a lock, then its lanes of steps 1..64 past the
+stock block, 130 B each. A normal 128-step pattern takes a few KB; 13 tracks
+with 158 lanes in each half, 44 KB (records of B000h). Packed, a project's file is its records;
 the 171 MiB hold every project in normal use, and about 40 with all 128
 patterns at 128 steps and 158 lanes per half.
 
@@ -181,8 +198,12 @@ The stock image only ever holds steps 1..64:
 - **Copy, clear and Page Loop of a whole pattern** act on the half in the
   live pattern only; a copied pattern does not take the other's steps
   65..128.
-- The lane limit is still the stock's 79, counted on the half shown; 158
-  per 64 steps is next.
+- **Needs state-st 1.1** in the bank (`lfo3_lane_limit`, `lfo3_native_keep`):
+  the full test bank has it (LFO3, ARP, Playhead).
+- **Pattern reload** (a decode from the image) brings steps 1..64 back with
+  the block's 79 lanes; the lanes past them go, as the stock's do.
+- A lane past 158 in steps 1..64 shows "Lock mem full!" as the stock does
+  past 79: it plays until the power-off but is not kept.
 - The page LEDs show 4 pages on pages 5..8 even when the track has fewer.
 
 ## Test
@@ -217,3 +238,8 @@ callees answered by Python. It checks:
   (free space in pieces; the file before kept until the catalog names the
   new one), save, load, NEW PROJECT, changed patterns, a
   torn header, no room.
+- 158 lanes: the stock compress keeps `lfo3_native_keep` lanes (79, 77),
+  the record the 41 past them, exactly, and puts them back; past 158 it
+  stops; a full block's lane update is kept while 158 or fewer, refused
+  past them; marked patterns packed once edits pause; the working copy
+  round trip; steps 65..128 past 158 refused.

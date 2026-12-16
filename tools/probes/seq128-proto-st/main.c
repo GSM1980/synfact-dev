@@ -63,20 +63,24 @@ typedef unsigned int u32;typedef unsigned short u16;typedef unsigned char u8;
 #define S ((u8 *)ST_HIGH_RAM_SEQ128)
 #define T (S+PATTERN_SIZE)
 #define NONE 0xffffu
-/* Every pattern's steps 65..128, in a record of its own (8400h each, all
+/* Every pattern's steps 65..128, in a record of its own (B000h each, all
  * 128 in DDR): the length each track asks for (0: 64 or less), which tracks
  * have steps 65..128, then each such track: its 3C0h + 40h block bytes, its
  * 71 lane flags, a map of the lock columns kept (72 bits) and those columns,
  * 64 steps each. A column with no lock on any step is not kept: it reads
  * FFFFh. 158 lanes in the 13 tracks fit; nothing is capped by the room.
- * The last four records are in the store's buffer area (the first 124 fill
- * ST_HIGH_RAM_SEQ128_SLOTS). */
-struct prec {u32 bytes;u16 has;u8 want[TRACKS];u8 pad;};
-#define REC_ROOM 0x8800u
+ * Then the lanes of steps 1..64 past the stock block (`ovf` of them, the
+ * stock keeps 79): track, slot and 64 steps, 130 B each, up to 158 lanes in
+ * all. Records 0..96 fill ST_HIGH_RAM_SEQ128_SLOTS, 97..122
+ * ST_HIGH_RAM_SEQ128_MORE, 123..127 the store's buffer area. */
+struct prec {u32 bytes;u16 has;u8 want[TRACKS];u8 ovf;};
+#define REC_ROOM 0xb000u
 #define REC_HEAD ((u32)sizeof(struct prec))
-#define REC_LOW 124u
-#define PREC(k) ((struct prec *)((k)<REC_LOW?ST_HIGH_RAM_SEQ128_SLOTS+REC_ROOM*(k):\
-    ST_HIGH_RAM_SEQ128_FILE+0x40000u+REC_ROOM*((k)-REC_LOW)))
+#define LANE 130u
+#define LANE_LIMIT 158u                 /* lanes in steps 1..64, and in 65..128 */
+#define PREC(k) ((struct prec *)((k)<97u?ST_HIGH_RAM_SEQ128_SLOTS+REC_ROOM*(k):\
+    (k)<123u?ST_HIGH_RAM_SEQ128_MORE+REC_ROOM*((k)-97u):\
+    ST_HIGH_RAM_SEQ128_FILE+0x40000u+REC_ROOM*((k)-123u)))
 #define TRACK_FIXED 0x450u              /* 400h block bytes, 71 lane flags, 9 map bytes */
 #define NONE32 0xffffffffu
 #define BLOCK(p,t) ((u8 *)(p)+TRACK_SIZE*(t))
@@ -89,7 +93,7 @@ extern void seq128_advance(void),seq128_pick(void),seq128_shown(void),seq128_pag
     seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
     seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),
-    seq128_len_page_entry(void),seq128_len_text(void),seq128_powerdown_stub(void),
+    seq128_len_page_entry(void),seq128_len_text(void),seq128_powerdown_stub(void),seq128_keep(void),
     seq128_sync(void);
 extern u32 seq128_lock(void);
 extern void seq128_unlock(u32),seq128_code16(u32,u32);
@@ -114,7 +118,7 @@ static u32 ui_in,seq_in,tried,bank,saved_bank,entered,swaps;
 enum {JMP,CALL};
 #define SEQ_SITES 1u
 #define SEQ_CONTEXTS 1u
-#define SITES 20u
+#define SITES 21u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
     {0x400404aeu,JMP,3,{0x2f2au,0x0080u,0x4eb9u},seq128_page_key},
@@ -135,9 +139,10 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x400b0e72u,CALL,3,{0x4eb9u,0x400au,0x8264u},seq128_encode_call},
     {0x40019e38u,CALL,3,{0x4eb9u,0x400au,0x80c0u},seq128_decode_call},
     {0x400aeea2u,JMP,4,{0x4ebau,0x921cu,0x486au,0x5c00u},seq128_decode_pc},
-    {0x400bd3fau,JMP,3,{0x223cu,0xf0f0u,0xf0f0u},seq128_powerdown_stub}};
+    {0x400bd3fau,JMP,3,{0x223cu,0xf0f0u,0xf0f0u},seq128_powerdown_stub},
+    {0x400a81f4u,JMP,3,{0x784eu,0xb882u,0x6d42u},seq128_keep}};
 /* The code the stubs rely on (registers, returns, stack), stock in OS 1.42. */
-#define CONTEXTS 12u
+#define CONTEXTS 13u
 static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4008d14cu,0x4008d1c8u,0x1e3516f3u},     /* the advance */
     {0x400404aeu,0x400404ceu,0x98ca1b95u},     /* PAGE */
@@ -150,7 +155,8 @@ static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x400a7e1au,0x400a7e50u,0x964400b8u},     /* the track mirror */
     {0x40017852u,0x40017898u,0x64941f6fu},     /* the lane update and compress calls */
     {0x400aee98u,0x400aeeaeu,0x00fb45c3u},     /* the pattern decode (pc-relative) */
-    {0x400bd3deu,0x400bd40cu,0x981a4423u}};    /* the power-off save's last chunk */
+    {0x400bd3deu,0x400bd40cu,0x981a4423u},     /* the power-off save's last chunk */
+    {0x400a81d6u,0x400a8254u,0x087a9553u}};    /* the lane compress's loop */
 static u32 be16(u32 at){return (u32)((const volatile u8 *)at)[0]<<8|((const volatile u8 *)at)[1];}
 static u32 crc32(u32 at,u32 end)
 {
@@ -279,6 +285,77 @@ static u32 crc(const u8 *p,u32 n);
 static u32 rec_crc[128];               /* each record's CRC, kept as it changes */
 u32 rec_dropped;                        /* lock columns past a record's room (none within 158 lanes) */
 static volatile u32 flux=NONE32;        /* the record being written: the power-off leaves it */
+/* ---- the lanes of steps 1..64 past the stock block ----
+ * The stock block (the encoded pattern's 80 lanes of 130 B at +31EFh: the
+ * parameter's id and the track, then 64 steps) keeps the first 79 native
+ * lanes, slot by slot, or fewer when LFO3/ARP lanes share it
+ * (lfo3_native_keep, state-st). The live pattern holds them all: the lanes
+ * a record keeps are the flagged ones the block does not hold. */
+#define BLOCK_AT 0x31efu
+#define PROJECT_IMG ((const u8 *)0x40653514u)   /* the working project container */
+#define ENCODED(k) (PROJECT_IMG+0x200u+0x5c00u*(k))
+#define ENCODED_SIZE 0x5c00u
+#define PARAMS(t) ((const u32 *)((t)==12u?0x40234118u:0x40234344u))
+extern u32 lfo3_lane_limit,lfo3_native_keep;       /* state-st 1.1 */
+static const u8 *half_a(u32 k,u32 t)    /* where steps 1..64 of track t of pattern k are */
+{
+    u32 p=PATTERNS+PATTERN_SIZE*k;
+    return p==(u32)seq128_pattern && seq128_live_half[t] ? S : (const u8 *)p;
+}
+static u32 block_has(const u8 *b,u32 t,u32 c)
+{
+    u32 i;u8 id=(u8)PARAMS(t)[c];
+    for(i=0;i<80;i++,b+=LANE)if(b[0]==id && b[1]==t)return 1;
+    return 0;
+}
+static u32 block_used(const u8 *b)
+{
+    u32 i,n=0;
+    for(i=0;i<80;i++,b+=LANE)if(b[0]!=0xffu || b[1]!=0xffu)n++;
+    return n;
+}
+static u32 ovf_pack(u32 k,u8 *d,u32 room)    /* d 0: only counts */
+{
+    const u8 *b=(const u8 *)ENCODED(k)+BLOCK_AT,*L;u32 c,t,r,n=0,used=block_used(b);
+    for(c=0;c<71;c++)for(t=0;t<TRACKS;t++){
+        L=LOCKS(half_a(k,t),t);
+        if(!L[0x2400u+c] || block_has(b,t,c))continue;
+        if(used+n>=LANE_LIMIT || n>=79u || room<LANE*(n+1u)){if(d)rec_dropped++;continue;}
+        if(d){
+            d[0]=(u8)t;d[1]=(u8)c;
+            for(r=0;r<64;r++){d[2u+2u*r]=L[r*144u+2u*c];d[3u+2u*r]=L[r*144u+2u*c+1u];}
+            d+=LANE;
+        }
+        n++;
+    }
+    return n;
+}
+static void ovf_apply(u32 k)            /* the record's lanes into the live pattern (or S) */
+{
+    const struct prec *r=PREC(k);const u8 *s=(const u8 *)r+r->bytes-LANE*r->ovf;u8 *L;u32 i,j,t,c;
+    for(i=0;i<r->ovf;i++,s+=LANE){
+        t=s[0];c=s[1];L=(u8 *)LOCKS(half_a(k,t),t);
+        L[0x2400u+c]=1;
+        for(j=0;j<64;j++){L[j*144u+2u*c]=s[2u+2u*j];L[j*144u+2u*c+1u]=s[3u+2u*j];}
+    }
+}
+static u32 lanes_a(u32 k)               /* native lanes of steps 1..64, wherever they are */
+{
+    const u8 *L;u32 t,c,n=0;
+    for(t=0;t<TRACKS;t++){L=LOCKS(half_a(k,t),t)+0x2400u;for(c=0;c<71;c++)n+=L[c]?1u:0u;}
+    return n;
+}
+static u32 sparse_lanes(u32 k)          /* LFO3/ARP lanes in the stock block */
+{
+    const u8 *b=(const u8 *)ENCODED(k)+BLOCK_AT;u32 i,n=0;
+    for(i=0;i<80;i++,b+=LANE)if(b[0]>=0x58u && b[0]<=0x67u && b[1]<13u)n++;
+    return n;
+}
+/* Edits mark a pattern; its lanes are packed again once edits pause (a
+ * record's CRC is not free), and always before a write. */
+static u8 ovf_due[128];
+static u32 due_any,due_quiet;
+static void ovf_mark(u32 k){if(k<128u){ovf_due[k]=1;due_any=1;due_quiet=0;}}
 static u32 track_pack(u8 *d,u32 room,const u8 *img,u32 t)
 {
     const u8 *L=LOCKS(img,t);u8 *map=d+0x447u;u32 c,r,n=TRACK_FIXED,keep;
@@ -313,7 +390,7 @@ static u32 track_unpack(u8 *img,u32 t,const u8 *s,u32 n)
 static u32 rec_valid(const struct prec *r)
 {
     u32 t,n=REC_HEAD,c,m;const u8 *map;
-    if(r->bytes<REC_HEAD || r->bytes>REC_ROOM || r->has>=(1u<<TRACKS) || r->pad)return 0;
+    if(r->bytes<REC_HEAD || r->bytes>REC_ROOM || r->has>=(1u<<TRACKS) || r->ovf>79u)return 0;
     for(t=0;t<TRACKS;t++){
         if(r->want[t]>128u || (r->want[t] && (r->want[t]<=64u || !(r->has&(1u<<t)))))return 0;
         if(!(r->has&(1u<<t)))continue;
@@ -322,13 +399,16 @@ static u32 rec_valid(const struct prec *r)
         for(m=0,c=0;c<72;c++)m+=(map[c>>3]>>(c&7u))&1u;
         n+=TRACK_FIXED+128u*m;
     }
-    return n==r->bytes;
+    if(n+LANE*r->ovf!=r->bytes)return 0;
+    for(m=0;m<r->ovf;m++,n+=LANE)if(((const u8 *)r)[n]>=TRACKS || ((const u8 *)r)[n+1u]>=71u)return 0;
+    return 1;
 }
 static u32 rec_sum(u32 k){return crc((const u8 *)PREC(k),PREC(k)->bytes);}
+static u32 used(u32 k){return PREC(k)->has || PREC(k)->ovf;}
 static void rec_empty(u32 k)
 {
     struct prec *r=PREC(k);u32 t;
-    r->bytes=REC_HEAD;r->has=0;r->pad=0;
+    r->bytes=REC_HEAD;r->has=0;r->ovf=0;
     for(t=0;t<TRACKS;t++)r->want[t]=0;
     rec_crc[k]=rec_sum(k);
 }
@@ -344,7 +424,19 @@ static void rec_put(u32 k)
         if(!n){r->has&=(u16)~(1u<<t);r->want[t]=0;rec_dropped++;continue;}
         d+=n;room-=n;
     }
-    r->bytes=(u32)(d-(u8 *)r);
+    r->ovf=(u8)ovf_pack(k,d,room);
+    r->bytes=(u32)(d-(u8 *)r)+LANE*r->ovf;
+    rec_crc[k]=rec_sum(k);
+    flux=NONE32;
+}
+/* Any pattern's record: its lanes past the stock block again, the tracks
+ * as they are. */
+static void rec_ovf(u32 k)
+{
+    struct prec *r=PREC(k);u32 end=r->bytes-LANE*r->ovf;
+    flux=k;
+    r->ovf=(u8)ovf_pack(k,(u8 *)r+end,REC_ROOM-end);
+    r->bytes=end+LANE*r->ovf;
     rec_crc[k]=rec_sum(k);
     flux=NONE32;
 }
@@ -510,16 +602,48 @@ u32 seq128_mirror_src(u32 src)
     copy(BLOCK(S,t)+0x3c0u,BLOCK(L,t)+0x3c0u,0x18u);   /* the settings the mirror writes */
     return (u32)BLOCK(S,t);
 }
-u32 seq128_pattern_check(u32 p){return seq128_pattern && p==seq128_pattern && swapped_any() ? 2 : 0;}
+u32 seq128_pattern_check(u32 p)
+{
+    if(a_pattern(p))ovf_mark(index_of(p));         /* its lanes past the block may change */
+    return seq128_pattern && p==seq128_pattern && swapped_any() ? 2 : 0;
+}
 u32 seq128_matrix_check(u32 m){return seq128_pattern_check(m-LOCKS_AT);}
+static u32 lanes_b(void)                /* the playing pattern's lanes of steps 65..128 */
+{
+    const u8 *L;u32 t,c,n=0,has=PREC(index_of(seq128_pattern))->has;
+    for(t=0;t<TRACKS;t++){
+        if(seq128_live_half[t])L=LOCKS(seq128_pattern,t);
+        else if(has&(1u<<t))L=LOCKS(S,t);
+        else continue;
+        for(c=0;c<71;c++)n+=L[0x2400u+c]?1u:0u;
+    }
+    return n;
+}
+/* 0: the stock's call; 1: done (a lane of steps 65..128 is not in the
+ * image); 2: the stock's call with every track at steps 1..64; 3: refused,
+ * past 158 lanes in steps 65..128 (the stock's "Lock mem full!"). */
 u32 seq128_update_check(u32 t,u32 m)
 {
+    if(a_pattern(m-LOCKS_AT))ovf_mark(index_of(m-LOCKS_AT));
     if(!seq128_pattern || m-LOCKS_AT!=seq128_pattern)return 0;
-    if(t<TRACKS && seq128_live_half[t])return 1;    /* a lane of steps 65..128: not in the image */
+    if(t<TRACKS && seq128_live_half[t])return lanes_b()>LANE_LIMIT ? 3 : 1;
     return swapped_any() ? 2 : 0;
+}
+/* After the stock's update: one that found the block full (no lane past
+ * its 79) is a lane past the block, kept by the record, while steps 1..64
+ * keep 158 lanes or fewer. */
+u32 seq128_update_done(u32 result,u32 m,u32 slot,u32 t)
+{
+    u32 k;
+    if(result&255u || !a_pattern(m-LOCKS_AT) || t>=TRACKS || slot>=71u)return result;
+    k=index_of(m-LOCKS_AT);
+    if(lanes_a(k)+sparse_lanes(k)>LANE_LIMIT)return result;
+    ovf_mark(k);
+    return 1;
 }
 u32 seq128_decode_check(u32 p)
 {
+    if(a_pattern(p))ovf_mark(index_of(p));         /* the block replaces the lanes */
     if(seq128_pattern && p==seq128_pattern)bank_set(0);     /* steps 65..128 stay in S */
     return 0;
 }
@@ -600,9 +724,6 @@ static void pattern_enter(u32 p)
 #define CATBUF (BUF+0x20000u)
 #define TABBUF (BUF+0x28000u)
 #define HEADBUF (BUF+0x30000u)
-#define PROJECT_IMG ((const u8 *)0x40653514u)   /* the working project container */
-#define ENCODED(k) (PROJECT_IMG+0x200u+0x5c00u*(k))
-#define ENCODED_SIZE 0x5c00u
 #define TAB_MAGIC 0x53313238u           /* "S128" */
 #define CAT_MAGIC 0x53313243u           /* "S12C" */
 #define FILE_MAGIC 0x53313250u          /* "S12P" */
@@ -725,7 +846,7 @@ static int cat_write(void)
 static void all_at(u32 w)
 {
     u32 k;
-    for(k=0;k<128;k++){where[k]=(u8)(PREC(k)->has?w:W_NONE);crc_of[k]=rec_crc[k];}
+    for(k=0;k<128;k++){where[k]=(u8)(used(k)?w:W_NONE);crc_of[k]=rec_crc[k];}
 }
 
 /* ---- the working copy ---- */
@@ -733,7 +854,7 @@ static u32 chunks_of(u32 k){return (PREC(k)->bytes+CHUNK-1u)/CHUNK;}
 static void work_put(u32 k,u32 at_powerdown)
 {
     u32 c=where[k]==W_WORK0?1u:0u,i;   /* the copy it is not in */
-    if(!PREC(k)->has){where[k]=W_NONE;crc_of[k]=rec_crc[k];return;}
+    if(!used(k)){where[k]=W_NONE;crc_of[k]=rec_crc[k];return;}
     if(at_powerdown)
         for(i=0;i<chunks_of(k);i++)fw_chunk((DISK_PAT(k,c)+CHUNK*i)>>9,(const u8 *)PREC(k)+CHUNK*i);
     else if(card_write(DISK_PAT(k,c),(PREC(k)->bytes+511u)&~511u,PREC(k))){file_error=4;return;}
@@ -747,9 +868,16 @@ static u32 work_get(u32 k,u32 c)
     if(n<REC_HEAD || n>REC_ROOM || card_read(DISK_PAT(k,c),(n+511u)&~511u,PREC(k)))return 0;
     return rec_valid(PREC(k));
 }
-static void gather(void)                /* the playing pattern's record, from wherever its halves are */
-{
-    if(seq128_pattern && !moving)rec_put(index_of(seq128_pattern));
+static void gather(void)                /* the playing pattern's record, from wherever its halves are, */
+{                                       /* and the lanes of the patterns edits marked */
+    u32 k,p=seq128_pattern && !moving ? index_of(seq128_pattern) : NONE32;
+    if(p!=NONE32)rec_put(p);
+    if(!due_any || moving)return;
+    due_any=0;
+    for(k=0;k<128;k++)if(ovf_due[k]){
+        ovf_due[k]=0;
+        if(k!=p && (PREC(k)->ovf || ovf_pack(k,0,REC_ROOM)))rec_ovf(k);
+    }
 }
 /* Called by the power-off handler, interrupts masked, after the stock's
  * image: no allocation, no UI call. */
@@ -760,8 +888,8 @@ void seq128_powerdown(void)
     gather();
     for(k=0;k<128;k++){
         if(k==flux || rec_crc[k]==crc_of[k])continue;
-        if(PREC(k)->has && n+chunks_of(k)>BUDGET)continue;
-        if(PREC(k)->has)n+=chunks_of(k);
+        if(used(k) && n+chunks_of(k)>BUDGET)continue;
+        if(used(k))n+=chunks_of(k);
         work_put(k,1);
     }
     tab_fill();
@@ -832,11 +960,11 @@ static void save_project(u32 slot)
     if(store!=STORE_OURS)return;
     busy++;
     gather();
-    for(k=0;k<128;k++)if(PREC(k)->has)upper+=PREC(k)->bytes+PREC(k)->bytes/128u+2u;
+    for(k=0;k<128;k++)if(used(k))upper+=PREC(k)->bytes+PREC(k)->bytes/128u+2u;
     if(!alloc(1u+(upper+CHUNK-1u)/CHUNK)){file_error=1;busy--;return;}   /* full */
     for(i=0;i<sizeof *h;i++)HEADBUF[i]=0;
     for(k=0;k<128;k++){
-        if(!PREC(k)->has)continue;
+        if(!used(k))continue;
         n=pack((const u8 *)PREC(k),PREC(k)->bytes,PACKED,0x10000u);
         h->print[k]=crc(ENCODED(k),ENCODED_SIZE);h->off[k]=pos;h->len[k]=n;h->rcrc[k]=rec_crc[k];h->count++;
         for(i=0;i<n;i+=m){
@@ -887,7 +1015,7 @@ static void load_project(u32 slot)
         for(k=0;k<128;k++){
             if(!h->len[k])continue;
             if(!file_rec(slot,k) || h->print[k]!=crc(ENCODED(k),ENCODED_SIZE)){rec_empty(k);file_dropped++;}
-            else rec_crc[k]=rec_sum(k);
+            else {rec_crc[k]=rec_sum(k);ovf_apply(k);}
         }
         base_slot=slot;base_seq=h->seq;file_loads++;
     }
@@ -930,6 +1058,7 @@ static void restore(void)
         if(ok)rec_crc[k]=rec_sum(k);
         if(!ok || rec_crc[k]!=w->crc_of[k]){rec_empty(k);where[k]=W_NONE;crc_of[k]=rec_crc[k];continue;}
         where[k]=w->where[k];crc_of[k]=w->crc_of[k];
+        ovf_apply(k);
     }
     busy--;
 }
@@ -952,7 +1081,7 @@ static void scan_tick(void)
     if(cat_write()){store=STORE_NO;return;}
     store=STORE_OURS;wseq=0;
     all_at(W_NONE);
-    for(i=0;i<128;i++)if(PREC(i)->has)crc_of[i]=~rec_crc[i];   /* edited during the scan: to be written */
+    for(i=0;i<128;i++)if(used(i))crc_of[i]=~rec_crc[i];   /* edited during the scan: to be written */
     if(tab_write())file_error=5;
     if(pending_save){i=pending_save-1u;pending_save=0;save_project(i);}
 }
@@ -993,6 +1122,7 @@ static void proto_tick(void *ctrl)
 {
     (void)ctrl;
     if(!restored)restore();
+    if(due_any && ++due_quiet>=50u){due_quiet=0;gather();}
     scan_tick();
     drain();
     follow();
@@ -1004,6 +1134,7 @@ static int proto_initialize(const struct st_smz_api *api)
     if(host && host->version>=28)host->parameter_provider(proto_query);   /* project save/load (4c) */
     crc_init();
     table_clear();                      /* MAIN DDR is not cleared at boot */
+    lfo3_lane_limit=LANE_LIMIT;         /* state-st: native and sparse lanes of steps 1..64 */
     return 0;
 }
 static const struct st_smz_subscription subscriptions[]={

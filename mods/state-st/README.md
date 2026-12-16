@@ -21,3 +21,11 @@ associated pattern slot; individual live-Kit mirrors use their registered
 full-project mirror and validate each native Sound binding before restore.
 Short exports, foreign temporary Kits and unrecognized slots never authorize
 out-of-bounds metadata access. No saved project layout or lock format changes.
+
+**Lane limit (1.1.0).** The lanes one pattern half may hold, native and
+sparse together, are `lfo3_lane_limit` (80, the stock block). A module that
+keeps the native lanes past the block elsewhere may raise it: the 128-step
+prototype sets 158. At 80 every check decides as before. Each compress
+also sets `lfo3_native_keep`, the native lanes the block keeps (79, or 80
+less the sparse lanes), for a module that patches the stock compress's
+lane cap (400a81f4); without one the stock keeps 79.

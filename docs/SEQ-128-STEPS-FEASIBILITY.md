@@ -831,11 +831,33 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    **4a** (0.7), **4b** (0.9) probados en la unidad; **4c** con el core
    2.17 (avisos de guardar y cargar proyecto) y, desde la 0.11, sin topes
    por debajo del stock: un registro por patrón en RAM y un almacén con
-   catálogo A/B y ficheros en bloques encadenados (sin desfragmentar). La
-   0.11 está pendiente de la unidad.
-5. 158 carriles por cada 64 pasos (decidido el 2026-12-16): los 80–158 de
-   los pasos 1–64 en la cola de 5C00h del patrón en el proyecto stock, como
-   los de LFO3/ARP; los de 65–128 en el registro.
+   catálogo A/B y ficheros en bloques encadenados (sin desfragmentar), con
+   las 13 pistas (la de FX también). La 0.11 está probada en la unidad el
+   2026-12-16 y funciona.
+   Pendiente: el texto `LENGTH n/128` del menú de escala usa la letra
+   pequeña y queda pobre al lado de las otras columnas; revisarlo en otro
+   paso (buscar una letra intermedia del stock o dibujar 128 en la grande).
+5. 158 carriles por cada 64 pasos (decidido el 2026-12-16). **Hecho** como
+   `seq128-proto-st` 0.12 con state-st 1.1; prueba en Unicorn pasada,
+   pendiente de la unidad. El bloque stock de 80 carriles de 130 B (+31EFh
+   del patrón codificado) se llena casi entero (79 nativos más los de
+   LFO3/ARP), así que los carriles 80–158 de los pasos 1–64 no caben en el
+   proyecto stock: van en el registro del patrón, con los pasos 65–128.
+   - state-st 1.1: `lfo3_lane_limit` (80 por defecto, el prototipo lo sube a
+     158) en lugar de los 79/80 fijos, y `lfo3_native_keep`, los nativos que
+     guarda el bloque (79, u 80 menos los de LFO3/ARP).
+   - El compresor stock (400a81f4) guarda `lfo3_native_keep` carriles; el
+     registro, los que la RAM tiene y el bloque no, identificados como el
+     stock por (id de parámetro, pista). Varias ranuras comparten id
+     (0x40234344: 54 ids para 71 ranuras); la decodificación vuelve a la
+     ranura de la pista con 400a6d32, así que un patrón usa una de ellas.
+   - La actualización de un carril con el bloque lleno (el "Lock mem full!"
+     del stock) se acepta mientras los carriles de esa mitad sean 158 o
+     menos; en 65–128, uno nuevo pasado de 158 se rechaza con el mismo
+     mensaje.
+   - Registros de B000h (13 pistas, 158 carriles en cada mitad): 97 en
+     `ST_HIGH_RAM_SEQ128_SLOTS`, 26 en `ST_HIGH_RAM_SEQ128_MORE`
+     (45EE0000h–46000000h, libre hasta ahora), 5 en la zona de búferes.
 6. Transfer en la web: exportar un proyecto a un solo fichero con todo
    (el proyecto stock y su fichero de pasos 65–128) e importarlo. Viable:
    la web ya lee y escribe proyectos con el Data RPC nativo; nuestro

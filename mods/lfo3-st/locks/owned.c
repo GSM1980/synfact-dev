@@ -36,6 +36,7 @@ extern u32 lfo3_owned_native_paste_track(u32,u32);
 extern u32 lfo3_owned_native_clear_page(u32,u32);
 extern u32 lfo3_owned_native_clear_track_action(u32,u32);
 extern u32 lfo3_pattern_native_decode(void *,const void *,u32);
+extern u32 lfo3_lane_limit;
 extern void lfo3_bounded_clear(store_t *);
 extern u32 lfo3_bounded_set(store_t *,u32,u32,u32,s32,u32);
 extern u32 lfo3_bounded_clone(store_t *,const store_t *);
@@ -252,7 +253,7 @@ u32 lfo3_owned_set_body(store_t *s,u32 track,u32 step,u32 parameter,s32 value,u3
     if(c->busy || track>=13 || step>=64 || parameter>=16 || value< -1 || value>0x7fff) return 0;
     if(value>=0 && parameter==3 && ((u32)value>0x4600u || (value&255))) return 0;
     count=s->count;slot=track*16+parameter;
-    if(value>=0 && !cell->bank->index.value[slot] && (native>=79 || count>=79-native)) return 0;
+    if(value>=0 && !cell->bank->index.value[slot] && (count>=79 || native+count>=lfo3_lane_limit-1u)) return 0;
     bank_set(cell->bank,&count,track,step,parameter,value);BARRIER();
     *(index_t *volatile *)&s->index=count ? &cell->bank->index : 0;BARRIER();s->count=(u16)count;return 1;
 }

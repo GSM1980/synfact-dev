@@ -29,7 +29,7 @@
 .balign 4
 .globl seq128_advance,seq128_shown
 .globl seq128_page_key,seq128_page_trig,seq128_led_view,seq128_led_play,seq128_len_get_entry
-.globl seq128_len_set_entry,seq128_mirror_entry,seq128_update_call,seq128_compress_call
+.globl seq128_len_set_entry,seq128_mirror_entry,seq128_update_call,seq128_compress_call,seq128_keep
 .globl seq128_encode_call,seq128_decode_call,seq128_decode_pc,seq128_pick
 .globl seq128_len_page_entry,seq128_len_text,seq128_powerdown_stub
 .globl seq128_lock,seq128_unlock,seq128_code16,seq128_sync
@@ -335,7 +335,9 @@ seq128_mirror_entry:
 .endm
 
 | 40017870: jsr 400a82f4 (dst, matrix, 0, slot, track), one lane of the
-| image. The check takes the track and the matrix.
+| image. The check takes the track and the matrix (0 the stock's call, 1
+| done, 2 the stock's call with every track at steps 1..64, 3 refused);
+| seq128_update_done may turn a full block into a lane the record keeps.
 seq128_update_call:
         move.l 8(%sp),-(%sp)            | matrix
         move.l 24(%sp),-(%sp)           | track
@@ -343,12 +345,19 @@ seq128_update_call:
         addq.l #8,%sp
         tst.l %d0
         bne.s 1f
-        jmp 0x400a82f4
+        .rept 5
+        move.l 20(%sp),-(%sp)
+        .endr
+        jsr 0x400a82f4
+        lea 20(%sp),%sp
+        bra.s 3f
 1:      subq.l #1,%d0
         bne.s 2f
         moveq #1,%d0
         rts
-2:      jsr seq128_enter
+2:      subq.l #1,%d0
+        bne.s 4f
+        jsr seq128_enter
         .rept 5
         move.l 20(%sp),-(%sp)
         .endr
@@ -357,7 +366,25 @@ seq128_update_call:
         move.l %d0,-(%sp)
         jsr seq128_leave
         move.l (%sp)+,%d0
+3:      move.l 20(%sp),-(%sp)           | track
+        move.l 20(%sp),-(%sp)           | slot
+        move.l 16(%sp),-(%sp)           | matrix
+        move.l %d0,-(%sp)
+        jsr seq128_update_done
+        lea 16(%sp),%sp
         rts
+4:      moveq #0,%d0
+        rts
+
+| 400a81f4: in the stock compress, lane d2 of the block (slot d0, track
+| d3): from lfo3_native_keep (state-st: 79, or 80 less the LFO3/ARP lanes)
+| on, the lane is left to the record. d4 is loaded again before its use.
+seq128_keep:
+        move.l lfo3_native_keep,%d4
+        cmp.l %d4,%d2
+        bcc.s 1f
+        jmp 0x400a81fa
+1:      jmp 0x400a823c
 
 | 4001788a: jsr 400a8192 (dst, matrix, flags): the whole matrix.
 GUARD seq128_compress_call,0x400a8192,3,1,seq128_matrix_check

@@ -1,5 +1,5 @@
 {
-  "id": "seq128-proto-st", "version": "0.11", "license": "GPL-2.0-or-later",
+  "id": "seq128-proto-st", "version": "0.12", "license": "GPL-2.0-or-later",
   "title": "128-step prototype", "author": "GSM1980",
   "description": "Test only: tracks up to 128 steps with no setting, set in the scale menu and edited on pages 5-8 with the stock editor; every track of all 128 patterns may have steps 65-128, kept in RAM, in a working copy on the eMMC gap written at power-off, and in a file per project in a shared store with a catalog (core 2.17); Playhead's modes play over the whole length (docs/SEQ-128-STEPS-FEASIBILITY.md).",
   "device": "syntakt", "os": "1.42",

@@ -47,8 +47,9 @@ SHADOW = 0x45dd0000
 STEP, LAST, LOOP = 0x43bd83fc, 0x43bd8416, 0x43bd853c
 NOW = 0x43bd8430
 T_IMG = SHADOW + SIZE
-RECS, REC_ROOM = 0x47420000, 0x8800   # each pattern's record: bytes, has, want[13], pad, tracks
-REC = lambda k: RECS + REC_ROOM * k if k < 124 else 0x45e40000 + 0x40000 + REC_ROOM * (k - 124)
+RECS, REC_ROOM = 0x47420000, 0xb000   # each pattern's record: bytes, has, want[13], ovf, tracks, lanes
+REC = lambda k: (RECS + REC_ROOM * k if k < 97 else 0x45ee0000 + REC_ROOM * (k - 97) if k < 123
+                 else 0x45e40000 + 0x40000 + REC_ROOM * (k - 123))
 LOCKS, LOCKS_SIZE = 0x3bc5, 0x2447
 KIT = 0x41ad6134 + 2 * 0x1618  # live kit 2: Playhead's modes for pattern P
 FAKE = 0x47c00000            # the fake app, view, pattern object and its vtable
@@ -64,7 +65,7 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x400161b2: (0x4eb9, 0x400a, 0x8264), 0x4001a3f6: (0x4eb9, 0x400a, 0x8264),
          0x400b0c30: (0x4eb9, 0x400a, 0x8264), 0x400b0e72: (0x4eb9, 0x400a, 0x8264),
          0x40019e38: (0x4eb9, 0x400a, 0x80c0), 0x400aeea2: (0x4eba, 0x921c, 0x486a, 0x5c00),
-         0x400bd3fa: (0x223c, 0xf0f0, 0xf0f0)}
+         0x400bd3fa: (0x223c, 0xf0f0, 0xf0f0), 0x400a81f4: (0x784e, 0xb882, 0x6d42)}
 STORE, CHUNK, STORE_END = 0x03500000, 0x8000, 0x0f000000
 TABLE_AT = lambda i: STORE + CHUNK * i
 DISK_PAT = lambda k, c: STORE + 0x10000 + 0x10000 * (2 * k + c)
@@ -95,10 +96,12 @@ def build(sgdk, work):
     service = ROOT / 'mods/seqstep-st'
     run([tool('gcc')] + flags + ['-c', service / 'seq-direction.c', '-o', work / 'steps.o'])
     run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', service / 'seq-direction.s', '-o', work / 'steps_s.o'])
+    (work / 'state.c').write_text('unsigned int lfo3_lane_limit=80,lfo3_native_keep=79;\n')   # state-st 1.1's two
+    run([tool('gcc')] + flags + ['-c', work / 'state.c', '-o', work / 'state.o'])
     (work / 'p.ld').write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) . = ALIGN(4); '
                                '*(.bss*) *(COMMON) . = ALIGN(16); } /DISCARD/ : { *(.comment) } }\n' % LOAD)
     run([tool('ld'), '--no-warn-rwx-segments', '-T', work / 'p.ld', '-o', work / 'p.elf', work / 'main.o', work / 'sites.o',
-         work / 'steps.o', work / 'steps_s.o'])
+         work / 'steps.o', work / 'steps_s.o', work / 'state.o'])
     run([tool('objcopy'), '-O', 'binary', '-j', '.image', work / 'p.elf', work / 'p.bin'])
     undefined = [s for s in run([tool('nm'), '-u', work / 'p.elf']).split() if s != 'U']
     assert undefined == [], undefined
@@ -391,6 +394,10 @@ def store_tests(p, symbols):
     def pats():
         return [a for a in disk.writes if DISK_PAT(0, 0) <= a < CAT_AT(0)]
 
+    # Steps 1..64 with no lanes past the stock block here (lanes_tests has them).
+    for img in [PATTERNS + SIZE * k for k in range(128)] + [SHADOW, T_IMG]:
+        for t in range(13):
+            p.u.mem_write(img + LOCKS + LOCKS_SIZE * t + 0x2400, bytes(71))
     assert var('store') == 0
     # The power-off site goes in with the UI's and keeps the registers.
     assert p.r16(0x400bd3fa) == 0x4ef9
@@ -586,6 +593,106 @@ def store_tests(p, symbols):
     before = bytes(p.u.mem_read(CATBUF, CAT_SIZE))
     disk.writes.clear(); query(40, 11, 1)
     assert not disk.writes and var('file_error') == 1 and bytes(p.u.mem_read(CATBUF, CAT_SIZE)) == before
+
+
+def lanes_tests(p, symbols):
+    """158 lanes in steps 1..64: the stock block keeps its share, the record the rest."""
+    import random
+    rnd = random.Random(8)
+    k = 7
+    M = PATTERNS + SIZE * k + LOCKS
+    blk = PROJECT_IMG + 0x200 + 0x5c00 * k + 0x31ef
+    keep, limit = symbols['lfo3_native_keep'], symbols['lfo3_lane_limit']
+    lk = lambda t: M + LOCKS_SIZE * t
+    ovf = lambda: p.r8(REC(k) + 19)
+    due = lambda: p.r8(symbols['ovf_due'] + k)
+    used = lambda: sum(1 for i in range(80) if p.r16(blk + 130 * i) != 0xffff)
+
+    def lane(t, c, on=1):
+        p.w8(lk(t) + 0x2400 + c, on)
+        for r in range(64):
+            p.w16(lk(t) + 144 * r + 2 * c, rnd.randrange(0x7f00) if on and r % 9 == c % 9 else 0xffff)
+
+    def lanes():
+        out = {}
+        for t in range(13):
+            for c in range(71):
+                if p.r8(lk(t) + 0x2400 + c):
+                    out[t, c] = tuple(p.r16(lk(t) + 144 * r + 2 * c) for r in range(64))
+        return out
+
+    assert p.r32(limit) == 158                       # raised by the module (state-st 1.1)
+    fakes = {at: p.hooks.pop(at) for at in (0x400a8192, 0x400a82f4)}   # the stock codec here
+    for t in range(13):
+        p.u.mem_write(lk(t), b'\xff' * 0x2400 + bytes(71))
+    # Slots sharing a parameter id are one lane in the block (the decode maps
+    # the id back to the track's slot, 400a6d32): a pattern uses one of them.
+    ids = lambda t: [p.r32((0x40234118 if t == 12 else 0x40234344) + 4 * c) & 255 for c in range(71)]
+    cells = rnd.sample([(t, c) for t in range(13) for c in range(71) if ids(t).count(ids(t)[c]) == 1], 170)
+    for t, c in cells[:120]:
+        lane(t, c)
+    before = lanes()
+    # The stock compress keeps lfo3_native_keep lanes: 79, fewer with LFO3/ARP lanes.
+    p.call(0x400a8192, blk, M, 0); assert used() == 79
+    p.w32(keep, 77); p.call(0x400a8192, blk, M, 0); assert used() == 77
+    p.w32(keep, 79); p.call(0x400a8192, blk, M, 0); assert used() == 79
+    # The record keeps the 41 past the block, exactly, and puts them back.
+    p.call('rec_empty', k); p.call('rec_ovf', k)
+    assert ovf() == 41 and p.call('rec_valid', REC(k)) == 1 and p.r32(REC(k)) == 20 + 41 * 130
+    body = bytes(p.u.mem_read(REC(k) + 20, 41 * 130))
+    kept = [(body[130 * i], body[130 * i + 1]) for i in range(41)]
+    assert len(set(kept)) == 41 and all(x in before for x in kept)
+    for t, c in kept:
+        lane(t, c, 0)
+    assert len(lanes()) == 79
+    p.call('ovf_apply', k); assert lanes() == before
+    bad = bytearray(p.u.mem_read(REC(k), p.r32(REC(k)))); bad[20] = 13
+    p.u.mem_write(FAKE + 0x20000, bytes(bad)); assert p.call('rec_valid', FAKE + 0x20000) == 0
+    # Past 158 lanes the record stops, as the stock block at 79.
+    for t, c in cells[120:]:
+        lane(t, c)
+    dropped = p.var('rec_dropped')
+    p.call('rec_ovf', k); assert ovf() == 79 and p.var('rec_dropped') == dropped + 170 - 158
+    for t, c in cells[120:]:
+        lane(t, c, 0)
+    p.call('rec_ovf', k); assert ovf() == 41
+    # A lane update on a full block: kept by the record while 158 or fewer, the
+    # stock's refusal past them; other results as they are.
+    p.w8(symbols['ovf_due'] + k, 0)
+    t, c = cells[120]; lane(t, c)
+    assert p.call('seq128_update_call', blk, M, 0, c, t) == 1 and due() == 1
+    assert p.call('seq128_update_done', 1, M, c, t) == 1
+    assert p.call('seq128_update_done', 0, M, 71, t) == 0
+    for t2, c2 in cells[121:]:
+        lane(t2, c2)
+    assert p.call('seq128_update_done', 0, M, c, t) == 0
+    for t2, c2 in cells[121:]:
+        lane(t2, c2, 0)
+    # Marked patterns are packed again once edits pause.
+    assert p.var('due_any') == 1
+    for _ in range(50):
+        p.call('proto_tick', 0)
+    assert due() == 0 and ovf() == 42
+    # Through the working copy and back.
+    data = bytes(p.u.mem_read(REC(k), p.r32(REC(k))))
+    c = 1 if p.r8(symbols['where'] + k) == 2 else 0
+    p.call('work_put', k, 0)
+    p.call('rec_empty', k)
+    assert p.call('work_get', k, c) == 1 and bytes(p.u.mem_read(REC(k), len(data))) == data
+    # Steps 65..128 past 158 lanes: refused.
+    saved = p.var('st_steps_pattern'), bytes(p.u.mem_read(symbols['seq128_live_half'], 13)), p.r16(REC(2) + 4)
+    p.w32(symbols['st_steps_pattern'], P); p.w16(REC(2) + 4, 0)
+    for t in range(3):
+        p.u.mem_write(P + LOCKS + LOCKS_SIZE * t + 0x2400, b'\1' * 71)
+    p.u.mem_write(symbols['seq128_live_half'], b'\1' + bytes(12))
+    assert p.call('seq128_update_check', 0, P + LOCKS) == 1                 # 71 lanes
+    p.u.mem_write(symbols['seq128_live_half'], b'\1\1\1' + bytes(10))
+    assert p.call('seq128_update_check', 0, P + LOCKS) == 3                 # 213 lanes
+    p.w32(symbols['st_steps_pattern'], saved[0]); p.u.mem_write(symbols['seq128_live_half'], saved[1])
+    p.w16(REC(2) + 4, saved[2])
+    for t in range(3):
+        p.u.mem_write(P + LOCKS + LOCKS_SIZE * t + 0x2400, bytes(71))
+    p.hooks.update(fakes)
 
 
 def main():
@@ -922,11 +1029,13 @@ def main():
     p.w32(NOW, P)
     assert behaviour(p) == stock
     store_tests(p, symbols)
-    print('PASS: 128-step prototype 0.11: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    lanes_tests(p, symbols)
+    print('PASS: 128-step prototype 0.12: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '
-          'save, load, NEW, changed patterns, torn header, no room)')
+          'save, load, NEW, changed patterns, torn header, no room), 158 lanes in each half (the stock '
+          'block share, the record lanes, the update refusal past 158)')
     return 0
 
 
