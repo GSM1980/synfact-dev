@@ -501,7 +501,7 @@ maestra INF o múltiplo de 128; desde la 0.7 no hay ajuste, ver el paso 4a):
 - **Longitud:** en el menú de escala la longitud de la pista activa sigue
   por encima de 64, hasta 128 (con FUNC, de 16 en 16 como el stock); PAGE
   en el menú va de 16 en 16 hasta 128 y vuelve a 16, y LENGTH muestra
-  `n/128` (desde la 0.19, la longitud en letra grande y `/128` en pequeña;
+  `n/128` (desde la 0.20 con la fuente intermedia de 5 × 9 del firmware;
   en la 0.4 todo en pequeña, porque entero no cabe en la grande, centrada
   en x 18). El stock recibe 64; la longitud real vive en el módulo. 64 o menos
   la devuelve a pista stock. (0.4, tras probar la 0.3 en la unidad: con
@@ -951,13 +951,15 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      (`4008ab08`), su resincronización (`4008b352`) y la reanudación desde
      una posición (`4008cb90`); solo afectan a un salto directo a mitad de
      patrón y a un MIDI continue.
-   - **Texto `LENGTH` del menú de escala: hecho** (prototipo 0.19). El
+   - **Texto `LENGTH` del menú de escala: hecho** (prototipo 0.20). El
      stock pinta `%d/%d` con la fuente grande (6 × 10) centrado en x = 18, y
      mide cada carácter con su celda fija más un píxel (`400f9518`): con tres
      cifras, `100/112` ocupa 48 píxeles y la primera cifra se sale por la
-     izquierda. Ahora la longitud va con la fuente grande y `/128` con la
-     pequeña del menú (4 × 5), sobre la misma línea de abajo: 33 píxeles con
-     dos cifras y 40 con tres, centrado o desde el borde izquierdo.
+     izquierda. El firmware tiene una fuente intermedia de 5 × 9
+     (`443db1b8`, iniciada en el arranque con las demás): `n/128` entero
+     ocupa 35 píxeles con dos cifras y 41 con tres, centrado o desde el
+     borde izquierdo, sobre la línea de abajo de la grande. (La 0.19 ponía
+     la longitud en grande y `/128` en pequeña.)
    - Pendiente: comprobar cambio de patrón y canción en la unidad.
 
 Cada paso con su prueba en Unicorn contra el código stock, como Playhead

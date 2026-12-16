@@ -1342,8 +1342,8 @@ def main():
     for t in (0, 1):                                  # steps 65..128, distinct from 1..64
         fill_half(p, SHADOW, t, rnd)
     B = {t: half(p, SHADOW, t) for t in (0, 1)}
-    # Its PAGE: 16..128 and round; its LENGTH text: the length in the large font,
-    # "/128" in the small one, on the same bottom line, centred at x 18 or from 0.
+    # Its PAGE: 16..128 and round; its LENGTH text: length/128 in the 5 x 9 font,
+    # on the large font's bottom line, centred at x 18 or from 0.
     assert [p.call('seq128_len_page', v, 1) for v in (64, 65, 112, 128, 5)] == [80, 80, 128, 16, 16]
     assert [p.call('seq128_len_page', v, 0xffffffff) for v in (64, 65, 16, 1)] == [48, 64, 128, 128]
     out, _ = p.run(0x400d351a, {0x400d3564, 0x400d3520, 0x400d353a},
@@ -1357,12 +1357,12 @@ def main():
         p.ret(0)
     p.hooks[0x47c01000] = text
     sp0 = STACK - 0x100
-    for n, x, xs in ((100, 0, 21), (128, 0, 21), (80, 2, 16)):
+    for n, x in ((100, 0), (128, 0), (80, 1)):
         texts.clear()
         p.w32(sp0 - 8, n); p.w32(sp0 - 4, 0x5555)
         out, _ = p.run(0x400d3d66, {0x400d3d86}, {UC_M68K_REG_A2: 0x47c01000, UC_M68K_REG_D2: 0xb17,
                                                   UC_M68K_REG_A7: sp0 - 8})
-        assert texts == [[0xb17, 0x443db1e8, x, 0x17, 0, '%d', n], [0xb17, 0x443db230, xs, 0x1c, 0, '/128']], texts
+        assert texts == [[0xb17, 0x443db1b8, x, 0x18, 0, '%d/128', n]], texts
         assert out[UC_M68K_REG_A7] == sp0 and out[UC_M68K_REG_D2] == 0xb17
     f.pattern = Q                                     # not the playing pattern: the stock's
     assert p.call('seq128_len_page', 64, 1) == 0 and p.call('seq128_len_shown', 64) == 0
@@ -1618,7 +1618,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.19: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.20: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '
