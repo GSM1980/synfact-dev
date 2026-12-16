@@ -1,10 +1,11 @@
 {
-  "id": "acid-st", "version": "0.2.0", "device": "syntakt", "os": "1.42",
+  "id": "acid-st", "version": "0.3.0", "device": "syntakt", "os": "1.42",
   "title": "SY ACID", "category": "Synth", "author": "cursedsound-music", "license": "GPL-2.0-or-later",
-  "description": "A 303-style bass voice: saw, square or triangle into its own resonant four-pole low-pass, with a decaying filter envelope, accent (with the accent capacitor's rising sweep) and slide, both p-lockable per step.",
-  "sources": ["main.c"],
+  "description": "A 303-style bass voice: saw, square or triangle into its own resonant four-pole low-pass, with a decaying filter envelope, accent (with the accent capacitor's rising sweep) and slide, both p-lockable per step; and a generator on its GEN page that writes and mutates acid lines (notes, accents, slides) in the pattern's scale.",
+  "sources": ["main.c", "generate.c", "gen.c"],
   "resources": {"names": ["machine:74"]},
   "smz": {
+    "modules": ["acid_generator_module"],
     "features": ["machine-ui-v1"],
     "machines": [{"descriptor": "acid_machine", "ui": "acid_ui", "update": "acid_update", "render": "acid_render"}],
     "audio": {"sources": ["audio.c", "engine.c"]}
