@@ -1,6 +1,6 @@
 # SY ACID (Syntakt)
 
-Version **0.3.1**, machine type **74**. Built and tested against **core 2.16.0**.
+Version **0.4.0**, machine type **74**. Built and tested against **core 2.16.0**.
 Status: **in development**, not yet heard on a unit.
 
 A 303-style bass voice for the digital tracks, voiced for hypnotic and psy
@@ -44,9 +44,19 @@ An accented step (ACNT on) does what the original circuit does:
 ## Slide
 
 A step with SLDE on glides from the sounding note to its own pitch, over SLD,
-and does not restart the filter envelope or the accent (legato). The stock
-AMP envelope still restarts on every trig in this version; for a legato line,
-use an AMP envelope that holds through the step.
+and does not restart the filter envelope or the accent. Since 0.4.0 it is
+legato all the way through: while the AMP envelope is still sounding, a slide
+trig does not restart it, the native filter keeps its state, and the voice's
+gain does not dip. For a 303 line, use an AMP envelope that holds through the
+step (HOLD up, or a long decay). In ADSR mode, give the trig before the slide
+a LEN that reaches the slide step, or its note-off starts the release first.
+A slide trig after the AMP has gone quiet starts its note like any trig.
+
+How: the AMP page's AENR (row word 41h, params[33h]) decides whether a trig
+restarts the AMP envelope (40001476) and resets the native filter. The stock
+code copies it from MAIN's frame every block, so on a slide trig's block the
+machine writes it to 0 for that block only, and its render skips the stock
+gain ramp's dip on the trig (400045a0 reads the voice's +34h).
 
 ## How it is built
 
@@ -75,8 +85,22 @@ that consecutive accents climb, that DEC keeps the filter open longer and
 that a slide glides. `--coldfire` also builds it with the bank's flags,
 runs it in Unicorn's ColdFire V4e and compares it with the host bit for bit
 (it needs `unicorn` and `m68k-elf-` binutils and GCC on the path, or the
-prefix in `ACID_CROSS`). Cost there: about 9,700 instructions per 32-frame
-block on average, 10,500 at worst (instructions, not cycles): about twice
-SP GRAIN. To be optimized once the sound is settled.
+prefix in `ACID_CROSS`). Cost there (0.4.0): about 7,700 instructions per 32-frame
+block on average, 8,500 at worst (instructions, not cycles), down from 9,700
+and 10,500 in 0.3: the filter's loop solve and the edge rounding use one
+multiply where the result is not integrated by a slow filter state (the
+output moves by -75 dB against 0.3's; the slow high-passes and the four
+stages keep the exact two-part product).
+
+```bash
+python tests/test_acid_legato_emu.py --stock "$SYNTAKT_STOCK" --out out/<new folder>
+```
+
+Runs the AUDIO glue (`audio.c`) with the engine in Unicorn's ColdFire V4e
+on OS 1.42's AUDIO image, and records what the stock gain ramp and AMP stage
+receive: a slide trig over a sounding note reaches neither restart, a plain
+trig and a slide from silence reach both, and AENR changes for one block
+only. (Unicorn does not run the stock EMAC loops faithfully, so those
+routines are hooked at their entries.)
 
 The generator's tests are in `mods/acid-gen-st/README.md`.
