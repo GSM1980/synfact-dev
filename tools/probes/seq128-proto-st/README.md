@@ -228,6 +228,30 @@ The stock image only ever holds steps 1..64:
 - a pattern decode (a reload) swaps every track back first, so steps 65..128
   stay in S.
 
+## Copy, paste and clear of whole patterns (0.16)
+
+The stock's calls to its pattern copy (`4001e2a8`, from `4003180c` and
+`400c5f5a`), paste (`4001fa0e`, from `400335dc` and `400c5f2a`), clear
+(`4001f7c0`, from `4003368c`, `400c5e8c`, `4018292e` and `40182a16`; its
+third argument clears the sequence, the fourth the kit, the fifth keeps an
+undo) and undo check (`4001ad70`, op 2 paste or 1 clear, from `400335a6`,
+`40033650` and `400c5e6c`) come to the module:
+
+- **copy** keeps the copied pattern's record (steps 65..128, lengths past 64,
+  8-page loop) in a clipboard of ours, the third shadow pattern's room. A
+  copy of the playing pattern shows the stock steps 1..64 for the time of
+  the copy and leaves it playing (with live recording holding a second half
+  there, it leaves the pattern first);
+- **paste** gives every target that record; **clear** of the sequence
+  empties their records (a clear of the kit only leaves them);
+- **undo**, when the stock undoes over the same selection, brings back the
+  records each target had, kept before the paste or clear;
+- a paste, clear or undo over the playing pattern leaves it first (every
+  track back to steps 1..64, its record written); the UI tick enters it
+  again with the new record;
+- the lanes past 79 of steps 1..64 are state-st's, which copies them with
+  the pattern: each target's record takes them again after.
+
 ## Limitations
 
 - **Needs core 2.17** (host API 28) for the project file; on an older core
@@ -244,9 +268,10 @@ The stock image only ever holds steps 1..64:
   only.
 - **LFO3 and ARP locks** (state-st's own lanes) are not split: on pages 5..8
   they read and write the same steps as on pages 1..4.
-- **Copy and clear of a whole pattern** act on the half in the live
-  pattern only; a copied pattern does not take the other's steps 65..128
-  nor its 8-page loop.
+- **Undo of a pattern paste or clear** brings back the targets' steps
+  65..128 while they fit in about 91 KB; a target past that opens with 64
+  steps after the undo (its steps 1..64 come back). A second undo (the
+  stock's redo, if it allows one) leaves steps 65..128 as they are.
 - **POLY's chord recording** reads the stock Page Loop table: on a track
   past 64 with an 8-page loop it records at the step in order.
 - **Needs state-st 1.1** in the bank (`lfo3_lane_limit`, `lfo3_native_keep`):

@@ -95,6 +95,7 @@ struct prec {u8 loop,spare;u16 bytes;u16 has;u8 want[TRACKS];u8 ovf;};
 extern void seq128_native_a(void),seq128_native_b(void),seq128_loop_bound(void),seq128_capture_entry(void),
     seq128_has_entry(void),seq128_loop_map(void),seq128_mask_call(void),seq128_view_pages(void),seq128_view_end(void),
     seq128_rec_now(void),seq128_rec_next(void),seq128_rec_take(void),seq128_rec_get(void),seq128_live_obj(void);
+u32 seq128_copy_call(u32,int),seq128_paste_call(u32,u32,u32),seq128_clear_call(u32,u32,u32,u32,u32),seq128_undo_call(u32,u32,u32);
 extern void seq128_advance(void),seq128_pick(void),seq128_shown(void),seq128_page_key(void),seq128_page_trig(void),
     seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
@@ -124,7 +125,7 @@ static u32 ui_in,seq_in,tried,bank,saved_bank,entered,swaps;
 enum {JMP,CALL};
 #define SEQ_SITES 3u
 #define SEQ_CONTEXTS 3u
-#define SITES 36u
+#define SITES 47u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
     {0x4008b954u,JMP,3,{0x1028u,0x0458u,0x670cu},seq128_native_a},
@@ -142,6 +143,17 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x4001ecdau,JMP,3,{0x2002u,0x4680u,0xd080u},seq128_rec_take},
     {0x400c216cu,JMP,3,{0x202fu,0x0008u,0x6c04u},seq128_rec_get},
     {0x400c3016u,CALL,3,{0x4eb9u,0x4008u,0xb838u},seq128_live_obj},
+    {0x4003180cu,CALL,3,{0x4eb9u,0x4001u,0xe2a8u},(void (*)(void))seq128_copy_call},
+    {0x400c5f5au,CALL,3,{0x4eb9u,0x4001u,0xe2a8u},(void (*)(void))seq128_copy_call},
+    {0x400335dcu,CALL,3,{0x4eb9u,0x4001u,0xfa0eu},(void (*)(void))seq128_paste_call},
+    {0x400c5f2au,CALL,3,{0x4eb9u,0x4001u,0xfa0eu},(void (*)(void))seq128_paste_call},
+    {0x4003368cu,CALL,3,{0x4eb9u,0x4001u,0xf7c0u},(void (*)(void))seq128_clear_call},
+    {0x400c5e8cu,CALL,3,{0x4eb9u,0x4001u,0xf7c0u},(void (*)(void))seq128_clear_call},
+    {0x4018292eu,CALL,3,{0x4eb9u,0x4001u,0xf7c0u},(void (*)(void))seq128_clear_call},
+    {0x40182a16u,CALL,3,{0x4eb9u,0x4001u,0xf7c0u},(void (*)(void))seq128_clear_call},
+    {0x400335a6u,CALL,3,{0x4eb9u,0x4001u,0xad70u},(void (*)(void))seq128_undo_call},
+    {0x40033650u,CALL,3,{0x4eb9u,0x4001u,0xad70u},(void (*)(void))seq128_undo_call},
+    {0x400c5e6cu,CALL,3,{0x4eb9u,0x4001u,0xad70u},(void (*)(void))seq128_undo_call},
     {0x400404aeu,JMP,3,{0x2f2au,0x0080u,0x4eb9u},seq128_page_key},
     {0x400400aau,JMP,3,{0xb282u,0x6f1eu,0x2f02u},seq128_page_trig},
     {0x4003f324u,JMP,3,{0x7203u,0x4287u,0xcc81u},seq128_led_view},
@@ -316,7 +328,10 @@ static void track_on(u32 t,u32 len)
     seq128_len[t]=(u8)len;
     if(bank)swap(t);
 }
-static void track_off(u32 t,u32 counters)
+/* Not inlined: in a loop over t, GCC would index seq128_len[t] from the
+ * counters' absolute address (st_steps_len - 43bd853c), a relocation the
+ * bank cannot carry. */
+static __attribute__((noinline)) void track_off(u32 t,u32 counters)
 {
     u32 sr;
     if(seq128_live_half[t])swap(t);
@@ -832,6 +847,103 @@ static void pattern_enter(u32 p)
     bank=0;entered=0;swaps=0;seq128_grid=0;
     seq128_pattern=p;
     moving--;
+}
+
+/* ---- copy, paste, clear and their undo, of whole patterns ----
+ * The stock copies a pattern into its clipboard (4001e2a8), pastes it into
+ * a selection of patterns (4001fa0e, keeping their old contents for undo),
+ * clears a selection (4001f7c0: its sequence, its kit or both) and undoes
+ * the last paste or clear when it is asked again over the same selection
+ * (4001ad70, op 2 or 1). The calls to them come here: the record of the
+ * copied pattern goes to a clipboard of ours, a paste gives each target its
+ * steps 65..128, its lengths and its 8-page loop, a clear of the sequence
+ * empties them, and the undo brings back the records as they were. A copy
+ * of the playing pattern shows the stock its steps 1..64 for the time of the
+ * copy; a paste, clear or undo over it leaves it first (every track back to
+ * steps 1..64, its record written) and enters it again at the next UI tick. The lanes past 79
+ * of steps 1..64 are state-st's, which copies them with the pattern: each
+ * record takes them again after (rec_ovf). The undo keeps the targets'
+ * records while they fit (about 91 KB); one that does not opens with 64
+ * steps after the undo. */
+#define CLIP (S+2u*PATTERN_SIZE)        /* the third shadow pattern: unused */
+#define UNDO (CLIP+REC_ROOM)
+#define UNDO_ROOM (PATTERN_SIZE-REC_ROOM)
+static u32 clip_ok;
+static struct {u32 ok,op,n;u8 k[128];u32 at[128],len[128];} undone;
+static u32 sel_list(u32 sel,u8 *out)
+{
+    const int *b=*(const int *const *)sel,*e=*(const int *const *)(sel+4u);u32 n=0;int v;
+    for(;b<e && n<128u;b++){v=*b;out[n++]=(u8)(v<0?0:v>127?127:v);}
+    return n;
+}
+static void leave_if(const u8 *l,u32 n)
+{
+    u32 i;
+    if(!seq128_pattern)return;
+    for(i=0;i<n;i++)if(l[i]==index_of(seq128_pattern)){pattern_leave();return;}
+}
+static void rec_from(u32 k,const u8 *src)
+{
+    const struct prec *r=(const struct prec *)src;
+    if(rec_valid(r)){copy((u8 *)PREC(k),src,r->bytes);rec_crc[k]=rec_sum(k);}
+    else rec_empty(k);
+}
+static void undo_keep(u32 op,const u8 *l,u32 n)
+{
+    u32 i,at=0,len;const struct prec *r;
+    undone.ok=1;undone.op=op;undone.n=n;
+    for(i=0;i<n;i++){
+        undone.k[i]=l[i];r=PREC(l[i]);len=(r->bytes+3u)&~3u;
+        if(rec_valid(r) && at+len<=UNDO_ROOM){copy(UNDO+at,(const u8 *)r,r->bytes);undone.at[i]=at;undone.len[i]=len;at+=len;}
+        else undone.len[i]=0;
+    }
+}
+u32 seq128_copy_call(u32 app,int index)
+{
+    u32 k=(u32)(index<0?0:index>127?127:index),r,live=seq128_pattern && k==index_of(seq128_pattern);
+    if(live){                           /* steps 1..64 in the pattern while the stock copies it */
+        seq128_enter();
+        if(swapped_any()){seq128_leave();pattern_leave();live=0;}  /* live recording */
+        else rec_put(k);
+    }
+    r=((u32 (*)(u32,int))0x4001e2a8u)(app,index);
+    if(live)seq128_leave();
+    clip_ok=0;
+    if(rec_valid(PREC(k))){copy(CLIP,(const u8 *)PREC(k),PREC(k)->bytes);clip_ok=1;}
+    return r;
+}
+u32 seq128_paste_call(u32 app,u32 sel,u32 undo)
+{
+    u8 l[128];u32 n=sel_list(sel,l),i,r;
+    leave_if(l,n);
+    if(undo&255u)undo_keep(2,l,n);
+    r=((u32 (*)(u32,u32,u32))0x4001fa0eu)(app,sel,undo);
+    if(clip_ok)for(i=0;i<n;i++){rec_from(l[i],CLIP);rec_ovf(l[i]);}
+    return r;
+}
+u32 seq128_clear_call(u32 app,u32 sel,u32 seq,u32 kit,u32 undo)
+{
+    u8 l[128];u32 n=sel_list(sel,l),i,r;
+    if(seq&255u){leave_if(l,n);if(undo&255u)undo_keep(1,l,n);}
+    else if(undo&255u)undone.ok=0;      /* the stock's undo is a kit's now */
+    r=((u32 (*)(u32,u32,u32,u32,u32))0x4001f7c0u)(app,sel,seq,kit,undo);
+    if(seq&255u)for(i=0;i<n;i++){rec_empty(l[i]);rec_ovf(l[i]);}
+    return r;
+}
+u32 seq128_undo_call(u32 app,u32 sel,u32 op)
+{
+    u8 l[128];u32 n=sel_list(sel,l),i,r,same;
+    leave_if(l,n);
+    r=((u32 (*)(u32,u32,u32))0x4001ad70u)(app,sel,op);
+    if(!(r&255u))return r;
+    same=undone.ok && undone.op==(op&255u) && undone.n==n;
+    for(i=0;same && i<n;i++)if(undone.k[i]!=l[i])same=0;
+    if(same)for(i=0;i<n;i++){
+        if(undone.len[i])rec_from(l[i],UNDO+undone.at[i]);else rec_empty(l[i]);
+        rec_ovf(l[i]);
+    }
+    undone.ok=0;
+    return r;
 }
 
 /* ---- the store on the eMMC (steps 4b and 4c) ----

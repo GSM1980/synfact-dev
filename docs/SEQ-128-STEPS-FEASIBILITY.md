@@ -912,7 +912,18 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      64 y 65 cae bien. Al dejar de grabar vuelve la mitad de las páginas que
      se ven. Cada cruce de mitad copia unos 30 KB por pista larga en la
      tarea de interfaz.
-   - Pendiente: copiar y borrar el patrón entero con su mitad B, carriles de LFO3/ARP en 65–128, modo
+   - **7c, copiar, pegar y borrar el patrón entero: hecho** (prototipo
+     0.16, prueba en Unicorn pasada, pendiente de la unidad). Las llamadas
+     del stock a copiar (`4001e2a8`), pegar (`4001fa0e`), borrar
+     (`4001f7c0`: secuencia, kit o los dos) y deshacer (`4001ad70`) pasan
+     por el módulo: copiar guarda el registro del patrón (pasos 65–128,
+     longitudes y bucle de 8 páginas) en un portapapeles propio en el
+     tercer patrón sombra; pegar se lo da a cada destino; borrar la
+     secuencia vacía sus registros; deshacer devuelve los registros que
+     tenían, si caben en unos 91 KB. El patrón que suena se deja antes de
+     pegar o borrar sobre él y se vuelve a cargar en el siguiente tick;
+     copiarlo no lo interrumpe.
+   - Pendiente: carriles de LFO3/ARP en 65–128, modo
      patrón por encima de 64, comprobar cambio de patrón y canción, y el
      texto `LENGTH` del menú de escala.
 

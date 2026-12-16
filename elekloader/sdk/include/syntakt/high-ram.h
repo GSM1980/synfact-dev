@@ -25,8 +25,10 @@
 #define ST_HIGH_RAM_RECORDER_END 0x45dce400u /* ... here. Unowned up to ... */
 #define ST_HIGH_RAM_SEQ128 0x45dd0000u       /* 128-step shadow patterns: three
                                               * whole patterns, 3 x 2138Ch B
-                                              * (docs/SEQ-128-STEPS-FEASIBILITY.md;
-                                              * the prototype uses two). */
+                                              * (docs/SEQ-128-STEPS-FEASIBILITY.md:
+                                              * the playing pattern's second half,
+                                              * the swap's middle copy, then the
+                                              * pattern clipboard and its undo). */
 #define ST_HIGH_RAM_SEQ128_FILE 0x45e40000u  /* the eMMC store's buffers: reads, a
                                               * record packed, the catalog, the
                                               * working table, a file's header

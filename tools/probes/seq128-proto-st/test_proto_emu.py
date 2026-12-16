@@ -967,6 +967,112 @@ def lanes_tests(p, symbols):
     p.hooks.update(fakes)
 
 
+def copy_tests(p, symbols):
+    """Step 7c: copy, paste, clear and undo of whole patterns carry steps 65..128."""
+    import random
+    rnd = random.Random(7)
+    arg = lambda i: p.r32(p.u.reg_read(UC_M68K_REG_A7) + 4 + 4 * i)
+    rec = lambda k: bytes(p.u.mem_read(REC(k), p.r16(REC(k) + 2)))
+    calls, undo_result = [], [0]
+    seen = {}
+    def stock(name, value):
+        def f():
+            calls.append((name, [arg(i) for i in range(5)]))
+            if name == 'copy':
+                seen['bank'], seen['half'] = p.var('bank'), bytes(p.u.mem_read(symbols['seq128_live_half'], 13))
+            p.ret(value() if callable(value) else value)
+        return f
+    p.hooks[0x4001e2a8] = stock('copy', 0)
+    p.hooks[0x4001fa0e] = stock('paste', 0)
+    p.hooks[0x4001f7c0] = stock('clear', 0)
+    p.hooks[0x4001ad70] = stock('undo', lambda: undo_result[0])
+    def put(k, data):
+        p.u.mem_write(REC(k), data)
+        assert p.call('rec_valid', REC(k)) == 1
+        p.w32(symbols['rec_crc'] + 4 * k, p.call('rec_sum', k))
+    SEL = FAKE + 0xc000
+    def sel(*ks):
+        p.u.mem_write(SEL + 0x10, b''.join(struct.pack('>i', k) for k in ks))
+        p.w32(SEL, SEL + 0x10); p.w32(SEL + 4, SEL + 0x10 + 4 * len(ks))
+        return SEL
+    for k in (40, 41, 42, 43):                         # no lanes past the stock block in these
+        for t in range(13):
+            p.u.mem_write(PATTERNS + SIZE * k + LOCKS + LOCKS_SIZE * t + 0x2400, bytes(71))
+    if p.var('st_steps_pattern'):
+        p.call('pattern_leave')
+    A, B, C = mkrec(rnd, [3, 0], {0: 128}), mkrec(rnd, [1], {0: 96}), mkrec(rnd, [0, 2, 1], {2: 80})
+    put(40, A); put(41, B); put(42, C); p.call('rec_empty', 43)
+    assert sites_ok(p, (0x4003180c, 0x400c5f5a, 0x400335dc, 0x400c5f2a, 0x4003368c, 0x400c5e8c, 0x4018292e,
+                        0x40182a16, 0x400335a6, 0x40033650, 0x400c5e6c))
+    # Copy 40, paste into 41 and 43: both take its steps 65..128, lengths and loop.
+    p.call('seq128_copy_call', FAKE, 40)
+    assert calls[-1] == ('copy', [FAKE, 40] + calls[-1][1][2:])
+    p.call('seq128_paste_call', FAKE, sel(41, 43), 1)
+    assert calls[-1][0] == 'paste' and calls[-1][1][:3] == [FAKE, SEL, 1]
+    assert rec(41) == A and rec(43) == A and rec(42) == C
+    # Undo of that paste: both back as they were.
+    undo_result[0] = 1
+    assert p.call('seq128_undo_call', FAKE, sel(41, 43), 2) == 1
+    assert rec(41) == B and p.r16(REC(43) + 4) == 0 and p.call('rec_valid', REC(43)) == 1
+    # A second undo with nothing kept changes nothing.
+    assert p.call('seq128_undo_call', FAKE, sel(41, 43), 2) == 1 and rec(41) == B
+    # Paste again, then an undo the stock refuses: the records stay pasted.
+    p.call('seq128_paste_call', FAKE, sel(41), 1)
+    undo_result[0] = 0
+    assert p.call('seq128_undo_call', FAKE, sel(41), 2) == 0 and rec(41) == A
+    # Clear of the sequence empties; its undo restores; another selection does not.
+    p.call('seq128_clear_call', FAKE, sel(42), 1, 0, 1)
+    assert calls[-1] == ('clear', [FAKE, SEL, 1, 0, 1]) and p.r16(REC(42) + 4) == 0
+    undo_result[0] = 1
+    assert p.call('seq128_undo_call', FAKE, sel(41), 1) == 1 and p.r16(REC(42) + 4) == 0
+    p.call('seq128_clear_call', FAKE, sel(42), 1, 0, 1)
+    put(42, C)
+    p.call('seq128_clear_call', FAKE, sel(42), 1, 0, 1)
+    assert p.call('seq128_undo_call', FAKE, sel(42), 2) == 1 and p.r16(REC(42) + 4) == 0   # a paste's undo
+    put(42, C)
+    p.call('seq128_clear_call', FAKE, sel(42), 1, 0, 1)
+    assert p.call('seq128_undo_call', FAKE, sel(42), 1) == 1 and rec(42) == C
+    # Clear of the kit only: the record stays, and the stock's undo is a kit's.
+    p.call('seq128_clear_call', FAKE, sel(42), 1, 0, 1)
+    put(42, C)
+    p.call('seq128_clear_call', FAKE, sel(42), 0, 1, 1)
+    assert rec(42) == C
+    p.call('rec_empty', 42)
+    assert p.call('seq128_undo_call', FAKE, sel(42), 1) == 1 and p.r16(REC(42) + 4) == 0
+    # A record too big for the undo room opens with 64 steps after the undo.
+    big = mkrec(rnd, [72] * 4)                         # two fit in the undo room, not three
+    assert 2 * len(big) <= 0x2138c - 0xb000 < 3 * len(big) and len(big) <= 0xb000
+    put(41, big); put(42, big); put(43, big)
+    p.call('seq128_paste_call', FAKE, sel(41, 42, 43), 1)
+    assert rec(41) == A and rec(42) == A and rec(43) == A
+    assert p.call('seq128_undo_call', FAKE, sel(41, 42, 43), 2) == 1
+    assert rec(41) == big and rec(42) == big and p.r16(REC(43) + 4) == 0
+    # The playing pattern: a copy shows the stock steps 1..64 and leaves it
+    # playing; a paste over it leaves it.
+    put(40, A)
+    p.call('pattern_enter', PATTERNS + 40 * SIZE)
+    p.w32(symbols['bank'], 1)
+    p.call('seq128_copy_call', FAKE, 40)
+    assert seen['bank'] == 0 and seen['half'] == bytes(13)
+    assert p.var('st_steps_pattern') == PATTERNS + 40 * SIZE and p.var('bank') == 1 and p.var('entered') == 0
+    assert rec(40) == A
+    p.w8(symbols['seq128_live_half'], 1)               # live recording holds a second half there
+    p.call('seq128_copy_call', FAKE, 40)
+    assert p.var('st_steps_pattern') == 0
+    p.call('pattern_enter', PATTERNS + 40 * SIZE)
+    p.call('seq128_paste_call', FAKE, sel(42, 40), 1)
+    assert p.var('st_steps_pattern') == 0
+    for at in (0x4001e2a8, 0x4001fa0e, 0x4001f7c0, 0x4001ad70):
+        del p.hooks[at]
+
+
+def sites_ok(p, ats):
+    """The calls go to our wrappers once the UI sites are in."""
+    return all(p.r16(at) == 0x4eb9 and p.r32(at + 2) != {0x4003180c: 0x4001e2a8, 0x400c5f5a: 0x4001e2a8,
+               0x400335dc: 0x4001fa0e, 0x400c5f2a: 0x4001fa0e, 0x400335a6: 0x4001ad70, 0x40033650: 0x4001ad70,
+               0x400c5e6c: 0x4001ad70}.get(at, 0x4001f7c0) for at in ats)
+
+
 def main():
     import random
     ap = argparse.ArgumentParser()
@@ -1311,12 +1417,13 @@ def main():
     assert behaviour(p) == stock
     store_tests(p, symbols)
     lanes_tests(p, symbols)
-    print('PASS: 128-step prototype 0.15: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    copy_tests(p, symbols)
+    print('PASS: 128-step prototype 0.16: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '
           'save, load, NEW, changed patterns, torn header, no room), 158 lanes in each half (the stock '
-          'block share, the record lanes, the update refusal past 158)')
+          'block share, the record lanes, the update refusal past 158), copy, paste, clear and undo of whole patterns')
     return 0
 
 
