@@ -1,10 +1,15 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.5.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.6.
+
+## 1.3.6 (2026-12-16)
+
+- Align the Chorus routing triangle base with its sides (`4c2b394`, 2026-12-16)
 
 ## 1.3.5 (2026-12-16)
 
 - Persist Chorus routing and match the native routing icon (`72fefbe`, 2026-12-16)
+- Changelog: Chorus 1.3.5 (`bf4e150`, 2026-12-16)
 
 ## 1.3.4 (2026-12-16)
 

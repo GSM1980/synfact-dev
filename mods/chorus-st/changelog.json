@@ -1,8 +1,19 @@
 {
   "id": "chorus-st",
   "title": "Chorus",
-  "latest": "1.3.5",
+  "latest": "1.3.6",
   "entries": [
+    {
+      "version": "1.3.6",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "4c2b394",
+          "date": "2026-12-16",
+          "subject": "Align the Chorus routing triangle base with its sides"
+        }
+      ]
+    },
     {
       "version": "1.3.5",
       "date": "2026-12-16",
@@ -11,6 +22,11 @@
           "sha": "72fefbe",
           "date": "2026-12-16",
           "subject": "Persist Chorus routing and match the native routing icon"
+        },
+        {
+          "sha": "bf4e150",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.5"
         }
       ]
     },
