@@ -1,6 +1,6 @@
 # SY ACID (Syntakt)
 
-Version **0.4.0**, machine type **74**. Built and tested against **core 2.16.0**.
+Version **0.5.0**, machine type **74**. Built and tested against **core 2.16.0**.
 Status: **in development**, not yet heard on a unit.
 
 A 303-style bass voice for the digital tracks, voiced for hypnotic and psy
@@ -40,6 +40,12 @@ An accented step (ACNT on) does what the original circuit does:
   together do not let it discharge, and their sweep rises from note to note;
   as on the 303, more resonance makes the capacitor slower, for a deeper
   "wow".
+
+## Level
+
+0.5.0 raises the output by 6 dB: at LEV 127 a plain note peaks about 7 dB
+below full scale and stacked accents about 2 dB below it (0.4 was 6 dB
+quieter than the other machines).
 
 ## Slide
 

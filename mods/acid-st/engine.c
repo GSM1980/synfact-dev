@@ -228,7 +228,8 @@ void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
         y -= tpt(&v->hout, y, ACID_G_OUTPUT_HP);
         out = clamp(y >> 6, -131071, 131071);                   /* Q16 */
         gain = (acid_s32)(gain0 + (((acid_s32)(gain1 - gain0) * (acid_s32)i) >> 5));
-        /* Q16 x Q12 = Q28: 1.0 sits 12 dB below the Q30 full scale. */
-        acc[i] += clamp(out * gain, 1 - (1 << 30), (1 << 30) - 1);
+        /* Q16 x Q12 = Q28, doubled (0.5.0): 1.0 sits 6 dB below the Q30
+         * full scale (12 dB in 0.4, quieter than the other machines). */
+        acc[i] += clamp(out * gain, 1 - (1 << 29), (1 << 29) - 1) * 2;
     }
 }
