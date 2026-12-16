@@ -957,6 +957,13 @@ def main():
     assert advance(p, P, 12, 127, 127) == (127, False) and advance(p, P, 12, 128, 128) == (0, True)
     assert trig(p, 0x4008cf78, 0x4008cf86, 12, P, 70) == (SHADOW, 6)
     assert trig(p, 0x4008cf78, 0x4008cf86, 12, P, 10) == (P, 10)
+    assert ui_copy(p, 12, 70, 71) == (6, 7)                       # the UI never gets a step past 63
+    p.w32(0x43bd843c, KIT)                                        # and in Playhead's order
+    assert p.call('playhead_seq_set', 2, 12, 1) == 0
+    assert trig(p, 0x4008cf78, 0x4008cf86, 12, P, 0) == (SHADOW, 63)       # step 127
+    assert ui_copy(p, 12, 0, 1) == (63, 62)                                 # steps 127 and 126
+    assert p.call('playhead_seq_set', 2, 12, 0) == 0
+    p.w32(0x43bd843c, 0)
     assert p.call('seq128_len_set', 0, 64) == 64 and var8('st_steps_len', 12) == 0
     assert trig(p, 0x4008cf78, 0x4008cf86, 12, P, 70) == (P, 70)
     f.track = 0

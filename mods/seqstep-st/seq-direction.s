@@ -89,7 +89,7 @@ playhead_cached_kit:
         beq.w playhead_fast_done        | FORWARD: no length or step work
         cmpa.l st_steps_pattern,%a0     | a track longer than 64: its length
         bne.s 7f
-        cmpi.l #12,%d7
+        cmpi.l #13,%d7
         bcc.s 7f
         lea st_steps_len,%a0
         mvz.b (%a0,%d7.l),%d0
@@ -252,7 +252,7 @@ playhead_ui_copy:
         beq.w playhead_ui_forward
         cmp.l st_steps_pattern,%d4      | a track longer than 64: its length
         bne.s 7f
-        cmpi.l #12,%d0
+        cmpi.l #13,%d0
         bcc.s 7f
         lea st_steps_len,%a0
         mvz.b (%a0,%d0.l),%d7
@@ -347,7 +347,7 @@ playhead_ui_done:
 steps_ui_half:
         cmp.l st_steps_pattern,%d4
         bne.s 9f
-        cmpi.l #12,%d0
+        cmpi.l #13,%d0
         bcc.s 9f
         move.l %a0,-(%sp)
         lea st_steps_len,%a0
