@@ -493,7 +493,7 @@ sin él). Con `COPY` suena igual en las dos mitades. **MAIN no cambia de
 forma visible** en System info. Los LEDs de página siguen como en stock
 (páginas 1–4 también mientras suena la mitad B): lo resuelve el paso 3.
 
-### Prototipo de edición (paso 3, seq128-proto-st 0.4)
+### Prototipo de edición (paso 3, seq128-proto-st 0.5)
 
 El mismo módulo pasa a editar. Con `128` en ON (patrón en escala por pista,
 maestra INF o múltiplo de 128):
@@ -508,10 +508,15 @@ maestra INF o múltiplo de 128):
 - **Páginas:** PAGE recorre las páginas que tiene la pista activa (hasta
   8); PAGE + TRIG 1–8 salta a una. PAGE + TRIG 9–12 sigue siendo el Page
   Loop stock de las páginas 1–4 (paso 5).
-- **LEDs:** los de página muestran la página dentro del grupo de cuatro; el
-  LED de la tecla PAGE (id 24) está encendido en 5–8 y parpadea cuando
-  suena la otra mitad. Los LEDs de página y de trig solo muestran el cursor
-  en la mitad que ves.
+- **LEDs:** los de página muestran la página dentro del grupo de cuatro.
+  Reproduciendo sin REC siguen la página que suena, sea de la mitad que
+  sea (cursor blanco en los trigs), y el LED de la tecla PAGE (id 24) se
+  enciende mientras suenan los pasos 65–128. En grabación por rejilla
+  (REC) el LED de PAGE está encendido en 5–8 y parpadea cuando suena la
+  otra mitad, y el cursor solo se ve en la mitad que ves. (0.5: en la 0.4
+  el cursor se ocultaba también sin REC; la unidad lo mostró.) El modo
+  REC se lee en las banderas `+353`/`+360` del objeto que consulta
+  `400c2f02`; el bucle de LEDs de página sin REC es `4003f264`.
 - **Imagen stock a salvo:** el espejo de una pista intercambiada recibe la
   mitad A de la sombra; la actualización de un carril de una pista
   intercambiada no se hace (sus locks quedan en RAM); `compress` y
@@ -519,7 +524,7 @@ maestra INF o múltiplo de 128):
   vuelve a intercambiar; `decode` (recargar) devuelve primero la mitad B a
   la sombra.
 
-24 sitios, todos sobre bytes stock y con el código de alrededor comprobado
+25 sitios, todos sobre bytes stock y con el código de alrededor comprobado
 por CRC. Ningún otro mod usa los nuevos.
 
 **Sin guardar:** la mitad B se pierde al apagar `128` o la unidad (paso 4).
@@ -695,7 +700,7 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    reproducción"); probado en la unidad el 2026-12-16: suena, y MAIN no
    cambia de forma visible en System info.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
-   **Hecho** como `seq128-proto-st` 0.4 (sección "Prototipo de edición");
+   **Hecho** como `seq128-proto-st` 0.5 (sección "Prototipo de edición");
    prueba en Unicorn pasada, **pendiente de la unidad**. PAGE mantenido
    mostrando las 8 páginas en los trigs queda para después.
 4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,

@@ -50,6 +50,7 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x4008d230: (0x139e, 0x0800, 0x2247), 0x4008b7be: (0x41f9, 0x43bd, 0x8414),
          0x400404ae: (0x2f2a, 0x0080, 0x4eb9), 0x400400aa: (0xb282, 0x6f1e, 0x2f02),
          0x4003f324: (0x7203, 0x4287, 0xcc81), 0x40036f92: (0x4286, 0x49f9, 0x4000, 0x8366),
+         0x4003f264: (0x4283, 0x45f9, 0x4000, 0x828a),
          0x400d30f0: (0x4fef, 0xfff0, 0x48d7, 0x1c04), 0x400d351a: (0xd082, 0x4a82, 0x6f1a),
          0x400d3d66: (0x4879, 0x4025, 0x0cb8), 0x400d317a: (0x4fef, 0xffd4, 0x48d7, 0x7cfc),
          0x400a7e1a: (0x4fef, 0xffd4, 0x48d7, 0x7cfc), 0x40017870: (0x4eb9, 0x400a, 0x82f4),
@@ -394,7 +395,14 @@ def main():
     p.w32(NOW, P)
     assert mid(p, 0, 70) == (SHADOW, 6) and mid(p, 1, 0xffffffc8) == (P, 0xffffffc8)
     assert ui_copy(p, 0, 70, 71) == (6, 7) and ui_copy(p, 1, 63, 64) == (63, 0)
+    assert shown(p, 0, 70) == 6 and shown(p, 0, 10) == 10 and shown(p, 2, 70) == 70   # playing: followed
+    GRID = FAKE + 0xa00                                           # grid recording: the other half is hidden
+    p.w8(GRID + 353, 1); p.w8(GRID + 360, 1)
+    p.w32(symbols['seq128_grid'], GRID)
     assert shown(p, 0, 70) == 127 and shown(p, 0, 10) == 10 and shown(p, 2, 70) == 70
+    p.w8(GRID + 360, 0)
+    assert shown(p, 0, 70) == 6
+    p.w8(GRID + 360, 1)
 
     # The stock image before any swap: what the mirror writes for track 0.
     MIRROR_DST = FAKE + 0x10000
@@ -443,17 +451,28 @@ def main():
     assert p.call('seq128_led_model', FAKE + 0x100, 0x777, 0, 2) == 0xffffffff
     assert p.call('seq128_led_model', FAKE + 0x100, 0x777, 0xffffffff, 2) == 0xffffffff
     assert f.leds == [(0x777, 24, 1, 38), (0x777, 24, 1, 38), (0x777, 24, 0, 38), (0x777, 24, 1, 38)]
-    assert p.call('seq128_led_track', 1, 0x777, 2, 0) == 2      # not the active track: untouched
+    p.call('seq128_led_playing', 1, 0x777, 2)                   # not the active track: untouched
     assert len(f.leds) == 4
+    p.call('seq128_led_playing', 0, 0x777, 2)                   # playing pages 1..4: PAGE off
+    p.w8(LAST + 0, 70)
+    p.call('seq128_led_playing', 0, 0x777, 2)                   # playing pages 5..8: PAGE on
+    p.call('seq128_led_playing', 0, 0x777, 0xffffffff)          # stopped
+    assert f.leds[4:] == [(0x777, 24, 0, 38), (0x777, 24, 1, 38), (0x777, 24, 0, 38)]
+    out, _ = p.run(0x4003f264, {0x4003f26c}, {UC_M68K_REG_D3: 0, UC_M68K_REG_D2: 0x777, UC_M68K_REG_D7: 0})
+    assert out[UC_M68K_REG_D3] == 0 and out[UC_M68K_REG_A2] == 0x4000828a and out[UC_M68K_REG_D7] == 0
+    assert out[UC_M68K_REG_A7] == out['sp0'] and f.leds[-1] == (0x777, 24, 1, 38)
+    p.w8(LAST + 0, 10)
     obj = FAKE + 0x800
     p.w32(obj + 128, FAKE + 0x100)
+    p.w32(obj + 120, GRID)
+    p.w32(symbols['seq128_grid'], 0)
     out, _ = p.run(0x4003f324, {0x4003f32a}, {UC_M68K_REG_A2: obj, UC_M68K_REG_D2: 0x777,
                                               UC_M68K_REG_D4: 1, UC_M68K_REG_D6: 0x10})
     assert out[UC_M68K_REG_D4] == 0xffffffff and out[UC_M68K_REG_D6] == 0 and out[UC_M68K_REG_D7] == 0
-    assert out[UC_M68K_REG_D1] == 3 and out[UC_M68K_REG_A2] == obj
+    assert out[UC_M68K_REG_D1] == 3 and out[UC_M68K_REG_A2] == obj and p.var('seq128_grid') == GRID
     out, _ = p.run(0x40036f92, {0x40036f9a}, {UC_M68K_REG_D6: 0, UC_M68K_REG_D3: 0x777,
                                               UC_M68K_REG_D7: 2, UC_M68K_REG_D4: 3})
-    assert out[UC_M68K_REG_D7] == 0xffffffff and out[UC_M68K_REG_D6] == 0 and out[UC_M68K_REG_A4] == 0x40008366
+    assert out[UC_M68K_REG_D7] == 2 and out[UC_M68K_REG_D6] == 0 and out[UC_M68K_REG_A4] == 0x40008366
     assert f.leds[-1] == (0x777, 24, 0, 38)
 
     # PAGE+TRIG through the site: trig 2 is page 3 (bank 0); trig 9 is the stock's.
@@ -508,7 +527,7 @@ def main():
     assert all(words(at) == w for at, w in SITES.items())
     p.w32(NOW, P)
     assert behaviour(p) == stock
-    print('PASS: 128-step prototype 0.4: sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.5: sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, off')
     return 0
 
