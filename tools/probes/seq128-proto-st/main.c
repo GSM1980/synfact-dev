@@ -32,7 +32,7 @@
  * jumps to one. In grid recording the PAGE key's LED is lit on pages 5..8
  * and blinks while the other half plays, and the playhead shows only in the
  * half shown; otherwise the LEDs follow the playing page and the PAGE key's
- * LED is lit while steps 65..128 play. sites.s says what each code site replaces. They go in,
+ * LED is lit white while steps 65..128 play. sites.s says what each code site replaces. They go in,
  * over stock bytes only, when 128 is turned on and come out when it is
  * turned off.
  */
@@ -66,6 +66,8 @@ typedef unsigned int u32;typedef unsigned short u16;typedef unsigned char u8;
 #define BLOCK(p,t) ((u8 *)(p)+TRACK_SIZE*(t))
 #define LOCKS(p,t) ((u8 *)(p)+LOCKS_AT+LOCKS_SIZE*(t))
 #define PAGE_KEY_LED 24u
+#define PAL_RED 38u                     /* the page LEDs' bright palette, red on PAGE */
+#define PAL_WHITE 20u                   /* as Perf FX's arrows */
 
 #define LIST_LINES 10
 #define KEY_YES 12
@@ -75,7 +77,7 @@ typedef unsigned int u32;typedef unsigned short u16;typedef unsigned char u8;
 
 extern void seq128_advance(void),seq128_trig_a(void),seq128_trig_b(void),seq128_trig_c(void),
     seq128_ui_copy(void),seq128_shown(void),seq128_page_key(void),seq128_page_trig(void),
-    seq128_led_view(void),seq128_led_play(void),seq128_led_live(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
+    seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
     seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),
     seq128_len_page_entry(void),seq128_len_text(void),
@@ -88,13 +90,14 @@ u32 seq128_pattern;
 volatile u32 seq128_route[24];
 u8 seq128_len[12],seq128_live_half[12];
 u32 seq128_grid;                        /* the object 400c2f02 reads (grid recording) */
+#define GRID_LAST ((volatile u8 *)0x443dabfcu)   /* 400c2f12's last reading of it */
 
 static const struct st_machine_host_api *host;
 static u32 open,cursor,top,dirty,swallowed,fill,on,error,bank,saved_bank,entered,swaps;
 
 /* ---- the sites ---- */
 enum {JMP,CALL};
-#define SITES 25u
+#define SITES 24u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
     {0x4008cf78u,JMP,3,{0x2f05u,0x42a7u,0x7396u},seq128_trig_a},
@@ -106,7 +109,6 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x400400aau,JMP,3,{0xb282u,0x6f1eu,0x2f02u},seq128_page_trig},
     {0x4003f324u,JMP,3,{0x7203u,0x4287u,0xcc81u},seq128_led_view},
     {0x40036f92u,JMP,4,{0x4286u,0x49f9u,0x4000u,0x8366u},seq128_led_play},
-    {0x4003f264u,JMP,4,{0x4283u,0x45f9u,0x4000u,0x828au},seq128_led_live},
     {0x400d30f0u,JMP,4,{0x4fefu,0xfff0u,0x48d7u,0x1c04u},seq128_len_get_entry},
     {0x400d317au,JMP,4,{0x4fefu,0xffd4u,0x48d7u,0x7cfcu},seq128_len_set_entry},
     {0x400d351au,JMP,3,{0xd082u,0x4a82u,0x6f1au},seq128_len_page_entry},
@@ -122,7 +124,7 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x40019e38u,CALL,3,{0x4eb9u,0x400au,0x80c0u},seq128_decode_call},
     {0x400aeea2u,JMP,4,{0x4ebau,0x921cu,0x486au,0x5c00u},seq128_decode_pc}};
 /* The code the stubs rely on (registers, returns, stack), stock in OS 1.42. */
-#define CONTEXTS 16u
+#define CONTEXTS 15u
 static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4008d14cu,0x4008d1c8u,0x1e3516f3u},     /* the advance */
     {0x4008cf72u,0x4008cfa4u,0xcc47c601u},     /* both trig pushes and calls */
@@ -133,7 +135,6 @@ static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x40040070u,0x400400ccu,0xdb2dc410u},     /* PAGE+TRIG */
     {0x4003f2a0u,0x4003f384u,0x36014030u},     /* the view's page LEDs */
     {0x40036f60u,0x40036fd6u,0xb2c8e305u},     /* the other page LEDs */
-    {0x4003f1eau,0x4003f2a0u,0x802d0cb9u},     /* the playing page's LEDs */
     {0x400d30f0u,0x400d31d6u,0x2e713b69u},     /* the scale menu's length */
     {0x400d34dcu,0x400d356cu,0xb975352au},     /* the scale menu's encoder and PAGE */
     {0x400d3d48u,0x400d3d86u,0xd3823547u},     /* its LENGTH text */
@@ -318,13 +319,18 @@ u32 seq128_page_jump(void *model,u32 trig)
     return 1;
 }
 static u32 half_playing(u32 t){u8 s=((volatile u8 *)LAST_AT)[t];return s>=64 && s<128;}
+static u32 grid(void)
+{
+    volatile u8 *g=(volatile u8 *)seq128_grid;
+    return g ? g[353] && g[360] : *GRID_LAST;
+}
 /* Grid recording: the page LEDs show the page the track plays only in the
  * half the UI shows; the PAGE key's LED is lit on pages 5..8 and blinks
  * while the other half plays. */
 static int leds(u32 t,u32 mgr,int playing,u32 phase)
 {
     u32 other=playing>=0 && half_playing(t)!=bank;
-    fw_led(mgr,PAGE_KEY_LED,other?(phase&3u)<=1u:bank,38);
+    fw_led(mgr,PAGE_KEY_LED,other?(phase&3u)<=1u:bank,PAL_RED);
     return other?-1:playing;
 }
 int seq128_led_model(void *model,u32 mgr,int playing,u32 step)
@@ -333,13 +339,16 @@ int seq128_led_model(void *model,u32 mgr,int playing,u32 step)
     if(!active(model,&t))return playing;
     return leds(t,mgr,playing,step);
 }
-/* Otherwise the LEDs follow the playing page, whatever its half: the PAGE
- * key's LED is lit while steps 65..128 play. */
-void seq128_led_playing(u32 track,u32 mgr,int playing)
+/* The loop that runs playing: in grid recording as above; otherwise the
+ * LEDs follow the playing page, whatever its half, and the PAGE key's LED
+ * is lit white while steps 65..128 play. */
+int seq128_led_track(u32 track,u32 mgr,int playing,u32 phase)
 {
     u32 t;
-    if(!active(0,&t) || t!=track)return;
-    fw_led(mgr,PAGE_KEY_LED,playing>=0 && half_playing(t),38);
+    if(!active(0,&t) || t!=track)return playing;
+    if(grid())return leds(t,mgr,playing,phase);
+    fw_led(mgr,PAGE_KEY_LED,playing>=0 && half_playing(t),PAL_WHITE);
+    return playing;
 }
 u32 seq128_mirror_src(u32 src)
 {

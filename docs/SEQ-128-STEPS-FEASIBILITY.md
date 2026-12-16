@@ -493,7 +493,7 @@ sin él). Con `COPY` suena igual en las dos mitades. **MAIN no cambia de
 forma visible** en System info. Los LEDs de página siguen como en stock
 (páginas 1–4 también mientras suena la mitad B): lo resuelve el paso 3.
 
-### Prototipo de edición (paso 3, seq128-proto-st 0.5)
+### Prototipo de edición (paso 3, seq128-proto-st 0.6)
 
 El mismo módulo pasa a editar. Con `128` en ON (patrón en escala por pista,
 maestra INF o múltiplo de 128):
@@ -511,12 +511,19 @@ maestra INF o múltiplo de 128):
 - **LEDs:** los de página muestran la página dentro del grupo de cuatro.
   Reproduciendo sin REC siguen la página que suena, sea de la mitad que
   sea (cursor blanco en los trigs), y el LED de la tecla PAGE (id 24) se
-  enciende mientras suenan los pasos 65–128. En grabación por rejilla
-  (REC) el LED de PAGE está encendido en 5–8 y parpadea cuando suena la
-  otra mitad, y el cursor solo se ve en la mitad que ves. (0.5: en la 0.4
-  el cursor se ocultaba también sin REC; la unidad lo mostró.) El modo
-  REC se lee en las banderas `+353`/`+360` del objeto que consulta
-  `400c2f02`; el bucle de LEDs de página sin REC es `4003f264`.
+  enciende en blanco (paleta 20) mientras suenan los pasos 65–128. En
+  grabación por rejilla (REC) el LED de PAGE está encendido en rojo
+  (paleta 38) en 5–8 y parpadea cuando suena la otra mitad, y el cursor
+  solo se ve en la mitad que ves. El modo REC se lee en las banderas
+  `+353`/`+360` del objeto en `vista+120` que consulta `400c2f02` (se
+  toma al pulsar PAGE o al pintar la vista; antes, del byte `443dabfc`,
+  la última lectura que guarda `400c2f12`). El bucle `40036f92` corre al
+  reproducir con y sin REC; el de `4003f324`, solo en la vista de
+  rejilla. Historia en la unidad: la 0.4 ocultaba el cursor también sin
+  REC; la 0.5 lo arregló pero enganchó `4003f264`, que no es el bucle sin
+  REC (allí `d3` es el paso, no la pista), y en REC el bucle `40036f92`
+  dejó de seguir a la vista; la 0.6 vuelve al comportamiento de la 0.4
+  en REC.
 - **Imagen stock a salvo:** el espejo de una pista intercambiada recibe la
   mitad A de la sombra; la actualización de un carril de una pista
   intercambiada no se hace (sus locks quedan en RAM); `compress` y
@@ -524,7 +531,7 @@ maestra INF o múltiplo de 128):
   vuelve a intercambiar; `decode` (recargar) devuelve primero la mitad B a
   la sombra.
 
-25 sitios, todos sobre bytes stock y con el código de alrededor comprobado
+24 sitios, todos sobre bytes stock y con el código de alrededor comprobado
 por CRC. Ningún otro mod usa los nuevos.
 
 **Sin guardar:** la mitad B se pierde al apagar `128` o la unidad (paso 4).
@@ -700,7 +707,7 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    reproducción"); probado en la unidad el 2026-12-16: suena, y MAIN no
    cambia de forma visible en System info.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
-   **Hecho** como `seq128-proto-st` 0.5 (sección "Prototipo de edición");
+   **Hecho** como `seq128-proto-st` 0.6 (sección "Prototipo de edición");
    prueba en Unicorn pasada, **pendiente de la unidad**. PAGE mantenido
    mostrando las 8 páginas en los trigs queda para después.
 4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,

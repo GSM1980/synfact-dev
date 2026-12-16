@@ -39,10 +39,10 @@ With 128 on:
 - **Page LEDs** show the page within the four: page 5 lights like page 1.
 - **Playing (no grid recording):** the LEDs follow the playing page as in
   the stock, whatever its half: the trig LEDs run, the page LEDs show the
-  page within the four, and the PAGE key's LED is lit while steps 65..128
-  play.
-- **Grid recording (REC):** the PAGE key's LED is lit while the UI shows
-  pages 5..8 and blinks while the other half plays. The page LEDs and the
+  page within the four, and the PAGE key's LED is lit white while steps
+  65..128 play.
+- **Grid recording (REC):** the PAGE key's LED is lit red while the UI
+  shows pages 5..8 and blinks while the other half plays. The page LEDs and the
   trig LEDs show the playhead only in the half you see.
 
 Turning 128 on refuses with one of these:
@@ -78,11 +78,11 @@ reads beside a half.
 
 ## What it changes
 
-`sites.s` lists the 25 code sites:
+`sites.s` lists the 24 code sites:
 
 - **sequencer:** the step advance's compares, both trig preparations, the
   mid-pattern trig, the UI copy of the step, the step the trig LEDs show;
-- **UI:** PAGE, PAGE+TRIG, the three page LED loops, the scale menu's length
+- **UI:** PAGE, PAGE+TRIG, both page LED loops, the scale menu's length
   getter and setter, its PAGE steps and its LENGTH text;
 - **stock image:** the track mirror, the lock lane update, the compress, the
   five pattern encode calls and both pattern decode calls.

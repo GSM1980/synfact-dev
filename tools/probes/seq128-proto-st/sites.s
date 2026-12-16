@@ -12,8 +12,8 @@
 | Sites, each over whole stock instructions (main.c lists the stock words):
 |   sequencer   4008d178 advance, 4008cf78/4008cf8c/4008c27c trig
 |               preparation, 4008d230 UI copy, 4008b7be the step the LEDs show
-|   UI          400404ae PAGE, 400400aa PAGE+TRIG, 4003f324 / 4003f264 /
-|               40036f92 the page LED loops, 400d30f0 / 400d317a the scale menu's length,
+|   UI          400404ae PAGE, 400400aa PAGE+TRIG, 4003f324 / 40036f92 the
+|               page LED loops, 400d30f0 / 400d317a the scale menu's length,
 |               400d351a its PAGE steps, 400d3d66 its LENGTH text
 |   stock image 400a7e1a track mirror, 40017870 lock lane update, 4001788a
 |               compress, 400154c4 400161b2 4001a3f6 400b0c30 400b0e72
@@ -28,7 +28,7 @@
 .globl seq128_page_key,seq128_page_trig,seq128_led_view,seq128_led_play,seq128_len_get_entry
 .globl seq128_len_set_entry,seq128_mirror_entry,seq128_update_call,seq128_compress_call
 .globl seq128_encode_call,seq128_decode_call,seq128_decode_pc,seq128_pick
-.globl seq128_len_page_entry,seq128_len_text,seq128_led_live
+.globl seq128_len_page_entry,seq128_len_text
 .globl seq128_lock,seq128_unlock,seq128_code16,seq128_sync
 
 | 4008d178: d1 = 21379h, a2 = pattern, a3 = track record, d2 = t,
@@ -179,8 +179,10 @@ seq128_ui_copy:
 | 4008b7be: lea 43bd8414,a0 / mvz.b 2(a0,d0.l),d0 / rts: last[t], t < 13,
 | for the trig and page LEDs (UI task). d0-d1/a0-a1 are the caller's
 | scratch. A 128 track gives step & 63; in grid recording (the flags at
-| +353/+360 of seq128_grid, which 400c2f02 reads) a step of the half the UI
-| does not show gives 127 instead (on no page, so no LED runs).
+| +353/+360 of seq128_grid, which 400c2f02 reads; before the UI has shown
+| its object, 443dabfc, where 400c2f12 keeps the last reading) a step of
+| the half the UI does not show gives 127 instead (on no page, so no LED
+| runs).
 seq128_shown:
         lea 0x43bd8416,%a0
         moveq #0,%d1
@@ -206,8 +208,12 @@ seq128_shown:
 1:      tst.b %d0
         beq.s 9f
 2:      move.l seq128_grid,%d0          | the other half plays
+        bne.s 3f
+        tst.b 0x443dabfc
         beq.s 9f
-        movea.l %d0,%a0
+        moveq #127,%d1
+        bra.s 9f
+3:      movea.l %d0,%a0
         tst.b 353(%a0)
         beq.s 9f
         tst.b 360(%a0)
@@ -219,6 +225,8 @@ seq128_shown:
 | 400404ae: move.l 128(a2),-(sp) / jsr 40020172 / addq.l #1,d0 / push it /
 | move.l 128(a2),-(sp) / jsr 40022a10 (PAGE: the next page), then 400404c6.
 seq128_page_key:
+        move.l 120(%a2),%d0             | the grid recording object
+        move.l %d0,seq128_grid
         move.l 128(%a2),-(%sp)
         jsr seq128_page_next
         addq.l #4,%sp
@@ -269,28 +277,17 @@ seq128_led_view:
         and.l %d1,%d6
         jmp 0x4003f32a
 
-| 4003f264: clr.l d3 / lea 4000828a,a2, then the page LED loop that shows
-| the playing page (no grid recording): d3 = the track, d2 = the LED
-| manager, d7 = the playing page (-1: stopped).
-seq128_led_live:
-        move.l %d7,-(%sp)
-        move.l %d2,-(%sp)
-        move.l %d3,-(%sp)
-        jsr seq128_led_playing
-        lea 12(%sp),%sp
-        clr.l %d3
-        lea 0x4000828a,%a2
-        jmp 0x4003f26c
-
-| 40036f92: clr.l d6 / lea 40008366,a4, then the other page LED loop:
-| d6 = the track, d3 = the LED manager, d7 = the playing page (-1: none),
-| d4 = the blink phase.
+| 40036f92: clr.l d6 / lea 40008366,a4, then the page LED loop that runs
+| playing, with or without grid recording: d6 = the track, d3 = the LED
+| manager, d7 = the playing page (-1: none), d4 = the blink phase.
 seq128_led_play:
+        move.l %d4,-(%sp)
         move.l %d7,-(%sp)
         move.l %d3,-(%sp)
         move.l %d6,-(%sp)
-        jsr seq128_led_playing
-        lea 12(%sp),%sp
+        jsr seq128_led_track
+        lea 16(%sp),%sp
+        move.l %d0,%d7
         clr.l %d6
         lea 0x40008366,%a4
         jmp 0x40036f9a
