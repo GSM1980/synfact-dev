@@ -561,7 +561,7 @@ módulo en el banco, sigue en 64 pero el menú de escala deja pasar de 64.
   FORWARD), la longitud se queda en 64.
 - **Cuándo deja pasar de 64:** patrón en escala por pista con la maestra en
   INF o múltiplo de 128. En modo patrón (una longitud para todo el patrón)
-  se queda en 64, como el stock: queda para el paso 5. Si el patrón sale de
+  se quedaba en 64; desde la 0.18 pasa también (ver 7e). Si el patrón sale de
   esas condiciones, las pistas tocan 64 y vuelven a su longitud cuando
   vuelven a cumplirse (la longitud pedida se guarda aparte).
 - **Mitades B por patrón:** una tabla (en el sitio de la tercera sombra,
@@ -936,8 +936,21 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      (`lfo3_lane_census`). Un almacén de state-st admite 79 carriles de
      LFO3/ARP: si mover una pista los pasara, se reintenta en el siguiente
      intercambio.
-   - Pendiente: modo
-     patrón por encima de 64, comprobar cambio de patrón y canción, y el
+   - **7e, modo patrón por encima de 64: hecho** (prototipo 0.18, prueba en
+     Unicorn pasada, pendiente de la unidad). En modo patrón el menú de
+     escala pasa de 64 cuando la longitud stock es 64, y la longitud va a las
+     13 pistas, como hace el stock. El stock se queda con 64; el módulo hace
+     que cada pista vuelva al principio en esa longitud (el mismo punto del
+     avance), y que el contador maestro (`4008d564`) y el cambio de patrón al
+     final (`4008d2c6`, el ciclo cuando ninguna fila de canción fija una
+     longitud) esperen a ella. Al pasar a modo por pista cada pista se queda
+     con la longitud del patrón; al volver a modo patrón con longitudes
+     distintas, suena el 64 del stock y se guardan las de cada pista. Quedan
+     con el 64 del stock el arranque del contador al empezar un patrón
+     (`4008ab08`), su resincronización (`4008b352`) y la reanudación desde
+     una posición (`4008cb90`); solo afectan a un salto directo a mitad de
+     patrón y a un MIDI continue.
+   - Pendiente: comprobar cambio de patrón y canción en la unidad, y el
      texto `LENGTH` del menú de escala.
 
 Cada paso con su prueba en Unicorn contra el código stock, como Playhead

@@ -101,7 +101,7 @@ extern void seq128_advance(void),seq128_pick(void),seq128_shown(void),seq128_pag
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
     seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),
     seq128_len_page_entry(void),seq128_len_text(void),seq128_powerdown_stub(void),seq128_keep(void),
-    seq128_sync(void);
+    seq128_sync(void),seq128_master_len(void),seq128_cycle_len(void);
 extern u32 seq128_lock(void);
 extern void seq128_unlock(u32),seq128_code16(u32,u32);
 
@@ -123,13 +123,15 @@ static u32 ui_in,seq_in,tried,bank,saved_bank,entered,swaps;
 
 /* ---- the sites: the sequencer's first (SEQ_SITES, SEQ_CONTEXTS), then the UI's ---- */
 enum {JMP,CALL};
-#define SEQ_SITES 3u
-#define SEQ_CONTEXTS 3u
-#define SITES 47u
+#define SEQ_SITES 5u
+#define SEQ_CONTEXTS 5u
+#define SITES 49u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
     {0x4008b954u,JMP,3,{0x1028u,0x0458u,0x670cu},seq128_native_a},
     {0x4008bdbcu,JMP,3,{0x1028u,0x0458u,0x670cu},seq128_native_b},
+    {0x4008d564u,JMP,3,{0x203cu,0x0002u,0x1374u},seq128_master_len},
+    {0x4008d2c6u,JMP,3,{0x203cu,0x0002u,0x1374u},seq128_cycle_len},
     {0x400400ccu,JMP,3,{0x5182u,0x7003u,0xb082u},seq128_loop_bound},
     {0x4002a43cu,JMP,3,{0x588fu,0x4a80u,0x6700u},seq128_capture_entry},
     {0x4002a3a6u,JMP,3,{0x4a28u,0x0458u,0x56c0u},seq128_has_entry},
@@ -175,11 +177,13 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x400bd3fau,JMP,3,{0x223cu,0xf0f0u,0xf0f0u},seq128_powerdown_stub},
     {0x400a81f4u,JMP,3,{0x784eu,0xb882u,0x6d42u},seq128_keep}};
 /* The code the stubs rely on (registers, returns, stack), stock in OS 1.42. */
-#define CONTEXTS 25u
+#define CONTEXTS 27u
 static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4008d14cu,0x4008d1c8u,0x1e3516f3u},     /* the advance */
     {0x4008b94cu,0x4008b96au,0x97a09e49u},     /* the trig preparations' Page Loop remap */
     {0x4008bdb4u,0x4008bdd2u,0x4c565c6bu},
+    {0x4008d53cu,0x4008d58au,0x7f85eec8u},     /* the master counter's wrap */
+    {0x4008d28eu,0x4008d2d0u,0xb9dfcd7eu},     /* the cycle a pattern change waits for */
     {0x400400ccu,0x40040110u,0x2beab9f1u},     /* PAGE+TRIG 9..12: the loop's pages */
     {0x4002a422u,0x4002a4d8u,0x1685b15au},     /* a track's Page Loop table */
     {0x4002a382u,0x4002a3b6u,0x7bebf0eau},     /* has a track a Page Loop */
@@ -607,17 +611,31 @@ static u32 edited(void **model,u32 *t)
 }
 static u32 per_track(u32 p){return ((const u8 *)p)[0x21379];}
 static int s16(const u8 *p){return (short)((u16)p[0]<<8|p[1]);}
-static u32 can(u32 p)                   /* per-track mode, master length INF or a multiple of 128 */
+/* Per-track mode with a master length of INF or a multiple of 128, or
+ * pattern mode with the stock's length at 64 (the length past 64 is the
+ * module's, the stock keeps 64). */
+static u32 can(u32 p)
 {
     int master=s16((const u8 *)p+0x21374);
-    return per_track(p) && (master<=1 || !(master%128));
+    return per_track(p) ? master<=1 || !(master%128) : master==64;
+}
+/* The length track t plays past 64: per-track mode, its own; pattern mode,
+ * the pattern's, which every track has (as the stock sets them all), none
+ * while they differ (per-track lengths kept for per-track mode). */
+static u32 want_of(const struct prec *e,u32 p,u32 t)
+{
+    u32 w,i;
+    if(per_track(p))return e->want[t];
+    w=e->want[0];
+    for(i=1;i<TRACKS;i++)if(e->want[i]!=w)return 0;
+    return w;
 }
 static u32 mine(u32 *t)                 /* the active track, of the playing pattern, may go past 64 */
 {
     void *model;u32 p;
     if(!seq128_pattern)return 0;
     p=edited(&model,t);
-    return p==seq128_pattern && *t<TRACKS && can(p);
+    return p==seq128_pattern && *t<TRACKS && (can(p) || !per_track(p));   /* pattern mode: from any length */
 }
 static u32 active(void *model,u32 *t)  /* a 128 track is the active one */
 {
@@ -691,7 +709,7 @@ u32 seq128_loop_keys(void)
     void *model;u32 t,p=edited(&model,&t),k;
     if(!a_pattern(p) || !can(p))return 3;
     k=index_of(p);
-    for(t=0;t<TRACKS;t++)if(PREC(k)->want[t])return 7;
+    for(t=0;t<TRACKS;t++)if(want_of(PREC(k),p,t))return 7;
     return 3;
 }
 /* 4002a3a6: a track past 64 of the playing pattern has no stock loop for the
@@ -721,7 +739,7 @@ u32 seq128_mask_get(u32 obj,u32 stock)
     p=obj_pattern(obj);
     if(!a_pattern(p))return stock;
     k=index_of(p);
-    for(t=0;t<TRACKS;t++)if(PREC(k)->want[t])break;
+    for(t=0;t<TRACKS;t++)if(want_of(PREC(k),p,t))break;
     if(t==TRACKS)return stock;
     if((stock&255u)!=PREC(k)->loop)((u8 *)obj)[0x664]=PREC(k)->loop;
     return PREC(k)->loop;
@@ -751,40 +769,52 @@ u32 seq128_len_get(void *menu)
 /* What the table asks, for the playing pattern: a track whose length is
  * past 64 plays and shows 128 steps while the pattern allows it and the
  * sequencer's sites are free. */
+volatile u8 seq128_plen;                /* the playing pattern's length past 64 in pattern mode, else 0 */
 static void apply(void)
 {
     u8 *L=(u8 *)seq128_pattern;struct prec *e=PREC(index_of((u32)L));
-    u32 t,ok=can((u32)L),any=0,w;
-    for(t=0;t<TRACKS;t++)if(ok && e->want[t])any=1;
+    u32 t,ok=can((u32)L),any=0,w,plen;
+    for(t=0;t<TRACKS;t++)if(ok && want_of(e,(u32)L,t))any=1;
     if(any && !seq_sites(1))ok=0;
+    plen=ok && any && !per_track((u32)L) ? want_of(e,(u32)L,0) : 0u;
+    if(!plen)seq128_plen=0;
     for(t=0;t<TRACKS;t++){
-        w=ok?e->want[t]:0u;
+        w=ok?want_of(e,(u32)L,t):0u;
         if(w && !seq128_len[t])track_on(t,w);
         else if(!w && seq128_len[t])track_off(t,1);
         else if(w)seq128_len[t]=(u8)w;
     }
+    seq128_plen=(u8)plen;
     if(!ok || !any)seq_sites(0);
     loop_tables();
 }
+static void wants(struct prec *e,u32 from,u32 to,u32 w){for(;from<to;from++)e->want[from]=(u8)w;}
+/* The scale menu's length: per-track mode, the active track's; pattern mode,
+ * every track's, as the stock sets them all. */
 int seq128_len_set(void *menu,int value)
 {
-    u32 t;struct prec *e;(void)menu;
+    u32 t,u,a,b;struct prec *e;(void)menu;
     if(!mine(&t))return value;
     e=PREC(index_of(seq128_pattern));
+    if(per_track(seq128_pattern)){a=t;b=t+1u;}
+    else{
+        a=0;b=TRACKS;
+        if(value>64 && !can(seq128_pattern))return 64;  /* past 64 from the stock's 64 only */
+    }
     if(value>64){
         if(value>128)value=128;
-        if(!(e->has&(1u<<t))){          /* the first time: steps 1..64 start steps 65..128 */
-            half_copy(S,(const u8 *)seq128_pattern,t);
-            e->has|=(u16)(1u<<t);
-            if(s_store && !lfo3_owned_lanes_put(S_MATRIX,t,lane_x,lfo3_owned_lanes_get(live_matrix(),t,lane_x)))
+        for(u=a;u<b;u++)if(!(e->has&(1u<<u))){  /* the first time: steps 1..64 start steps 65..128 */
+            half_copy(S,(const u8 *)seq128_pattern,u);
+            e->has|=(u16)(1u<<u);
+            if(s_store && !lfo3_owned_lanes_put(S_MATRIX,u,lane_x,lfo3_owned_lanes_get(live_matrix(),u,lane_x)))
                 seq128_lanes_refused++;     /* and its LFO3/ARP lanes */
         }
-        e->want[t]=(u8)value;apply();
+        wants(e,a,b,(u32)value);apply();
         if(seq128_len[t])return 64;
-        e->want[t]=0;                   /* the sites are taken: the stock's 64 */
+        wants(e,a,b,0);                 /* the sites are taken: the stock's 64 */
         return value;
     }
-    e->want[t]=0;apply();
+    wants(e,a,b,0);apply();
     return value;
 }
 /* The scale menu's PAGE: 16, 32 .. 128 and round, instead of 16 .. 64. */

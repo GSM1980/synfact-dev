@@ -13,8 +13,10 @@
 | order over its length, then calls seq128_pick for the half.
 |
 | Sites, each over whole stock instructions (main.c lists the stock words):
-|   sequencer   4008d178 advance (the step service: 4008cf78/4008cf8c/4008c27c
-|               trig preparation, 4008d230 UI copy, 4008b7be the LEDs' step)
+|   sequencer   4008d178 advance, 4008d564 the master counter's wrap, 4008d2c6
+|               the cycle a pattern change waits for (the step service:
+|               4008cf78/4008cf8c/4008c27c trig preparation, 4008d230 UI copy,
+|               4008b7be the LEDs' step)
 |   UI          400404ae PAGE, 400400aa PAGE+TRIG, 4003f324 / 40036f92 the
 |               page LED loops, 400d30f0 / 400d317a the scale menu's length,
 |               400d351a its PAGE steps, 400d3d66 its LENGTH text
@@ -27,7 +29,7 @@
 | swapped back (main.c, seq128_enter / seq128_leave).
 .text
 .balign 4
-.globl seq128_advance,seq128_shown
+.globl seq128_advance,seq128_shown,seq128_master_len,seq128_cycle_len
 .globl seq128_page_key,seq128_page_trig,seq128_led_view,seq128_led_play,seq128_len_get_entry
 .globl seq128_len_set_entry,seq128_mirror_entry,seq128_update_call,seq128_compress_call,seq128_keep
 .globl seq128_encode_call,seq128_decode_call,seq128_decode_pc,seq128_pick
@@ -51,12 +53,11 @@
 seq128_advance:
         move.b (%a2,%d1.l),%d1
         bne.s 1f
-        movea.l #0x21374,%a1
+        movea.l #0x21374,%a1            | pattern mode: the pattern's length
         mvs.w (%a2,%a1.l),%d7
-        suba.l %a1,%a1
-        bra.s 2f
+        bra.s 12f
 1:      mvs.w 969(%a3),%d7
-        suba.l %a1,%a1
+12:     suba.l %a1,%a1
         cmpa.l st_steps_pattern,%a2
         bne.s 2f
         cmpi.l #13,%d2
@@ -89,6 +90,34 @@ seq128_advance:
         bgt.s 6f
         jmp 0x4008d1bc
 6:      jmp 0x4008d1c6
+
+| 4008d564: movel #21374h,d0 / moveq #1,d5 / movew (a2,d0.l),d0 / mvsw d0,d2:
+| the master counter wraps at the pattern's length. The playing pattern in
+| pattern mode past 64 wraps at seq128_plen. d0 = the length, d5 = 1; on to
+| 4008d570.
+seq128_master_len:
+        moveq #1,%d5
+        cmpa.l st_steps_pattern,%a2
+        bne.s 1f
+        moveq #0,%d0
+        move.b seq128_plen,%d0
+        bne.s 2f
+1:      move.l #0x21374,%d0
+        move.w (%a2,%d0.l),%d0
+2:      jmp 0x4008d570
+
+| 4008d2c6: movel #21374h,d0 / mvsw (a2,d0.l),d2: in pattern mode with no
+| song length, a pattern change waits for the end of the pattern's length;
+| seq128_plen for the playing pattern past 64. d2 = it; on to 4008d2d0.
+seq128_cycle_len:
+        cmpa.l st_steps_pattern,%a2
+        bne.s 1f
+        moveq #0,%d2
+        move.b seq128_plen,%d2
+        bne.s 2f
+1:      move.l #0x21374,%d0
+        mvs.w (%a2,%d0.l),%d2
+2:      jmp 0x4008d2d0
 
 | d1 = a step (0..255), d7 = t, a0 = a pattern. For a 128 track of
 | st_steps_pattern and a step below 128: a0 = the image of the step's half,

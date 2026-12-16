@@ -57,6 +57,7 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x4008cf8c: (0x2f05, 0x42a7, 0x7396), 0x4008c27c: (0x2f00, 0x2f08, 0x2f39),
          0x4008d230: (0x139e, 0x0800, 0x2247), 0x4008b7be: (0x41f9, 0x43bd, 0x8414),
          0x4008b954: (0x1028, 0x0458, 0x670c), 0x4008bdbc: (0x1028, 0x0458, 0x670c),
+         0x4008d564: (0x203c, 0x0002, 0x1374), 0x4008d2c6: (0x203c, 0x0002, 0x1374),
          0x400404ae: (0x2f2a, 0x0080, 0x4eb9), 0x400400aa: (0xb282, 0x6f1e, 0x2f02),
          0x4003f324: (0x7203, 0x4287, 0xcc81), 0x40036f92: (0x4286, 0x49f9, 0x4000, 0x8366),
          0x400d30f0: (0x4fef, 0xfff0, 0x48d7, 0x1c04), 0x400d351a: (0xd082, 0x4a82, 0x6f1a),
@@ -1079,6 +1080,80 @@ def copy_tests(p, symbols):
         del p.hooks[at]
 
 
+def pattern_mode_tests(p, symbols, f):
+    """Step 7e: pattern mode past 64: the menu sets every track, the tracks
+    wrap at it, the master counter and a pattern change wait for it."""
+    import random
+    rnd = random.Random(7)
+    K = 60
+    L = PATTERNS + K * SIZE
+    var8 = lambda name, i: p.r8(symbols[name] + i)
+    want = lambda t: p.r8(REC(K) + 6 + t)
+    has = lambda t: (p.r16(REC(K) + 4) >> t) & 1
+    def mode(per_track, length):
+        p.w8(L + 0x21379, per_track)
+        p.w16(L + 0x21374, length)
+    def master(pat):
+        out, _ = p.run(0x4008d564, {0x4008d570}, {UC_M68K_REG_A2: pat, UC_M68K_REG_D5: 7, UC_M68K_REG_D0: 0x12345678})
+        assert out['at'] == 0x4008d570 and out[UC_M68K_REG_D5] == 1
+        return out[UC_M68K_REG_D0] & 0xffff
+    def cycle(pat):
+        out, _ = p.run(0x4008d2c6, {0x4008d2d0}, {UC_M68K_REG_A2: pat})
+        assert out['at'] == 0x4008d2d0
+        return out[UC_M68K_REG_D2] & 0xffff
+    for t in range(13):
+        fill_half(p, L, t, rnd)
+        p.u.mem_write(L + LOCKS + LOCKS_SIZE * t + 0x2400, bytes(71))
+        p.w16(L + TRACK * t + 0x3c9, 48)
+        p.w8(L + TRACK * t + 0x458, 0)
+    A = {t: half(p, L, t) for t in range(13)}
+    mode(0, 48)
+    p.w32(NOW, L); f.pattern = L; f.track = 3
+    p.call('follow')
+    assert p.var('st_steps_pattern') == L and not p.var('seq_in')
+    # From another length the stock gets 64 first; nothing past 64 yet.
+    assert p.call('seq128_len_set', 0, 72) == 64 and not any(has(t) or want(t) for t in range(13))
+    mode(0, 64)                                       # as the stock sets it
+    assert master(L) == 64 and cycle(L) == 64          # the sites are not in: stock
+    # Past 64: every track, its steps 65..128 starting as steps 1..64.
+    assert p.call('seq128_len_set', 0, 96) == 64 and p.var('seq_in')
+    assert all(want(t) == 96 and has(t) and var8('st_steps_len', t) == 96 for t in range(13))
+    assert all(half(p, SHADOW, t) == A[t] for t in (0, 3, 12))
+    assert p.r8(symbols['seq128_plen']) == 96
+    # The master counter and a pattern change wait for 96; another pattern keeps its own.
+    p.w16(Q + 0x21374, 48)
+    assert (master(L), cycle(L), master(Q), cycle(Q)) == (96, 96, 48, 48)
+    # Each track wraps at 96, its steps 65..96 from the second half.
+    assert advance(p, L, 0, 64, 64) == (64, False) and advance(p, L, 12, 95, 95) == (95, False)
+    assert advance(p, L, 0, 96, 96) == (0, True) and advance(p, L, 5, 96, 96) == (0, True)
+    assert p.call('seq128_len_page', 96, 1) == 112
+    assert p.call('seq128_len_set', 0, 112) == 64 and all(var8('st_steps_len', t) == 112 for t in range(13))
+    assert master(L) == 112 and p.call('seq128_loop_keys') == 7
+    # Per-track mode: each track keeps the pattern's length, then its own.
+    mode(1, 1); p.call('follow')
+    assert p.r8(symbols['seq128_plen']) == 0 and all(var8('st_steps_len', t) == 112 for t in range(13))
+    assert (master(L), cycle(L)) == (1, 1)
+    assert p.call('seq128_len_set', 0, 128) == 64 and var8('st_steps_len', 3) == 128 and want(3) == 128
+    assert var8('st_steps_len', 4) == 112
+    # Back to pattern mode: the lengths differ, so the pattern plays 64; they are kept.
+    mode(0, 64); p.call('follow')
+    assert p.r8(symbols['seq128_plen']) == 0 and not p.var('seq_in')
+    assert all(var8('st_steps_len', t) == 0 for t in range(13)) and want(3) == 128 and want(4) == 112
+    assert master(L) == 64 and p.call('seq128_loop_keys') == 3
+    # The menu sets them all again; down to 64 clears them all.
+    assert p.call('seq128_len_set', 0, 80) == 64 and all(var8('st_steps_len', t) == 80 for t in range(13))
+    assert p.call('seq128_len_set', 0, 64) == 64 and not p.var('seq_in')
+    assert all(want(t) == 0 and var8('st_steps_len', t) == 0 for t in range(13)) and p.r8(symbols['seq128_plen']) == 0
+    # A pattern length other than 64 plays the stock's, wants or not.
+    p.call('seq128_len_set', 0, 128)
+    mode(0, 32); p.call('follow')
+    assert not p.var('seq_in') and p.r8(symbols['seq128_plen']) == 0 and want(0) == 128
+    mode(0, 64); p.call('follow')
+    assert p.var('seq_in') and p.r8(symbols['seq128_plen']) == 128
+    p.call('seq128_len_set', 0, 64)
+    p.call('pattern_leave')
+
+
 def lfo_lane_tests(p, symbols):
     """Step 7d: the LFO3/ARP lanes of steps 65..128 in S's own store (state-st)."""
     import random
@@ -1208,8 +1283,8 @@ def main():
     route = lambda t, h: p.r32(symbols['seq128_route'] + 8 * t + 4 * h)
     words = lambda at: tuple(p.r16(at + 2 * k) for k in range(len(SITES[at])))
 
-    seq_sites = [at for at in SITES][:8]
-    ui_sites = [at for at in SITES][8:]
+    seq_sites = [at for at in SITES][:10]
+    ui_sites = [at for at in SITES][10:]
     patched = lambda at: p.r16(at) == (0x4eb9 if SITES[at][0] == 0x4eb9 else 0x4ef9)
     want = lambda k, t: p.r8(REC(k) + 6 + t)
     has = lambda k, t: (p.r16(REC(k) + 4) >> t) & 1
@@ -1239,8 +1314,8 @@ def main():
     # The scale menu: past 64 only in per-track mode with a master length of INF
     # or a multiple of 128, and only with the sequencer's sites free.
     f.track = 0
-    pattern(p, per_track=0); p.call('follow')
-    assert p.call('seq128_len_set', 0, 80) == 80 and not has(2, 0) and not p.var('seq_in')
+    pattern(p, per_track=0); p.call('follow')          # pattern mode: from the stock's 64 only
+    assert p.call('seq128_len_set', 0, 80) == 64 and not has(2, 0) and not p.var('seq_in')
     pattern(p, master=96); p.call('follow')
     assert p.call('seq128_len_set', 0, 80) == 80 and not has(2, 0)
     pattern(p, master=256); p.call('follow')
@@ -1521,7 +1596,7 @@ def main():
     assert p.call('playhead_seq_set', 2, 3, 1) == 0
     p.w32(NOW, PATTERNS + 9 * SIZE)                    # a pattern with none past 64
     p.call('follow')
-    ours = (0x4008d178, 0x4008b954, 0x4008bdbc)        # the advance and the two loop remaps
+    ours = (0x4008d178, 0x4008b954, 0x4008bdbc, 0x4008d564, 0x4008d2c6)   # the advance, the loop remaps, the master
     assert not p.var('seq_in') and all(words(at) == SITES[at] for at in ours)
     assert all(patched(at) for at in seq_sites if at not in ours)
     assert p.call('playhead_seq_set', 2, 3, 0) == 0
@@ -1534,13 +1609,15 @@ def main():
     lanes_tests(p, symbols)
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
-    print('PASS: 128-step prototype 0.17: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    pattern_mode_tests(p, symbols, f)
+    print('PASS: 128-step prototype 0.18: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '
           'save, load, NEW, changed patterns, torn header, no room), 158 lanes in each half (the stock '
           'block share, the record lanes, the update refusal past 158), copy, paste, clear and undo of whole patterns, '
-          'LFO3/ARP lanes of steps 65..128 (the shadow store, swaps, census, records, refusal)')
+          'LFO3/ARP lanes of steps 65..128 (the shadow store, swaps, census, records, refusal), '
+          'pattern mode past 64 (the menu, every track, the master counter, the change, per-track lengths kept)')
     return 0
 
 

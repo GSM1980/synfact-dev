@@ -123,6 +123,16 @@ PROJECT while the transfer holds it waits for the next UI tick.
   is INF or a multiple of 128 (otherwise it stops at 64, as the stock). FUNC
   rounds to 16 as in the stock; PAGE steps 16, 32 .. 128 and round. LENGTH
   reads `n/128`, in the small font so that it fits.
+- **Scale menu, pattern mode (0.18):** the pattern's length goes on past 64,
+  up to 128, from a stock length of 64 (from another, the stock gets 64
+  first); every track takes it, as the stock sets them all. The stock keeps
+  64; the module plays the length: each track wraps at it, and the master
+  counter (`4008d564`) and a pattern change at the end of the pattern
+  (`4008d2c6`, the cycle when no song row sets a length) wait for it, so
+  pattern changes and song mode come after 128 steps. Switching to
+  per-track mode keeps each track at the pattern's length (as the stock
+  does); back in pattern mode, tracks of different lengths play the stock's
+  64 and keep theirs until the menu sets the pattern's length again.
 - **The first time** a track goes past 64, its steps 65..128 start as a copy
   of steps 1..64, with their locks. Back to 64 or less, the track plays as a
   stock track; past 64 again, its steps 65..128 are as they were.
@@ -290,8 +300,12 @@ as a pattern of its own, so S's store holds the lanes of the second halves:
   carries the file too (step 6).
 - **First boot after 0.9:** 0.9's working copy is not read; pages 5..8 of
   the working project start again.
-- **Pattern mode** (one length for the pattern) stops at 64; per-track mode
-  only.
+- **Pattern mode:** the master counter's start values at a pattern's start
+  (`4008ab08`) and a resync (`4008b352`) still wrap at the stock's 64: a
+  direct jump into a 128-step pattern past step 64 of another restarts the
+  count at 0. The resume from a counter position (`4008cb90`, as a MIDI
+  continue) places each track at the counter modulo 64, in pattern mode as
+  in per-track mode.
 - **LFO3/ARP lanes** of steps 65..128 count with the native ones towards
   158 for a native lane (the stock's "Lock mem full!") and for an LFO3/ARP
   lane (state-st's census). A store holds 79 LFO3/ARP lanes at most (state-st):
@@ -364,3 +378,8 @@ callees answered by Python. It checks:
   pattern entry, a swap's move both ways, the census of each half, the
   record from wherever the lanes are, 158 with native lanes, a refused
   move tried again, leaving with a half swapped.
+- pattern mode past 64: from the stock's 64 only, every track and its
+  first copy, the tracks' wrap, the master counter and the change's cycle
+  (and another pattern's left stock), PAGE, the loop keys, per-track mode
+  and back (lengths kept, different ones play 64), another pattern length,
+  down to 64.
