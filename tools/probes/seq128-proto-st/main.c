@@ -62,11 +62,18 @@ typedef unsigned int u32;typedef unsigned short u16;typedef unsigned char u8;
 #define S ((u8 *)ST_HIGH_RAM_SEQ128)
 #define T (S+PATTERN_SIZE)
 #define NONE 0xffffu
-struct pat {u8 want[12];u16 slot[12];};  /* per pattern: the length asked for (0: 64 or less), the slot */
-#define PATS ((struct pat *)(T+((PATTERN_SIZE+3u)&~3u)))
-#define SLOT_SIZE 0x2848u               /* 3C0h + 40h block bytes, 2447h lock bytes, rounded */
-#define SLOTS 425u
-#define SLOT(s) ((u8 *)ST_HIGH_RAM_SEQ128_SLOTS+SLOT_SIZE*(s))
+/* Every pattern's steps 65..128, in a record of its own (8400h each, all
+ * 128 in DDR): the length each track asks for (0: 64 or less), which tracks
+ * have steps 65..128, then each such track: its 3C0h + 40h block bytes, its
+ * 71 lane flags, a map of the lock columns kept (72 bits) and those columns,
+ * 64 steps each. A column with no lock on any step is not kept: it reads
+ * FFFFh. 158 lanes in 12 tracks fit; nothing is capped by the room. */
+struct prec {u32 bytes;u16 has;u8 want[12];u16 pad;};
+#define REC_ROOM 0x8400u
+#define REC_HEAD ((u32)sizeof(struct prec))
+#define PREC(k) ((struct prec *)(ST_HIGH_RAM_SEQ128_SLOTS+REC_ROOM*(k)))
+#define TRACK_FIXED 0x450u              /* 400h block bytes, 71 lane flags, 9 map bytes */
+#define NONE32 0xffffffffu
 #define BLOCK(p,t) ((u8 *)(p)+TRACK_SIZE*(t))
 #define LOCKS(p,t) ((u8 *)(p)+LOCKS_AT+LOCKS_SIZE*(t))
 #define PAGE_KEY_LED 24u
@@ -262,31 +269,94 @@ static void track_off(u32 t,u32 counters)
     seq128_unlock(sr);
 }
 
-/* ---- slots and the pattern table ---- */
-static void slot_put(u32 s,const u8 *img,u32 t)
+/* ---- the records ---- */
+static u32 crc(const u8 *p,u32 n);
+static u32 rec_crc[128];               /* each record's CRC, kept as it changes */
+u32 rec_dropped;                        /* lock columns past a record's room (none within 158 lanes) */
+static volatile u32 flux=NONE32;        /* the record being written: the power-off leaves it */
+static u32 track_pack(u8 *d,u32 room,const u8 *img,u32 t)
 {
-    copy(SLOT(s),BLOCK(img,t),0x3c0u);
-    copy(SLOT(s)+0x3c0u,BLOCK(img,t)+0x3d8u,0x40u);
-    copy(SLOT(s)+0x400u,LOCKS(img,t),LOCKS_SIZE);
+    const u8 *L=LOCKS(img,t);u8 *map=d+0x447u;u32 c,r,n=TRACK_FIXED,keep;
+    if(room<TRACK_FIXED)return 0;
+    copy(d,BLOCK(img,t),0x3c0u);copy(d+0x3c0u,BLOCK(img,t)+0x3d8u,0x40u);
+    copy(d+0x400u,L+0x2400u,71u);
+    for(c=0;c<9;c++)map[c]=0;
+    for(c=0;c<72;c++){
+        keep=c<71 && L[0x2400u+c];
+        for(r=0;r<64 && !keep;r++)if(L[r*144u+2u*c]!=0xffu || L[r*144u+2u*c+1u]!=0xffu)keep=1;
+        if(!keep)continue;
+        if(n+128u>room){rec_dropped++;continue;}
+        map[c>>3]|=(u8)(1u<<(c&7u));
+        for(r=0;r<64;r++){d[n++]=L[r*144u+2u*c];d[n++]=L[r*144u+2u*c+1u];}
+    }
+    return n;
 }
-static void slot_get(u8 *img,u32 t,u32 s)
+static u32 track_unpack(u8 *img,u32 t,const u8 *s,u32 n)
 {
-    copy(BLOCK(img,t),SLOT(s),0x3c0u);
-    copy(BLOCK(img,t)+0x3d8u,SLOT(s)+0x3c0u,0x40u);
-    copy(LOCKS(img,t),SLOT(s)+0x400u,LOCKS_SIZE);
+    u8 *L=LOCKS(img,t);const u8 *map=s+0x447u;u32 c,r,o=TRACK_FIXED;
+    if(n<TRACK_FIXED)return 0;
+    copy(BLOCK(img,t),s,0x3c0u);copy(BLOCK(img,t)+0x3d8u,s+0x3c0u,0x40u);
+    copy(L+0x2400u,s+0x400u,71u);
+    for(c=0;c<72;c++){
+        if(map[c>>3]&(1u<<(c&7u))){
+            if(o+128u>n)return 0;
+            for(r=0;r<64;r++){L[r*144u+2u*c]=s[o++];L[r*144u+2u*c+1u]=s[o++];}
+        }else for(r=0;r<64;r++){L[r*144u+2u*c]=0xffu;L[r*144u+2u*c+1u]=0xffu;}
+    }
+    return o;
 }
-static u32 slot_new(void)
+static u32 rec_valid(const struct prec *r)
 {
-    u32 used[(SLOTS+31u)/32u],k,t,s;
-    for(k=0;k<(SLOTS+31u)/32u;k++)used[k]=0;
-    for(k=0;k<128;k++)for(t=0;t<12;t++)if((s=PATS[k].slot[t])<SLOTS)used[s/32u]|=1u<<(s%32u);
-    for(s=0;s<SLOTS;s++)if(!(used[s/32u]&(1u<<(s%32u))))return s;
-    return NONE;
+    u32 t,n=REC_HEAD,c,m;const u8 *map;
+    if(r->bytes<REC_HEAD || r->bytes>REC_ROOM || r->has>=(1u<<12) || r->pad)return 0;
+    for(t=0;t<12;t++){
+        if(r->want[t]>128u || (r->want[t] && (r->want[t]<=64u || !(r->has&(1u<<t)))))return 0;
+        if(!(r->has&(1u<<t)))continue;
+        if(n+TRACK_FIXED>r->bytes)return 0;
+        map=(const u8 *)r+n+0x447u;
+        for(m=0,c=0;c<72;c++)m+=(map[c>>3]>>(c&7u))&1u;
+        n+=TRACK_FIXED+128u*m;
+    }
+    return n==r->bytes;
+}
+static u32 rec_sum(u32 k){return crc((const u8 *)PREC(k),PREC(k)->bytes);}
+static void rec_empty(u32 k)
+{
+    struct prec *r=PREC(k);u32 t;
+    r->bytes=REC_HEAD;r->has=0;r->pad=0;
+    for(t=0;t<12;t++)r->want[t]=0;
+    rec_crc[k]=rec_sum(k);
+}
+/* Pattern k's record from S, or from the live pattern for the halves it holds. */
+static void rec_put(u32 k)
+{
+    struct prec *r=PREC(k);u8 *d=(u8 *)r+REC_HEAD;u32 t,n,room=REC_ROOM-REC_HEAD;
+    u32 live=(u32)seq128_pattern==PATTERNS+PATTERN_SIZE*k;
+    flux=k;
+    for(t=0;t<12;t++){
+        if(!(r->has&(1u<<t)))continue;
+        n=track_pack(d,room,live && seq128_live_half[t]?(const u8 *)seq128_pattern:S,t);
+        if(!n){r->has&=(u16)~(1u<<t);r->want[t]=0;rec_dropped++;continue;}
+        d+=n;room-=n;
+    }
+    r->bytes=(u32)(d-(u8 *)r);
+    rec_crc[k]=rec_sum(k);
+    flux=NONE32;
+}
+static void rec_get(u32 k)              /* into S */
+{
+    struct prec *r=PREC(k);const u8 *s=(const u8 *)r+REC_HEAD;u32 t,n,left=r->bytes-REC_HEAD;
+    for(t=0;t<12;t++){
+        if(!(r->has&(1u<<t)))continue;
+        n=track_unpack(S,t,s,left);
+        if(!n){r->has&=(u16)((1u<<t)-1u);break;}       /* cannot happen: records are checked */
+        s+=n;left-=n;
+    }
 }
 static void table_clear(void)
 {
-    u32 k,t;
-    for(k=0;k<128;k++)for(t=0;t<12;t++){PATS[k].want[t]=0;PATS[k].slot[t]=NONE;}
+    u32 k;
+    for(k=0;k<128;k++)rec_empty(k);
 }
 static u32 index_of(u32 p){return (p-PATTERNS)/PATTERN_SIZE;}
 static u32 a_pattern(u32 p){return p>=PATTERNS && p<PATTERNS+128*PATTERN_SIZE && !((p-PATTERNS)%PATTERN_SIZE);}
@@ -338,7 +408,7 @@ u32 seq128_len_get(void *menu)
  * sequencer's sites are free. */
 static void apply(void)
 {
-    u8 *L=(u8 *)seq128_pattern;struct pat *e=&PATS[index_of((u32)L)];
+    u8 *L=(u8 *)seq128_pattern;struct prec *e=PREC(index_of((u32)L));
     u32 t,ok=can((u32)L),any=0,w;
     for(t=0;t<12;t++)if(ok && e->want[t])any=1;
     if(any && !seq_sites(1))ok=0;
@@ -352,15 +422,14 @@ static void apply(void)
 }
 int seq128_len_set(void *menu,int value)
 {
-    u32 t,s;struct pat *e;(void)menu;
+    u32 t;struct prec *e;(void)menu;
     if(!mine(&t))return value;
-    e=&PATS[index_of(seq128_pattern)];
+    e=PREC(index_of(seq128_pattern));
     if(value>64){
         if(value>128)value=128;
-        if(e->slot[t]==NONE){           /* the first time: steps 1..64 start steps 65..128 */
-            if((s=slot_new())==NONE)return value;
+        if(!(e->has&(1u<<t))){          /* the first time: steps 1..64 start steps 65..128 */
             half_copy(S,(const u8 *)seq128_pattern,t);
-            slot_put(s,S,t);e->slot[t]=(u16)s;
+            e->has|=(u16)(1u<<t);
         }
         e->want[t]=(u8)value;apply();
         if(seq128_len[t])return 64;
@@ -453,109 +522,115 @@ void seq128_enter(void){if(!entered++){saved_bank=bank;bank_set(0);}}
 void seq128_leave(void){if(entered && !--entered)bank_set(saved_bank);}
 
 /* ---- following the playing pattern ---- */
-/* The pattern ends: steps 65..128 back to their slots. A counter past 64
+/* The pattern ends: steps 65..128 back to its record. A counter past 64
  * goes on from the same step of the first half, as a stock track. */
 static void pattern_leave(void)
 {
-    struct pat *e;u32 t;
+    u32 t;
     if(!seq128_pattern)return;
     moving++;
     bank_set(0);
     for(t=0;t<12;t++)if(seq128_len[t])track_off(t,1);
-    e=&PATS[index_of(seq128_pattern)];
-    for(t=0;t<12;t++)if(e->slot[t]!=NONE)slot_put(e->slot[t],S,t);
+    rec_put(index_of(seq128_pattern));
     seq128_pattern=0;
     moving--;
 }
 static void pattern_enter(u32 p)
 {
-    struct pat *e=&PATS[index_of(p)];u32 t;
+    u32 t;
     moving++;
-    for(t=0;t<12;t++){
-        seq128_live_half[t]=0;
-        if(e->slot[t]!=NONE)slot_get(S,t,e->slot[t]);
-    }
+    for(t=0;t<12;t++)seq128_live_half[t]=0;
+    rec_get(index_of(p));
     bank=0;entered=0;swaps=0;seq128_grid=0;
     seq128_pattern=p;
     moving--;
 }
 
-/* ---- the working copy on the eMMC (step 4b) ----
- * The stock writes its state image at every power-off; its handler (400bcf7a)
- * then gets a hook (400bd3fa) for ours, with the same 32 KiB writer
- * (400bce58: a block number, a source). In the gap (docs/SEQ-128-STEPS-
- * FEASIBILITY.md), from ZONE: two table records, then two copies of every
- * slot, 32 KiB each. At power-off, each slot whose steps 65..128 differ from
- * its copy on the eMMC (by CRC) goes to its other copy, 31 at most (with the
- * table, 1 MiB); then the table, with each slot's copy and CRC, goes to the
- * record the last one is not in. A cut on the way leaves the last table and
- * the copies it names whole. At boot the newer valid table is read, and each
- * slot whose copy has its CRC. Nothing is written in the zone before one
- * scan has found it blank, or while it holds a table of ours. */
+/* ---- the store on the eMMC (steps 4b and 4c) ----
+ * In the gap (docs/SEQ-128-STEPS-FEASIBILITY.md), from 03500000:
+ *   03500000  the working table: two records of 32 KiB
+ *   03510000  the working copy: two copies of 64 KiB of each pattern's record
+ *   04510000  the catalog: two records of 32 KiB
+ *   04520000  the project files, in blocks of 32 KiB, up to 0f000000
+ * A record of two is written where the newer valid one is not, so a cut
+ * leaves the one before whole. Nothing is written before one scan has found
+ * the store blank (0.9's zone, where its table is, counts as ours); a block
+ * of the files' area that is not blank then is never used.
+ *
+ * The working table names a project file (the one last saved or loaded) and
+ * says, for each pattern, where its record is: nowhere (no steps 65..128),
+ * in that file, or in one of its two working copies, with its CRC. At
+ * power-off (the stock's handler, 400bcf7a, gives us a hook at 400bd3fa, and
+ * its 32 KiB writer, 400bce58) each record that differs from it goes to its
+ * other working copy, 1 MiB at most, then the table. While running, more
+ * than DRAIN_AT records waiting are written one a tick, so a power-off has
+ * at most that many. At boot the newer valid table is read, then each
+ * record from where it says, if its CRC agrees.
+ *
+ * A project save (core 2.17, host API 28: 40 {slot, result}) writes a file
+ * for that slot in free blocks: a header block (for each pattern, a CRC of
+ * its encoded steps 1..64 as saved, and its record's place, size and CRC),
+ * then the records packed; then the catalog names it and the working table
+ * names it. A load (41 {slot, 1}) reads the file the catalog names for the
+ * slot; a pattern whose steps 1..64 are not the ones it was saved with (the
+ * slot saved without the module, cleared, pasted over) opens with 64 steps.
+ * NEW PROJECT (27) clears every record. */
 #define fw_chunk ((void (*)(u32,const void *))0x400bce58u)
-#define ZONE 0x03500000u
 #define CHUNK 0x8000u
-#define TABLE_AT(i) (ZONE+CHUNK*(i))
-#define DISK_SLOT(s,c) (ZONE+2u*CHUNK+CHUNK*(2u*(s)+(c)))
-#define ZONE_END DISK_SLOT(SLOTS,0)
-#define CAP 31u                         /* slots per power-off: 1 MiB with the table */
-#define STAGE ((u8 *)PATS+0x2000u)      /* 32 KiB: a slot on its way, or a scan */
-#define REC_MAGIC 0x53313238u           /* "S128" */
-struct rec {u32 magic,version,seq,size;struct pat pats[128];u8 cur[SLOTS];u8 pad[3];u32 crc_of[SLOTS];u32 crc;};
-#define REC ((struct rec *)(STAGE+CHUNK))   /* 32 KiB */
-#define REC_BYTES ((sizeof(struct rec)+511u)&~511u)
-#define SLOT_BYTES ((SLOT_SIZE+511u)&~511u)
-enum {ZONE_UNKNOWN,ZONE_SCAN,ZONE_OURS,ZONE_NO};
+#define STORE 0x03500000u
+#define TABLE_AT(i) (STORE+CHUNK*(i))
+#define DISK_PAT(k,c) (STORE+0x10000u+0x10000u*(2u*(k)+(c)))
+#define CAT_AT(i) (STORE+0x1010000u+CHUNK*(i))
+#define BLK0 (STORE+0x1020000u)
+#define STORE_END 0x0f000000u
+#define NBLK ((STORE_END-BLK0)/CHUNK)
+#define BLK(b) (BLK0+CHUNK*(b))
+#define OLD_END 0x04fa0000u             /* 0.9's zone */
+#define BUDGET 32u                      /* chunks per power-off: 1 MiB */
+#define DRAIN_AT 12u
+#define BUF ((u8 *)ST_HIGH_RAM_SEQ128_FILE)
+#define STAGE BUF                       /* 64 KiB: reads, the scan, a file on its way */
+#define PACKED (BUF+0x10000u)           /* 64 KiB: a record packed */
+#define CATBUF (BUF+0x20000u)
+#define TABBUF (BUF+0x28000u)
+#define HEADBUF (BUF+0x30000u)
+#define PROJECT_IMG ((const u8 *)0x40653514u)   /* the working project container */
+#define ENCODED(k) (PROJECT_IMG+0x200u+0x5c00u*(k))
+#define ENCODED_SIZE 0x5c00u
+#define TAB_MAGIC 0x53313238u           /* "S128" */
+#define CAT_MAGIC 0x53313243u           /* "S12C" */
+#define FILE_MAGIC 0x53313250u          /* "S12P" */
+enum {W_NONE,W_BASE,W_WORK0,W_WORK1};
+struct wtab {u32 magic,version,seq,size,base_slot,base_seq;u8 where[128];u32 crc_of[128];u32 crc;};
+struct cent {u16 start,blocks;u32 seq,bytes;};
+struct cat {u32 magic,version,seq,size;struct cent ent[128];u8 usable[(NBLK+7u)/8u];u32 crc;};
+struct fhead {u32 magic,version,seq,slot,bytes,count,size;u32 print[128],off[128],len[128],rcrc[128];u32 crc;};
+#define BYTES(t) ((sizeof(t)+511u)&~511u)
+enum {STORE_UNKNOWN,STORE_SCAN,STORE_OURS,STORE_NO};
 static const struct st_machine_host_api *host;
-static u32 zone,scan_at,seq,restored,wrote;
-static u8 cur[SLOTS];
-static u32 crc_of[SLOTS],crc_tab[256];
+u32 store,scan_at,old_ours,restored,wrote,wseq,base_slot=NONE32,base_seq,pending_save,busy;  /* read by the tests */
+static u8 where[128];
+static u32 crc_of[128],crc_tab[256];
+u32 file_saves,file_loads,file_dropped,file_error,drained;
 static void crc_init(void)
 {
     u32 i,j,c;
     for(i=0;i<256;i++){c=i;for(j=0;j<8;j++)c=(c>>1)^((0u-(c&1u))&0xedb88320u);crc_tab[i]=c;}
 }
-static u32 crc(const u8 *p,u32 n)
-{
-    u32 c=0xffffffffu;
-    while(n--)c=crc_tab[(c^*p++)&0xffu]^(c>>8);
-    return ~c;
-}
+static u32 crc_run(u32 c,const u8 *p,u32 n){while(n--)c=crc_tab[(c^*p++)&0xffu]^(c>>8);return c;}
+static u32 crc(const u8 *p,u32 n){return ~crc_run(0xffffffffu,p,n);}
+static u32 sum(const void *rec,const u32 *crc_field){return crc((const u8 *)rec,(u32)((const u8 *)crc_field-(const u8 *)rec));}
 static int card_read(u32 byte,u32 n,void *to)
 {
     const struct st_storage_io *io=host?host->storage:0;
     if(!io || !io->read || !io->sectors || !io->sectors())return -1;
     return io->read(byte>>9,n,to);
 }
-static u32 rec_ok(const struct rec *r)
+static int card_write(u32 byte,u32 n,const void *from)
 {
-    u32 k,t;
-    if(r->magic!=REC_MAGIC || r->version!=1u || r->size!=sizeof *r ||
-       crc((const u8 *)r,(u32)((const u8 *)&r->crc-(const u8 *)r))!=r->crc)return 0;
-    for(k=0;k<128;k++)for(t=0;t<12;t++)
-        if(r->pats[k].want[t]>128u || (r->pats[k].slot[t]>=SLOTS && r->pats[k].slot[t]!=NONE))return 0;
-    return 1;
-}
-/* First tick: the newer valid table, and the slots it names. */
-static void restore(void)
-{
-    struct rec *r=REC;u32 i,k,t,s,best=2,got=0;
-    restored=1;
-    for(i=0;i<2;i++){
-        if(card_read(TABLE_AT(i),REC_BYTES,STAGE) || !rec_ok((const struct rec *)STAGE))continue;
-        if(best==2 || (int)(((const struct rec *)STAGE)->seq-r->seq)>0){copy((u8 *)r,STAGE,sizeof *r);best=i;}
-    }
-    if(best==2){zone=host && host->storage?ZONE_SCAN:ZONE_NO;scan_at=ZONE;return;}
-    zone=ZONE_OURS;seq=r->seq;
-    for(s=0;s<SLOTS;s++){cur[s]=r->cur[s]&1u;crc_of[s]=r->crc_of[s];}
-    for(k=0;k<128;k++)for(t=0;t<12;t++){
-        PATS[k].want[t]=r->pats[k].want[t];PATS[k].slot[t]=r->pats[k].slot[t];
-        if((s=PATS[k].slot[t])==NONE)continue;
-        if(!card_read(DISK_SLOT(s,cur[s]),SLOT_BYTES,STAGE) && crc(STAGE,SLOT_SIZE)==crc_of[s]){
-            copy(SLOT(s),STAGE,SLOT_SIZE);got++;}
-        else{PATS[k].want[t]=0;PATS[k].slot[t]=NONE;}   /* its copy is gone: steps 1..64 only */
-    }
-    (void)got;
+    const struct st_storage_io *io=host?host->storage:0;
+    if(!io || !io->write || !io->sectors || !io->sectors())return -1;
+    return io->write(byte>>9,n,from);
 }
 static u32 blank(const u8 *p,u32 n)
 {
@@ -564,45 +639,294 @@ static u32 blank(const u8 *p,u32 n)
     for(i=1;i<n;i++)if(p[i]!=v)return 0;
     return 1;
 }
-/* No table yet: the zone is ours only once every chunk of it reads blank. */
-static void scan_tick(void)
+/* PackBits: 0..127 n+1 literals, 128..255 n-125 copies of one byte (3..130). */
+static u32 pack(const u8 *s,u32 n,u8 *d,u32 room)
 {
-    if(zone!=ZONE_SCAN)return;
-    if(card_read(scan_at,CHUNK,STAGE) || !blank(STAGE,CHUNK)){zone=ZONE_NO;return;}
-    scan_at+=CHUNK;
-    if(scan_at>=ZONE_END){zone=ZONE_OURS;seq=0;}
+    u32 i=0,o=0,r,l;
+    while(i<n){
+        for(r=1;i+r<n && r<130u && s[i+r]==s[i];r++);
+        if(r>=3){if(o+2>room)return 0;d[o++]=(u8)(r+125u);d[o++]=s[i];i+=r;continue;}
+        for(l=0;i+l<n && l<128u;l++)if(i+l+2<n && s[i+l]==s[i+l+1] && s[i+l]==s[i+l+2])break;
+        if(o+1+l>room)return 0;
+        d[o++]=(u8)(l-1u);copy(d+o,s+i,l);o+=l;i+=l;
+    }
+    return o;
+}
+static u32 unpack(const u8 *s,u32 n,u8 *d,u32 room)   /* the bytes made, 0 if it does not fit */
+{
+    u32 i=0,o=0,c,r;
+    while(i<n){
+        c=s[i++];
+        if(c<128u){r=c+1u;if(i+r>n || o+r>room)return 0;copy(d+o,s+i,r);i+=r;o+=r;}
+        else{r=c-125u;if(i>=n || o+r>room)return 0;while(r--)d[o++]=s[i];i++;}
+    }
+    return o;
+}
+
+/* ---- the working table and the catalog ---- */
+static u32 tab_ok(const u8 *p)
+{
+    const struct wtab *w=(const struct wtab *)p;u32 k;
+    if(w->magic!=TAB_MAGIC || w->version!=2u || w->size!=sizeof *w || sum(w,&w->crc)!=w->crc)return 0;
+    if(w->base_slot>=128u && w->base_slot!=NONE32)return 0;
+    for(k=0;k<128;k++)if(w->where[k]>W_WORK1)return 0;
+    return 1;
+}
+static u32 cat_ok(const u8 *p)
+{
+    const struct cat *c=(const struct cat *)p;u32 k;
+    if(c->magic!=CAT_MAGIC || c->version!=1u || c->size!=sizeof *c || sum(c,&c->crc)!=c->crc)return 0;
+    for(k=0;k<128;k++)if((u32)c->ent[k].start+c->ent[k].blocks>NBLK)return 0;
+    return 1;
+}
+/* The newer valid record of two into `into`; 2 if neither. */
+static u32 pick(u32 a0,u32 a1,u32 n,u32 (*ok)(const u8 *),u8 *into)
+{
+    u32 i,best=2,bs=0;
+    for(i=0;i<2;i++){
+        if(card_read(i?a1:a0,n,STAGE) || !ok(STAGE))continue;
+        if(best==2 || (int)(((const u32 *)STAGE)[2]-bs)>0){copy(into,STAGE,n);best=i;bs=((const u32 *)STAGE)[2];}
+    }
+    return best;
+}
+static void tab_fill(void)
+{
+    struct wtab *w=(struct wtab *)TABBUF;u32 k;
+    w->magic=TAB_MAGIC;w->version=2;w->seq=++wseq;w->size=sizeof *w;
+    w->base_slot=base_slot;w->base_seq=base_seq;
+    for(k=0;k<128;k++){w->where[k]=where[k];w->crc_of[k]=crc_of[k];}
+    w->crc=sum(w,&w->crc);
+}
+static int tab_write(void){tab_fill();return card_write(TABLE_AT(wseq&1u),BYTES(struct wtab),TABBUF);}
+static int cat_write(void)
+{
+    struct cat *c=(struct cat *)CATBUF;
+    c->seq++;c->crc=sum(c,&c->crc);
+    return card_write(CAT_AT(c->seq&1u),BYTES(struct cat),CATBUF);
+}
+/* Every record as it is now is where the table says. */
+static void all_at(u32 w)
+{
+    u32 k;
+    for(k=0;k<128;k++){where[k]=(u8)(PREC(k)->has?w:W_NONE);crc_of[k]=rec_crc[k];}
+}
+
+/* ---- the working copy ---- */
+static u32 chunks_of(u32 k){return (PREC(k)->bytes+CHUNK-1u)/CHUNK;}
+static void work_put(u32 k,u32 at_powerdown)
+{
+    u32 c=where[k]==W_WORK0?1u:0u,i;   /* the copy it is not in */
+    if(!PREC(k)->has){where[k]=W_NONE;crc_of[k]=rec_crc[k];return;}
+    if(at_powerdown)
+        for(i=0;i<chunks_of(k);i++)fw_chunk((DISK_PAT(k,c)+CHUNK*i)>>9,(const u8 *)PREC(k)+CHUNK*i);
+    else if(card_write(DISK_PAT(k,c),(PREC(k)->bytes+511u)&~511u,PREC(k))){file_error=4;return;}
+    where[k]=(u8)(W_WORK0+c);crc_of[k]=rec_crc[k];
+}
+static u32 work_get(u32 k,u32 c)
+{
+    u32 n;
+    if(card_read(DISK_PAT(k,c),512,STAGE))return 0;
+    n=((const struct prec *)STAGE)->bytes;
+    if(n<REC_HEAD || n>REC_ROOM || card_read(DISK_PAT(k,c),(n+511u)&~511u,PREC(k)))return 0;
+    return rec_valid(PREC(k));
+}
+static void gather(void)                /* the playing pattern's record, from wherever its halves are */
+{
+    if(seq128_pattern && !moving)rec_put(index_of(seq128_pattern));
 }
 /* Called by the power-off handler, interrupts masked, after the stock's
  * image: no allocation, no UI call. */
-static void gather(void)                 /* the playing pattern's halves, wherever they are */
-{
-    u32 t;
-    if(seq128_pattern && !moving){
-        struct pat *e=&PATS[index_of(seq128_pattern)];
-        for(t=0;t<12;t++)if(e->slot[t]!=NONE)
-            slot_put(e->slot[t],seq128_live_half[t]?(const u8 *)seq128_pattern:S,t);
-    }
-}
 void seq128_powerdown(void)
 {
-    struct rec *r=REC;u32 k,t,s,c,n=0;
-    if(zone!=ZONE_OURS)return;
+    u32 k,n=0;
+    if(store!=STORE_OURS || busy)return;
     gather();
-    for(k=0;k<128;k++)for(t=0;t<12;t++){
-        if((s=PATS[k].slot[t])>=SLOTS || n>=CAP)continue;
-        c=crc(SLOT(s),SLOT_SIZE);
-        if(c==crc_of[s])continue;
-        copy(STAGE,SLOT(s),SLOT_SIZE);
-        fw_chunk(DISK_SLOT(s,cur[s]^1u)>>9,STAGE);
-        cur[s]^=1u;crc_of[s]=c;n++;
+    for(k=0;k<128;k++){
+        if(k==flux || rec_crc[k]==crc_of[k])continue;
+        if(PREC(k)->has && n+chunks_of(k)>BUDGET)continue;
+        if(PREC(k)->has)n+=chunks_of(k);
+        work_put(k,1);
     }
-    r->magic=REC_MAGIC;r->version=1;r->seq=++seq;r->size=sizeof *r;
-    copy((u8 *)r->pats,(const u8 *)PATS,sizeof r->pats);
-    for(s=0;s<SLOTS;s++){r->cur[s]=cur[s];r->crc_of[s]=crc_of[s];}
-    r->pad[0]=r->pad[1]=r->pad[2]=0;
-    r->crc=crc((const u8 *)r,(u32)((const u8 *)&r->crc-(const u8 *)r));
-    fw_chunk(TABLE_AT(seq&1u)>>9,r);
+    tab_fill();
+    fw_chunk(TABLE_AT(wseq&1u)>>9,TABBUF);
     wrote=n+1u;
+}
+/* While running: more than DRAIN_AT records waiting, one goes now. */
+static void drain(void)
+{
+    u32 k,n=0,p=seq128_pattern?index_of(seq128_pattern):128u;
+    if(store!=STORE_OURS)return;
+    for(k=0;k<128;k++)if(k!=p && rec_crc[k]!=crc_of[k])n++;
+    if(n<=DRAIN_AT)return;
+    for(k=0;k<128;k++)if(k!=p && rec_crc[k]!=crc_of[k]){
+        busy++;work_put(k,0);if(tab_write())file_error=5;busy--;
+        drained++;return;
+    }
+}
+
+/* ---- the project files ---- */
+static u32 taken(u32 b)
+{
+    const struct cat *c=(const struct cat *)CATBUF;u32 k;
+    for(k=0;k<128;k++)if(c->ent[k].blocks && b>=c->ent[k].start && b<(u32)c->ent[k].start+c->ent[k].blocks)return 1;
+    return 0;
+}
+static u32 alloc(u32 need)              /* the first free run of `need` blocks */
+{
+    const struct cat *c=(const struct cat *)CATBUF;u32 b,run=0;
+    for(b=0;b<NBLK;b++){
+        if(!((c->usable[b>>3]>>(b&7u))&1u) || taken(b)){run=0;continue;}
+        if(++run==need)return b+1u-need;
+    }
+    return NONE32;
+}
+static u32 file_head(u32 slot)
+{
+    const struct cent *e=&((const struct cat *)CATBUF)->ent[slot];const struct fhead *h=(const struct fhead *)HEADBUF;
+    if(!e->blocks || card_read(BLK(e->start),BYTES(struct fhead),HEADBUF))return 0;
+    return h->magic==FILE_MAGIC && h->version==2u && h->size==sizeof *h && h->slot==slot && h->seq==e->seq &&
+           h->bytes==e->bytes && sum(h,&h->crc)==h->crc;
+}
+static u32 file_rec(u32 slot,u32 k)     /* pattern k's record from the file in HEADBUF */
+{
+    const struct cent *e=&((const struct cat *)CATBUF)->ent[slot];const struct fhead *h=(const struct fhead *)HEADBUF;
+    u32 at,first,n;
+    if(!h->len[k] || h->off[k]>h->bytes || h->len[k]>h->bytes-h->off[k])return 0;
+    at=BLK(e->start+1u)+h->off[k];first=at&~511u;n=((at+h->len[k]+511u)&~511u)-first;
+    if(n>0x10000u || card_read(first,n,STAGE))return 0;
+    n=unpack(STAGE+(at-first),h->len[k],(u8 *)PREC(k),REC_ROOM);
+    return n>=REC_HEAD && n==PREC(k)->bytes && rec_valid(PREC(k)) && rec_sum(k)==h->rcrc[k];
+}
+static void save_project(u32 slot)
+{
+    struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;
+    u32 k,i,n,m,start,upper=0,pos=0,fill=0,b=0;
+    if(slot>=128u)return;
+    if(store==STORE_SCAN){pending_save=slot+1u;return;}
+    if(store!=STORE_OURS)return;
+    busy++;
+    gather();
+    for(k=0;k<128;k++)if(PREC(k)->has)upper+=PREC(k)->bytes+PREC(k)->bytes/128u+2u;
+    if((start=alloc(1u+(upper+CHUNK-1u)/CHUNK))==NONE32){file_error=1;busy--;return;}   /* full */
+    for(i=0;i<sizeof *h;i++)HEADBUF[i]=0;
+    for(k=0;k<128;k++){
+        if(!PREC(k)->has)continue;
+        n=pack((const u8 *)PREC(k),PREC(k)->bytes,PACKED,0x10000u);
+        h->print[k]=crc(ENCODED(k),ENCODED_SIZE);h->off[k]=pos;h->len[k]=n;h->rcrc[k]=rec_crc[k];h->count++;
+        for(i=0;i<n;i+=m){
+            m=n-i<CHUNK-fill?n-i:CHUNK-fill;
+            copy(STAGE+fill,PACKED+i,m);fill+=m;
+            if(fill==CHUNK){if(card_write(BLK(start+1u+b),CHUNK,STAGE)){file_error=2;busy--;return;}b++;fill=0;}
+        }
+        pos+=n;
+    }
+    if(fill){
+        for(i=fill;i<((fill+511u)&~511u);i++)STAGE[i]=0;
+        if(card_write(BLK(start+1u+b),(fill+511u)&~511u,STAGE)){file_error=2;busy--;return;}
+        b++;
+    }
+    h->magic=FILE_MAGIC;h->version=2;h->seq=c->seq+1u;h->slot=slot;h->bytes=pos;h->size=sizeof *h;
+    h->crc=sum(h,&h->crc);
+    if(card_write(BLK(start),BYTES(struct fhead),HEADBUF)){file_error=2;busy--;return;}
+    c->ent[slot].start=(u16)start;c->ent[slot].blocks=(u16)(1u+b);c->ent[slot].seq=h->seq;c->ent[slot].bytes=pos;
+    if(cat_write()){file_error=3;busy--;return;}
+    base_slot=slot;base_seq=h->seq;
+    all_at(W_BASE);
+    if(tab_write())file_error=5;
+    file_saves++;
+    busy--;
+}
+/* The steps 65..128 of the project before go: no swap, the live patterns
+ * are the new project's already. */
+static void forget(void)
+{
+    u32 t,sr=seq128_lock();
+    for(t=0;t<12;t++){
+        if(seq128_len[t]){back_to_64(STEP_AT,t);back_to_64(LAST_AT,t);back_to_64(LOOP_AT,t);}
+        seq128_len[t]=0;seq128_live_half[t]=0;route(t,0,0);route(t,1,0);
+    }
+    seq128_pattern=0;bank=0;entered=0;
+    seq128_unlock(sr);
+    table_clear();
+}
+static void load_project(u32 slot)
+{
+    const struct fhead *h=(const struct fhead *)HEADBUF;u32 k;
+    busy++;
+    forget();
+    base_slot=NONE32;base_seq=0;
+    if(store==STORE_OURS && slot<128u && file_head(slot)){
+        for(k=0;k<128;k++){
+            if(!h->len[k])continue;
+            if(!file_rec(slot,k) || h->print[k]!=crc(ENCODED(k),ENCODED_SIZE)){rec_empty(k);file_dropped++;}
+            else rec_crc[k]=rec_sum(k);
+        }
+        base_slot=slot;base_seq=h->seq;file_loads++;
+    }
+    all_at(W_BASE);
+    if(store==STORE_OURS && tab_write())file_error=5;
+    busy--;
+}
+static void new_project(void)
+{
+    busy++;
+    forget();
+    base_slot=NONE32;base_seq=0;all_at(W_NONE);
+    if(store==STORE_OURS && tab_write())file_error=5;
+    busy--;
+}
+
+/* ---- boot ---- */
+/* First tick: the catalog, the newer valid working table, and each record
+ * where it says. No catalog: the scan first. */
+static void restore(void)
+{
+    const struct wtab *w=(const struct wtab *)TABBUF;struct cat *c=(struct cat *)CATBUF;u32 k,i,ok,have;
+    restored=1;
+    if(!host || !host->storage){store=STORE_NO;return;}
+    if(pick(CAT_AT(0),CAT_AT(1),BYTES(struct cat),cat_ok,CATBUF)==2){
+        for(i=0;i<2;i++)if(!card_read(TABLE_AT(i),512,STAGE) && ((const u32 *)STAGE)[0]==TAB_MAGIC)old_ours=1;
+        for(i=0;i<sizeof *c;i++)CATBUF[i]=0;
+        store=STORE_SCAN;scan_at=STORE;
+        return;
+    }
+    store=STORE_OURS;
+    if(pick(TABLE_AT(0),TABLE_AT(1),BYTES(struct wtab),tab_ok,TABBUF)==2)return;
+    busy++;
+    wseq=w->seq;base_slot=w->base_slot;base_seq=w->base_seq;
+    have=base_slot<128u && file_head(base_slot);
+    for(k=0;k<128;k++){
+        ok=0;
+        if(w->where[k]==W_BASE)ok=have && file_rec(base_slot,k);
+        else if(w->where[k]>=W_WORK0)ok=work_get(k,w->where[k]-W_WORK0);
+        if(ok)rec_crc[k]=rec_sum(k);
+        if(!ok || rec_crc[k]!=w->crc_of[k]){rec_empty(k);where[k]=W_NONE;crc_of[k]=rec_crc[k];continue;}
+        where[k]=w->where[k];crc_of[k]=w->crc_of[k];
+    }
+    busy--;
+}
+/* 64 KiB a tick. The working table, copies and catalog must read blank (or
+ * be 0.9's); the files' blocks that do are the ones the files may use. */
+static void scan_tick(void)
+{
+    struct cat *c=(struct cat *)CATBUF;u32 i,at,clean,b;
+    if(store!=STORE_SCAN)return;
+    if(card_read(scan_at,2u*CHUNK,STAGE)){store=STORE_NO;return;}
+    for(i=0;i<2;i++){
+        at=scan_at+CHUNK*i;
+        clean=(old_ours && at<OLD_END) || blank(STAGE+CHUNK*i,CHUNK);
+        if(at<BLK0){if(!clean){store=STORE_NO;return;}}
+        else if(clean){b=(at-BLK0)/CHUNK;c->usable[b>>3]|=(u8)(1u<<(b&7u));}
+    }
+    scan_at+=2u*CHUNK;
+    if(scan_at<STORE_END)return;
+    c->magic=CAT_MAGIC;c->version=1;c->seq=0;c->size=sizeof *c;
+    if(cat_write()){store=STORE_NO;return;}
+    store=STORE_OURS;wseq=0;
+    all_at(W_NONE);
+    for(i=0;i<128;i++)if(PREC(i)->has)crc_of[i]=~rec_crc[i];   /* edited during the scan: to be written */
+    if(tab_write())file_error=5;
+    if(pending_save){i=pending_save-1u;pending_save=0;save_project(i);}
 }
 /* Every UI tick: the UI's sites in once; the playing pattern followed; S
  * follows the live pattern's settings; a view on a track that is not a 128
@@ -628,156 +952,12 @@ static void follow(void)
 }
 
 /* ---- events ---- */
-/* ---- the project file (step 4c) ----
- * Core 2.17 (host API 28) tells providers after a project save {slot,
- * result} (40) and load {slot, 1} (41); NEW PROJECT is 27. Each of the 128
- * project slots has two copies of 640 KiB in the gap from PROJ_BASE: a
- * header sector (sequence, slot, payload size and CRC) and the payload: the
- * table, a CRC of each pattern's encoded steps 1..64 as saved, and each
- * track's steps 65..128, packed. A save writes the copy the newer valid one
- * is not in, payload first, header last. A load takes the newer valid copy;
- * a pattern whose steps 1..64 are not the ones it was saved with (the slot
- * saved without the module, cleared, pasted over) opens with 64 steps. A
- * copy is written only if it holds our header or reads blank. */
-#define PROJ_BASE 0x05000000u
-#define PROJ_STRIDE 0x140000u
-#define PROJ_COPY 0xa0000u
-#define PROJ_AT(slot,c) (PROJ_BASE+PROJ_STRIDE*(slot)+PROJ_COPY*(c))
-#define FILE_BUF ((u8 *)ST_HIGH_RAM_SEQ128_FILE)
-#define FILE_MAGIC 0x53313250u          /* "S12P" */
-#define PROJECT_IMG ((const u8 *)0x40653514u)   /* the working project container */
-#define ENCODED(k) (PROJECT_IMG+0x200u+0x5c00u*(k))
-#define ENCODED_SIZE 0x5c00u
-struct fhead {u32 magic,version,seq,slot,bytes,payload_crc,count,crc;};
-struct fbody {struct pat pats[128];u32 print[128];};
-u32 file_saves,file_loads,file_dropped,file_error;      /* read by the tests */
-static int card_write(u32 byte,u32 n,const void *from)
-{
-    const struct st_storage_io *io=host?host->storage:0;
-    if(!io || !io->write || !io->sectors || !io->sectors())return -1;
-    return io->write(byte>>9,n,from);
-}
-/* PackBits: 0..127 n+1 literals, 128..255 n-125 copies of one byte (3..130). */
-static u32 pack(const u8 *s,u32 n,u8 *d,u32 room)
-{
-    u32 i=0,o=0,r,l;
-    while(i<n){
-        for(r=1;i+r<n && r<130u && s[i+r]==s[i];r++);
-        if(r>=3){if(o+2>room)return 0;d[o++]=(u8)(r+125u);d[o++]=s[i];i+=r;continue;}
-        for(l=0;i+l<n && l<128u;l++)if(i+l+2<n && s[i+l]==s[i+l+1] && s[i+l]==s[i+l+2])break;
-        if(o+1+l>room)return 0;
-        d[o++]=(u8)(l-1u);copy(d+o,s+i,l);o+=l;i+=l;
-    }
-    return o;
-}
-static u32 unpack(const u8 *s,u32 n,u8 *d,u32 want)
-{
-    u32 i=0,o=0,c,r;
-    while(i<n){
-        c=s[i++];
-        if(c<128u){r=c+1u;if(i+r>n || o+r>want)return 0;copy(d+o,s+i,r);i+=r;o+=r;}
-        else{r=c-125u;if(i>=n || o+r>want)return 0;while(r--)d[o++]=s[i];i++;}
-    }
-    return o==want;
-}
-static u32 head_ok(const struct fhead *h,u32 slot)
-{
-    return h->magic==FILE_MAGIC && h->version==1u && h->slot==slot && h->bytes>=sizeof(struct fbody) &&
-           h->bytes<=PROJ_COPY-512u && crc((const u8 *)h,(u32)((const u8 *)&h->crc-(const u8 *)h))==h->crc;
-}
-/* The newer valid copy's header in FILE_BUF; 2 if neither. */
-static u32 newest(u32 slot,u32 *seq_out)
-{
-    u32 c,best=2,bs=0;struct fhead *h=(struct fhead *)FILE_BUF;
-    for(c=0;c<2;c++){
-        if(card_read(PROJ_AT(slot,c),512,FILE_BUF) || !head_ok(h,slot))continue;
-        if(best==2 || (int)(h->seq-bs)>0){best=c;bs=h->seq;}
-    }
-    *seq_out=bs;
-    return best;
-}
-/* Ours (our header, whole or not) or blank: may be written. */
-static u32 writable(u32 at)
-{
-    u32 o;
-    if(card_read(at,512,STAGE))return 0;
-    if(((const struct fhead *)STAGE)->magic==FILE_MAGIC)return 1;
-    for(o=0;o<PROJ_COPY;o+=CHUNK)if(card_read(at+o,CHUNK,STAGE) || !blank(STAGE,CHUNK))return 0;
-    return 1;
-}
-static void save_project(u32 slot)
-{
-    struct fhead *h=(struct fhead *)FILE_BUF;struct fbody *b=(struct fbody *)(FILE_BUF+512u);
-    u8 *p=(u8 *)(b+1),*end=FILE_BUF+PROJ_COPY;u32 k,t,s,n,count=0,c,last;
-    if(slot>=128u)return;
-    gather();
-    c=newest(slot,&last);c=c==2?0:c^1u;
-    if(!writable(PROJ_AT(slot,c))){file_error=1;return;}
-    copy((u8 *)b->pats,(const u8 *)PATS,sizeof b->pats);
-    for(k=0;k<128;k++){
-        b->print[k]=0;
-        for(t=0;t<12;t++)if(PATS[k].slot[t]<SLOTS){b->print[k]=crc(ENCODED(k),ENCODED_SIZE);break;}
-        for(t=0;t<12;t++){
-            if((s=PATS[k].slot[t])>=SLOTS)continue;
-            n=end-p>8u?pack(SLOT(s),SLOT_SIZE,p+4,(u32)(end-p)-8u):0;
-            if(!n){b->pats[k].slot[t]=NONE;b->pats[k].want[t]=0;file_dropped++;continue;}   /* no room */
-            p[0]=(u8)(n>>24);p[1]=(u8)(n>>16);p[2]=(u8)(n>>8);p[3]=(u8)n;
-            p+=4u+((n+3u)&~3u);count++;
-        }
-    }
-    h->magic=FILE_MAGIC;h->version=1;h->seq=last+1u;h->slot=slot;
-    h->bytes=(u32)(p-(FILE_BUF+512u));h->count=count;
-    h->payload_crc=crc(FILE_BUF+512u,h->bytes);
-    h->crc=crc((const u8 *)h,(u32)((const u8 *)&h->crc-(const u8 *)h));
-    for(n=sizeof *h;n<512u;n++)FILE_BUF[n]=0;
-    if(card_write(PROJ_AT(slot,c)+512u,(h->bytes+511u)&~511u,FILE_BUF+512u) ||
-       card_write(PROJ_AT(slot,c),512,FILE_BUF)){file_error=2;return;}
-    file_saves++;
-}
-/* The steps 65..128 of the project before go: no swap, the live patterns
- * are the new project's already. */
-static void forget(void)
-{
-    u32 t,sr=seq128_lock();
-    for(t=0;t<12;t++){
-        if(seq128_len[t]){back_to_64(STEP_AT,t);back_to_64(LAST_AT,t);back_to_64(LOOP_AT,t);}
-        seq128_len[t]=0;seq128_live_half[t]=0;route(t,0,0);route(t,1,0);
-    }
-    seq128_pattern=0;bank=0;entered=0;
-    seq128_unlock(sr);
-    table_clear();
-}
-static void load_project(u32 slot)
-{
-    struct fhead *h=(struct fhead *)FILE_BUF;struct fbody *b=(struct fbody *)(FILE_BUF+512u);
-    const u8 *p=(const u8 *)(b+1),*end;u32 k,t,s,n,c,seqn,ok;
-    forget();
-    if(slot>=128u || (c=newest(slot,&seqn))==2)return;
-    if(card_read(PROJ_AT(slot,c),512,FILE_BUF) ||
-       card_read(PROJ_AT(slot,c)+512u,(h->bytes+511u)&~511u,FILE_BUF+512u) ||
-       crc(FILE_BUF+512u,h->bytes)!=h->payload_crc){file_error=3;return;}
-    end=FILE_BUF+512u+h->bytes;
-    for(k=0;k<128;k++){
-        ok=!b->print[k] || b->print[k]==crc(ENCODED(k),ENCODED_SIZE);
-        for(t=0;t<12;t++){
-            if(b->pats[k].slot[t]>=SLOTS)continue;
-            if(end-p<4)return;
-            n=(u32)p[0]<<24|(u32)p[1]<<16|(u32)p[2]<<8|p[3];
-            if(n>(u32)(end-p)-4u)return;
-            if(ok && (!b->pats[k].want[t] || (b->pats[k].want[t]>64u && b->pats[k].want[t]<=128u)) && (s=slot_new())!=NONE &&
-               unpack(p+4,n,SLOT(s),SLOT_SIZE)){PATS[k].want[t]=b->pats[k].want[t];PATS[k].slot[t]=(u16)s;}
-            else if(ok)file_dropped++;
-            p+=4u+((n+3u)&~3u);
-        }
-    }
-    file_loads++;
-}
 static int proto_query(u32 query,u32 *args,void *result,u32 *value)
 {
     (void)result;(void)value;
     if(query==40u && args && (args[1]&255u))save_project(args[0]);
     else if(query==41u && args)load_project(args[0]);
-    else if(query==27u && args && args[0]==(u32)PROJECT_IMG)forget();
+    else if(query==27u && args && args[0]==(u32)PROJECT_IMG)new_project();
     return 0;
 }
 
@@ -786,6 +966,7 @@ static void proto_tick(void *ctrl)
     (void)ctrl;
     if(!restored)restore();
     scan_tick();
+    drain();
     follow();
 }
 static int proto_initialize(const struct st_smz_api *api)

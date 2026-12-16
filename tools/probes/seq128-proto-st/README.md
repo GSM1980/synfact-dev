@@ -1,41 +1,76 @@
 # 128-step editing prototype (seq128-proto-st)
 
-Test only: never in a release bank. OS 1.42, core 2.16.
+Test only: never in a release bank. OS 1.42, core 2.17.
 
-Steps 3 and 4a of the work order in
+Steps 3 and 4 of the work order in
 [docs/SEQ-128-STEPS-FEASIBILITY.md](../../../docs/SEQ-128-STEPS-FEASIBILITY.md).
 There is no setting: with the module in the bank, a track of the playing
 pattern can be 65..128 steps long, and its steps 65..128 are edited on pages
 5..8 with the stock editor. Every pattern keeps its own steps 65..128 in RAM
-across pattern changes, and in a working copy on the eMMC that the
-power-off writes after the stock's own state (step 4b), so a power-off
-without saving keeps them as the stock keeps steps 1..64, and in a file
-per project slot, saved and loaded with the project (step 4c, core 2.17).
-The stock keeps and saves steps 1..64 as always.
+across pattern changes, in a working copy on the eMMC that the power-off
+writes after the stock's own state (step 4b), so a power-off without saving
+keeps them as the stock keeps steps 1..64, and in a file per project, saved
+and loaded with the project (step 4c, core 2.17). Nothing is capped below
+the stock: every track of all 128 patterns may be 128 steps long. The stock
+keeps and saves steps 1..64 as always.
 
-## The working copy (step 4b)
+## The store on the eMMC (steps 4b and 4c)
 
-In the eMMC gap from `03500000`: two table records (32 KiB each), then two
-copies of each of the 425 slots (32 KiB each), up to `04fa0000`.
+In the eMMC gap (`03400200..0f400000`, measured blank but for one leftover
+of the October study firmwares at `0e400000`):
 
+| from | what |
+|---|---|
+| `03500000` | the working table, two records of 32 KiB |
+| `03510000` | the working copy: two copies of 64 KiB of each pattern's record (16 MiB) |
+| `04510000` | the catalog, two records of 32 KiB |
+| `04520000` | the project files, in blocks of 32 KiB, up to `0f000000` (5468 blocks, 171 MiB) |
+
+A record of two is always written where the newer valid one is not, so a
+cut leaves the one before whole.
+
+- **The first time.** At the first tick with no catalog, the UI task reads
+  all of the store, 64 KiB a tick (about a minute). The tables, copies and
+  catalog must read blank (or be 0.9's zone, `03500000..04fa0000`, where
+  0.9's table is); a block of the files' area that does not read blank is
+  marked in the catalog and never used. A project save during the scan is
+  written when it ends.
+- **The working table** names a project file (the one last saved or
+  loaded) and says, for each pattern, where its record is: nowhere, in that
+  file, or in one of its two working copies, with its CRC.
 - **Power-off.** The stock's power-off handler writes its state image, then
   the hook at `400bd3fa` runs with interrupts masked. The playing pattern's
-  steps 65..128 go to their slots, from wherever they are now (not while a
-  swap or a pattern change is on its way). Each slot whose CRC differs from
-  its copy on the eMMC is written to its other copy, 31 at most (1 MiB with
-  the table; the rest go at the next power-off and keep their last copy).
-  Then the table (lengths, slots, each slot's copy and CRC, a sequence
-  number) goes to the record the last one is not in. The writer is the
-  stock's own (`400bce58`). A cut on the way leaves the last table and the
-  copies it names whole.
-- **Boot.** At the first tick the newer valid table is read (magic, size,
-  CRC, sane entries), then each slot it names; a slot whose copy does not
-  have its CRC is dropped (that track plays steps 1..64).
-- **The first time.** Nothing is written in the zone until it holds a table
-  of ours, or one pass of the UI task has read all of it (32 KiB a tick)
-  and found it blank. Anything else in it: the working copy stays off.
+  record is made from wherever its halves are (not while a swap or a pattern
+  change is on its way); each record that differs from where the table says
+  goes to its other working copy, 1 MiB at most, with the stock's own writer
+  (`400bce58`); then the table.
+- **While running,** more than 12 records waiting (other patterns than the
+  playing one) are written one a tick, so a power-off has at most that many.
+- **Boot.** At the first tick the newer valid table is read, then each
+  record from the file or the copy it names; one whose CRC disagrees is
+  dropped (that pattern plays 64 steps).
+- **Project save** (core 2.17, host API 28: notification 40 `{slot,
+  result}`). A file for that slot goes to the first free run of blocks: a
+  header block (for each pattern, a CRC of its encoded steps 1..64 as saved
+  in the working project at `40653514 + 200h + 5C00h × k`, and its record's
+  place, packed size and CRC), then the records, packed (PackBits). Then the
+  catalog names it (the file before stays until then), then the working
+  table. With no free run big enough the save writes nothing (the stock's
+  save is done; the working copy keeps steps 65..128).
+- **Project load** (41 `{slot, 1}`). The steps 65..128 of the project before
+  go (no swap: the live patterns are the new project's); the file the
+  catalog names for the slot is read; a pattern whose steps 1..64 are not
+  the ones it was saved with (the slot saved without the module, cleared,
+  pasted over) opens with 64 steps.
+- **NEW PROJECT** (27): every record is cleared.
 
-## Use
+**Space.** A record holds a pattern's tracks past 64: each takes 1104 B and
+128 B per lock column with a lock. A normal 128-step pattern takes a few KB;
+12 tracks with 158 lanes, 33 KB. Packed, a project's file is its records;
+the 171 MiB hold every project in normal use, and about 40 with all 128
+patterns at 128 steps and 158 lanes per half.
+
+## Use## Use
 
 - **Scale menu, per track:** the active track's length goes on past 64, up
   to 128, when the pattern is in per-track scale mode and its master length
@@ -49,8 +84,8 @@ copies of each of the 425 slots (32 KiB each), up to `04fa0000`.
   plays. Leaving per-track mode, or a master length that does not fit,
   makes the tracks play 64 steps; they go back to their lengths when it
   fits again.
-- **Playhead** uses the same sequencer sites: while it has a track out of
-  FORWARD, a length past 64 stops at 64.
+- **Playhead** works with them: its order runs over the track's length,
+  through the step service (`mods/seqstep-st`), then the half.
 - **PAGE** steps through the pages the active track has, 1..8.
 - **PAGE + TRIG 1..8** jumps to that page. PAGE + TRIG 9..12 is still the
   stock Page Loop of pages 1..4.
@@ -82,13 +117,15 @@ Every UI tick S takes the live pattern's track settings, the pattern header
 and the bytes between the track blocks and the locks, which the sequencer
 reads beside a half.
 
-S belongs to the playing pattern. A table in the third shadow's room
-(right after T) gives each of the 128 patterns the length each track asks
-for and the slot that keeps its steps 65..128: 425 slots of 2848h bytes in
-`ST_HIGH_RAM_SEQ128_SLOTS` (about 35 patterns with every track past 64).
-When another pattern plays, S goes back to its slots and the new one's come
-in; a counter past 64 goes on from the same step of the first half. The
-table is cleared at boot.
+S belongs to the playing pattern. Each of the 128 patterns has a record of
+8400h bytes in `ST_HIGH_RAM_SEQ128_SLOTS`: the length each track asks for,
+which tracks have steps 65..128, and each such track: its block bytes, its
+71 lane flags, a map of the lock columns kept and those columns (64 steps
+each). A column with no lock on any step is not kept and reads FFFFh, so
+the record is exact; 12 tracks with 158 lanes fit. When another pattern
+plays, S goes back to its record and the new one's comes in; a counter past
+64 goes on from the same step of the first half. The records are cleared at
+boot, then read from the eMMC.
 
 ## What it changes
 
@@ -123,15 +160,13 @@ The stock image only ever holds steps 1..64:
 
 - **Needs core 2.17** (host API 28) for the project file; on an older core
   only the working copy works, and it belongs to the unit, not the project.
-- **Project copy/paste** in the project manager does not take the file: a
-  pasted project opens with 64 steps (its patterns' steps 1..64 are not the
-  ones the file at that slot was saved with, or there is none). Transfer's
+- **Project copy/paste and clear** in the project manager do not take the
+  file: a pasted project opens with 64 steps (its patterns' steps 1..64 are
+  not the ones the file at that slot was saved with, or there is none), and
+  a cleared slot's file stays until the slot is saved again. Transfer's
   `.stprj` carries steps 1..64 only.
-- **Space.** A copy holds 640 KiB: the tracks are packed (PackBits), a
-  normal track takes 1-3 KB; a save that does not fit keeps the tracks that
-  do and opens the others with 64 steps. Project slot 119's area holds a
-  leftover of the October study firmwares (`0e400000`): it is not written
-  until that is erased.
+- **First boot after 0.9:** 0.9's working copy is not read; pages 5..8 of
+  the working project start again.
 - **Pattern mode** (one length for the pattern) stops at 64; per-track mode
   only.
 - **LFO3 and ARP locks** (state-st's own lanes) are not split: on pages 5..8
@@ -141,27 +176,9 @@ The stock image only ever holds steps 1..64:
 - **Copy, clear and Page Loop of a whole pattern** act on the half in the
   live pattern only; a copied pattern does not take the other's steps
   65..128.
-- The lane limit (79) counts the half shown, not both.
+- The lane limit is still the stock's 79, counted on the half shown; 158
+  per 64 steps is next.
 - The page LEDs show 4 pages on pages 5..8 even when the track has fewer.
-
-## The project file (step 4c)
-
-Core 2.17 (host API 28) notifies providers after a project save
-`{slot, result}` (40) and after a project load `{slot, 1}` (41); NEW PROJECT
-is 27. From `05000000` each of the 128 project slots has two copies of
-640 KiB (`05000000 + 140000h × slot + A0000h × copy`, up to `0f000000`).
-
-- **Save.** The playing pattern's halves go to their slots; the payload is
-  the pattern table, a CRC of each pattern's encoded steps 1..64 in the
-  working project (`40653514 + 200h + 5C00h × k`), and each track's steps
-  65..128, packed. It goes to the copy the newer valid one is not in, payload
-  first, header (sequence, slot, size, CRC) last. A copy is written only if
-  it holds our header or reads blank.
-- **Load.** The steps 65..128 of the project before go (no swap: the live
-  patterns are the new project's). The newer valid copy is read; a pattern
-  whose steps 1..64 do not have the CRC it was saved with opens with 64
-  steps; the others get their slots and lengths back.
-- **NEW PROJECT.** Everything goes, as on a load without a file.
 
 ## Test
 
@@ -186,4 +203,11 @@ callees answered by Python. It checks:
   update is skipped, a compress and an encode see steps 1..64, a decode
   leaves steps 65..128 in S;
 - leaving per-track mode and back; another pattern with its own steps
-  65..128, and back.
+  65..128, and back;
+- the records: exact columns, a room that holds 158 lanes, checks;
+- the store: the scan, foreign data, 0.9's zone, a save during the scan;
+- the working copy: power-off (A/B, the budget, interrupted UI work),
+  draining while running, boot (cuts, CRCs);
+- the project files: catalog, free blocks (the file before kept until the
+  catalog names the new one), save, load, NEW PROJECT, changed patterns, a
+  torn header, no room.

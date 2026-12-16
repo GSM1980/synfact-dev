@@ -623,6 +623,34 @@ solo se escribe si tiene nuestra cabecera o está en blanco; la ranura 119
 coincide con el resto de octubre en `0e400000` y no se escribe hasta
 borrarlo. Copiar y pegar proyectos en el gestor no lleva el fichero.
 
+**0.11, sin topes por debajo del stock (sin probar en la unidad).** La 0.10
+limitaba a 425 pistas en RAM y 640 KiB por proyecto; el stock deja que las
+1.536 pistas de un proyecto (128 patrones × 12) tengan 128 pasos, y eso es
+lo que respeta ahora:
+
+- **RAM:** un registro de 8400h B por patrón, los 128 (4,1 MiB en
+  `ST_HIGH_RAM_SEQ128_SLOTS`): las longitudes, qué pistas tienen pasos
+  65–128 y, por cada una, sus bytes de bloque, sus 71 marcas de carril y
+  solo las columnas de locks que tienen algún lock (64 pasos × 2 B). Es
+  exacto (una columna sin locks se lee FFFFh) y caben 12 pistas con 158
+  carriles.
+- **eMMC:** un almacén compartido con catálogo A/B. `03500000` tabla de
+  trabajo (A/B), `03510000` copia de trabajo (dos copias de 64 KiB por
+  patrón, 16 MiB), `04510000` catálogo (A/B), `04520000..0f000000` ficheros
+  de proyecto en bloques de 32 KiB (171 MiB). Cada proyecto ocupa lo que
+  usa; un guardado escribe en bloques libres y el fichero anterior sigue
+  hasta que el catálogo nombra el nuevo. La primera vez se lee todo el
+  almacén (un minuto); un bloque que no esté en blanco (el resto de octubre
+  en `0e400000`) no se usa nunca.
+- **Copia de trabajo:** la tabla nombra el fichero cargado o guardado y,
+  por patrón, dónde está su registro (fichero o copia A/B) con su CRC. Al
+  apagar se escriben los registros cambiados (1 MiB como mucho); con más
+  de 12 pendientes, se van escribiendo mientras funciona.
+
+Correción a lo que dije de espacio: los carriles 80–158 de los pasos 1–64
+irán en la cola de 5C00h del propio patrón en el proyecto stock (donde ya
+van los de LFO3/ARP), no en nuestro fichero.
+
 La prueba en Unicorn pasa: los sitios de la UI entran en el primer tick y
 ninguno si uno no es stock; los del secuenciador solo con una pista de más
 de 64 (y no si están ocupados); las negativas por modo y maestra; la copia

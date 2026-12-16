@@ -47,8 +47,8 @@ SHADOW = 0x45dd0000
 STEP, LAST, LOOP = 0x43bd83fc, 0x43bd8416, 0x43bd853c
 NOW = 0x43bd8430
 T_IMG = SHADOW + SIZE
-TAB = SHADOW + 2 * SIZE      # the pattern table: want[12], slot[12] (u16) per pattern
-SLOTS_AT, SLOT_SIZE = 0x47420000, 0x2848
+RECS, REC_ROOM = 0x47420000, 0x8400   # each pattern's record: bytes, has, want[12], pad, tracks
+REC = lambda k: RECS + REC_ROOM * k
 LOCKS, LOCKS_SIZE = 0x3bc5, 0x2447
 KIT = 0x41ad6134 + 2 * 0x1618  # live kit 2: Playhead's modes for pattern P
 FAKE = 0x47c00000            # the fake app, view, pattern object and its vtable
@@ -65,12 +65,18 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x400b0c30: (0x4eb9, 0x400a, 0x8264), 0x400b0e72: (0x4eb9, 0x400a, 0x8264),
          0x40019e38: (0x4eb9, 0x400a, 0x80c0), 0x400aeea2: (0x4eba, 0x921c, 0x486a, 0x5c00),
          0x400bd3fa: (0x223c, 0xf0f0, 0xf0f0)}
-ZONE, CHUNK = 0x03500000, 0x8000
-DISK_SLOT = lambda s, c: ZONE + 2 * CHUNK + CHUNK * (2 * s + c)
-ZONE_END = DISK_SLOT(425, 0)
+STORE, CHUNK, STORE_END = 0x03500000, 0x8000, 0x0f000000
+TABLE_AT = lambda i: STORE + CHUNK * i
+DISK_PAT = lambda k, c: STORE + 0x10000 + 0x10000 * (2 * k + c)
+CAT_AT = lambda i: STORE + 0x1010000 + CHUNK * i
+BLK0 = STORE + 0x1020000
+NBLK = (STORE_END - BLK0) // CHUNK
+BLK = lambda b: BLK0 + CHUNK * b
+BUF = 0x45e40000
+STAGE, CATBUF, TABBUF, HEADBUF = BUF, BUF + 0x20000, BUF + 0x28000, BUF + 0x30000
+USABLE = CATBUF + 16 + 12 * 128
 IO = API + 0x200                 # the core's storage io: read, write, sectors
 READ, SECTORS, WRITE = API + 0x300, API + 0x310, API + 0x320
-PROJ_AT = lambda slot, c: 0x05000000 + 0x140000 * slot + 0xa0000 * c
 PROJECT_IMG = 0x40653514
 ARGS = API + 0x400
 KEPT = (UC_M68K_REG_D2, UC_M68K_REG_D3, UC_M68K_REG_D5, UC_M68K_REG_D6, UC_M68K_REG_A2, UC_M68K_REG_A3,
@@ -131,7 +137,8 @@ class Proto:
         self.w32(smz, 1); self.w32(smz + 4, ui)
         self.w32(ui, 6); self.w32(ui + 40, host)
         self.w32(host, 12)
-        self.u.mem_write(TAB, b'\x5a' * 128 * 36)      # DDR is not cleared at boot
+        for k in range(128):                           # DDR is not cleared at boot
+            self.u.mem_write(REC(k), b'\x5a' * 64)
         assert self.call('proto_initialize', smz) == 0
 
     def ret(self, value):
@@ -319,190 +326,235 @@ def fill_half(p, img, t, rnd):
 
 
 class Disk:
-    """The eMMC gap as the core's io reads it and the power-off writer writes it."""
+    """The eMMC gap as the core's io reads and writes it, and the power-off writer."""
 
     def __init__(self, p):
         self.p, self.data, self.writes = p, {}, []
         arg = lambda i: p.r32(p.u.reg_read(UC_M68K_REG_A7) + 4 + 4 * i)
         p.w32(IO, READ); p.w32(IO + 4, WRITE); p.w32(IO + 8, SECTORS)
-        p.hooks[WRITE] = lambda: (self.write(arg(0) * 512, bytes(p.u.mem_read(arg(2), arg(1))), chunked=False), p.ret(0))
+        p.hooks[WRITE] = lambda: (self.write(arg(0) * 512, bytes(p.u.mem_read(arg(2), arg(1)))), p.ret(0))
         p.w32(API + 0x80 + 4, IO)
         p.hooks[READ] = lambda: (p.u.mem_write(arg(2), self.read(arg(0) * 512, arg(1))), p.ret(0))
         p.hooks[SECTORS] = lambda: p.ret(0x1d5a000)
-        p.hooks[0x400bce58] = lambda: (self.write(arg(0) * 512, bytes(p.u.mem_read(arg(1), CHUNK))), p.ret(0))
+        p.hooks[0x400bce58] = lambda: (self.write(arg(0) * 512, bytes(p.u.mem_read(arg(1), CHUNK)), True), p.ret(0))
 
     def read(self, at, n):
         return b''.join(self.data.get(a, b'\0' * 512) for a in range(at, at + n, 512))
 
-    def write(self, at, data, chunked=True):
-        if chunked:
-            assert ZONE <= at and at + len(data) <= ZONE_END and not at % CHUNK, hex(at)
-        else:
-            assert PROJ_AT(0, 0) <= at and at + len(data) <= PROJ_AT(128, 0) and not at % 512, hex(at)
+    def write(self, at, data, chunk=False):
+        assert STORE <= at and at + len(data) <= STORE_END and not at % (CHUNK if chunk else 512), hex(at)
         self.writes.append(at)
         for i in range(0, len(data), 512):
             self.data[at + i] = data[i:i + 512]
 
 
-def working_copy(p, symbols):
-    """Step 4b: the slots and the table at power-off, read back at boot."""
-    slot_ram = lambda s: bytes(p.u.mem_read(SLOTS_AT + SLOT_SIZE * s, SLOT_SIZE))
-    tab = lambda: bytes(p.u.mem_read(TAB, 128 * 36))
-    used = sorted({p.r16(TAB + 36 * k + 12 + 2 * t) for k in range(128) for t in range(12)} - {0xffff})
-    assert used == [0, 1, 2], used
+def mkrec(rnd, cols, wants=None):
+    """A record: one track per entry of `cols` (its number of lock columns)."""
+    body, has, want = b'', 0, [0] * 12
+    for t, n in enumerate(cols):
+        has |= 1 << t
+        want[t] = (wants or {}).get(t, 0)
+        m = sum(1 << c for c in range(n)).to_bytes(9, 'little')
+        body += bytes(rnd.randrange(256) for _ in range(0x400)) + bytes(71) + m
+        body += bytes(rnd.randrange(255) for _ in range(128 * n))
+    return struct.pack('>IH', 20 + len(body), has) + bytes(want) + b'\0\0' + body
+
+
+def store_tests(p, symbols):
+    """Steps 4b and 4c: the working copy, the catalog and the project files."""
+    import random
+    rnd = random.Random(4)
     disk = Disk(p)
-    assert p.var('zone') == 0
+    var = p.var
+    w32 = lambda n, v: p.w32(symbols[n], v)
+    where = lambda k: p.r8(symbols['where'] + k)
+    rec_crc = lambda k: p.r32(symbols['rec_crc'] + 4 * k)
+    rec = lambda k: bytes(p.u.mem_read(REC(k), p.r32(REC(k))))
+    records = lambda: {k: rec(k) for k in range(128) if p.r16(REC(k) + 4)}
+    usable = lambda b: (p.r8(USABLE + b // 8) >> (b % 8)) & 1
+    ent = lambda k: struct.unpack('>HHII', bytes(p.u.mem_read(CATBUF + 16 + 12 * k, 12)))
+    query = lambda q, *a: (p.u.mem_write(ARGS, b''.join(struct.pack('>I', v) for v in a)),
+                           p.call('proto_query', q, ARGS, 0, 0))
+
+    def put(k, data):                                  # a record as the UI leaves it
+        p.u.mem_write(REC(k), data)
+        assert p.call('rec_valid', REC(k)) == 1
+        p.w32(symbols['rec_crc'] + 4 * k, p.call('rec_sum', k))
+
+    def boot():
+        p.call('table_clear')
+        w32('restored', 0); w32('store', 0)
+        p.call('restore')
+
+    def pats():
+        return [a for a in disk.writes if DISK_PAT(0, 0) <= a < CAT_AT(0)]
+
+    assert var('store') == 0
     # The power-off site goes in with the UI's and keeps the registers.
     assert p.r16(0x400bd3fa) == 0x4ef9
     out, base = p.run(0x400bd3fa, {0x400bd400}, {UC_M68K_REG_D0: 0x10101010})
     assert out[UC_M68K_REG_D1] == 0xf0f0f0f0 and not disk.writes and out[UC_M68K_REG_A7] == out['sp0']
     for r in (UC_M68K_REG_D0, UC_M68K_REG_A0, UC_M68K_REG_A1) + KEPT:
         assert out[r] == base[r], r
-    # No table: the zone is scanned; something not blank in it: never written.
-    disk.data[ZONE_END - CHUNK + 512] = b'\1' + b'\0' * 511
-    p.call('restore')
-    assert p.var('zone') == 1 and p.var('scan_at') == ZONE
-    p.w32(symbols['scan_at'], ZONE_END - CHUNK)
-    p.call('scan_tick')
-    assert p.var('zone') == 3
-    p.call('seq128_powerdown')
-    assert not disk.writes
-    # Blank: ours. Each slot to its other copy, then the table.
-    disk.data.clear()
-    p.w32(symbols['zone'], 1); p.w32(symbols['scan_at'], ZONE_END - CHUNK)
-    p.call('scan_tick')
-    assert p.var('zone') == 2
-    p.call('seq128_powerdown')
-    assert disk.writes == [DISK_SLOT(0, 1), DISK_SLOT(1, 1), DISK_SLOT(2, 1), ZONE + CHUNK], [hex(a) for a in disk.writes]
-    for s in used:
-        assert disk.read(DISK_SLOT(s, 1), SLOT_SIZE + 0x1b8)[:SLOT_SIZE] == slot_ram(s)
-    first = {s: slot_ram(s) for s in used}
-    # Nothing changed: the table only, in the other record.
-    disk.writes.clear(); p.call('seq128_powerdown')
-    assert disk.writes == [ZONE]
-    # One slot changed: it alone, to its other copy.
-    p.w8(SLOTS_AT + SLOT_SIZE + 5, p.r8(SLOTS_AT + SLOT_SIZE + 5) ^ 0xff)
-    disk.writes.clear(); p.call('seq128_powerdown')
-    assert disk.writes == [DISK_SLOT(1, 0), ZONE + CHUNK]
-    second = {s: slot_ram(s) for s in used}
-    table = tab()
+    for k in range(128):                               # each pattern's encoded steps 1..64
+        p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * k, bytes([k]) * 64)
 
-    def boot():
-        p.call('table_clear')
-        for s in used:
-            p.u.mem_write(SLOTS_AT + SLOT_SIZE * s, b'\0' * SLOT_SIZE)
-        for name in ('zone', 'seq', 'restored', 'scan_at'):
-            p.w32(symbols[name], 0)
-        p.u.mem_write(symbols['cur'], b'\0' * 425)
-        p.u.mem_write(symbols['crc_of'], b'\0' * 1700)
-        p.call('restore')
-    boot()
-    assert p.var('zone') == 2 and p.var('seq') == 3 and tab() == table
-    assert {s: slot_ram(s) for s in used} == second
-    # A cut in the last table: the one before it, and the copies it names.
-    rec = ZONE + CHUNK
-    disk.data[rec + 512] = bytes(b ^ 0x55 for b in disk.data[rec + 512])
-    boot()
-    assert p.var('seq') == 2 and {s: slot_ram(s) for s in used} == first
-    # A copy that is not what its table says: that track back to steps 1..64.
-    disk.data[DISK_SLOT(2, 1)] = b'\7' * 512
-    boot()
-    assert p.r16(TAB + 36 * 5 + 12) == 0xffff and p.r8(TAB + 36 * 5) == 0
-    assert slot_ram(0) == first[0] and slot_ram(1) == first[1]
-    # (The table loaded was seq 2, record 0: the next goes to record 1.)
-    # The cap: 31 changed slots a power-off; the rest go at the next one and
-    # keep their last copy until then.
-    for i in range(40):
-        k, t = 20 + i // 12, i % 12
-        p.w8(TAB + 36 * k + t, 128); p.w16(TAB + 36 * k + 12 + 2 * t, 10 + i)
-        p.u.mem_write(SLOTS_AT + SLOT_SIZE * (10 + i), bytes([i + 1]) * SLOT_SIZE)
-    disk.writes.clear(); p.call('seq128_powerdown')
-    assert disk.writes == [DISK_SLOT(10 + i, 1) for i in range(31)] + [ZONE + CHUNK]
-    disk.writes.clear(); p.call('seq128_powerdown')
-    assert disk.writes == [DISK_SLOT(10 + i, 1) for i in range(31, 40)] + [ZONE]
-    # Halves on their way (a swap, a pattern change): the playing pattern's
-    # slots are not gathered from the live images.
-    st = symbols['st_steps_pattern']
-    p.w32(st, P); p.w8(symbols['seq128_live_half'], 1)
-    p.w32(symbols['moving'], 1)
-    disk.writes.clear(); p.call('seq128_powerdown')
-    assert disk.writes == [ZONE + CHUNK] and slot_ram(0) == first[0]
-    p.w32(symbols['moving'], 0)
-
-
-def project_file(p, symbols):
-    """Step 4c: steps 65..128 saved with the project's slot, loaded with it."""
-    import random
-    rnd = random.Random(4)
-    disk = Disk(p)
-    table = lambda: [(k, t, p.r8(TAB + 36 * k + t), p.r16(TAB + 36 * k + 12 + 2 * t))
-                     for k in range(128) for t in range(12) if p.r16(TAB + 36 * k + 12 + 2 * t) != 0xffff]
-    content = lambda: {(k, t): (w, bytes(p.u.mem_read(SLOTS_AT + SLOT_SIZE * sl, SLOT_SIZE)))
-                       for k, t, w, sl in table()}
-    query = lambda q, *a: (p.u.mem_write(ARGS, b''.join(struct.pack('>I', v) for v in a)),
-                           p.call('proto_query', q, ARGS, 0, 0))
-    var = lambda n: p.var(n)
-    # PackBits round trips: random bytes, runs, the edges.
-    for data in (bytes(rnd.randrange(256) for _ in range(300)), b'\0' * SLOT_SIZE, b'ab' * 200 + b'\5' * 131,
+    # Records: each track's block, flags, the columns with a lock; the rest reads FFFFh.
+    p.call('gather')
+    assert sorted(records()) == [2, 5] and p.r16(REC(2) + 4) == 3 and p.r16(REC(5) + 4) == 1
+    lk = SHADOW + LOCKS + LOCKS_SIZE * 2               # a sparse track: two columns with a lock
+    p.u.mem_write(lk, b'\xff' * LOCKS_SIZE); p.u.mem_write(lk + 0x2400, bytes(71))
+    p.w8(lk + 0x2400 + 3, 1); p.w16(lk + 144 * 9 + 2 * 3, 0x1234); p.w16(lk + 144 * 63 + 2 * 71, 0x0042)
+    p.u.mem_write(STAGE, bytes(0x8000))
+    n = p.call('track_pack', STAGE, 0x8000, SHADOW, 2)
+    assert n == 0x450 + 2 * 128 and bytes(p.u.mem_read(STAGE + 0x447, 9)) == bytes([8, 0, 0, 0, 0, 0, 0, 0, 0x80])
+    before = half(p, SHADOW, 2)
+    p.u.mem_write(lk, bytes(LOCKS_SIZE))
+    assert p.call('track_unpack', SHADOW, 2, STAGE, n) == n and half(p, SHADOW, 2) == before
+    assert p.call('track_pack', STAGE, 0x400, SHADOW, 2) == 0 and p.call('track_unpack', SHADOW, 2, STAGE, n - 1) == 0
+    # Its room: 12 tracks of 158 lanes fit; a record past the room drops columns, counted.
+    big = mkrec(rnd, [14] * 2 + [13] * 10)              # 158 lanes in 12 tracks
+    assert len(big) <= REC_ROOM
+    p.u.mem_write(REC(40), big); assert p.call('rec_valid', REC(40)) == 1
+    p.w32(REC(40), len(big) - 1); assert p.call('rec_valid', REC(40)) == 0
+    p.u.mem_write(REC(40), mkrec(rnd, [1], {0: 64})); assert p.call('rec_valid', REC(40)) == 0   # 64 is not past 64
+    p.call('rec_empty', 40)
+    # PackBits round trips.
+    for data in (bytes(rnd.randrange(256) for _ in range(300)), b'\0' * 9000, b'ab' * 200 + b'\5' * 131,
                  bytes([7]) * 2 + bytes([9]) * 3 + b'x'):
         p.u.mem_write(FAKE + 0x1000, data)
         n = p.call('pack', FAKE + 0x1000, len(data), FAKE + 0x8000, 0x4000)
         assert 0 < n <= len(data) + len(data) // 128 + 1
-        assert p.call('unpack', FAKE + 0x8000, n, FAKE + 0x10000, len(data)) == 1
+        assert p.call('unpack', FAKE + 0x8000, n, FAKE + 0x10000, len(data)) == len(data)
         assert bytes(p.u.mem_read(FAKE + 0x10000, len(data))) == data
         assert p.call('unpack', FAKE + 0x8000, n, FAKE + 0x10000, len(data) - 1) == 0
-    assert p.call('pack', FAKE + 0x1000, 64, FAKE + 0x8000, 10) == 0
-    # Some patterns' encoded steps 1..64 in the working project.
-    for k in range(128):
-        p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * k, bytes([k]) * 64)
-    p.u.mem_write(SLOTS_AT + SLOT_SIZE * 11, bytes(rnd.randrange(256) for _ in range(SLOT_SIZE)))
-    p.call('gather')                                   # what a save takes of the playing pattern
-    saved, saved_table = content(), table()
-    assert len(saved) > 30
-    # A failed native save: nothing. A save: copy 0, header last.
-    query(40, 3, 0)
+
+    # No catalog: the store is scanned first; nothing is written, a save waits.
+    p.call('restore')
+    assert var('store') == 1 and var('scan_at') == STORE and not var('old_ours')
+    p.call('seq128_powerdown'); query(40, 3, 1)
+    assert not disk.writes and var('pending_save') == 4
+    # Something not blank where the tables, copies or catalog go: no store.
+    disk.data[STORE + 0x30000 + 512] = b'\1' * 512
+    w32('scan_at', STORE + 0x30000); p.call('scan_tick')
+    assert var('store') == 3
+    # 0.9's zone, where its table is, is ours.
+    w32('store', 1); w32('old_ours', 1); w32('scan_at', STORE + 0x30000); p.call('scan_tick')
+    assert var('store') == 1 and var('scan_at') == STORE + 0x40000
+    w32('old_ours', 0); del disk.data[STORE + 0x30000 + 512]
+    # In the files' area, a block not blank is never used.
+    disk.data[BLK(1) + 1024] = b'SAMP' + bytes(508)
+    w32('scan_at', BLK(0)); p.call('scan_tick')
+    assert usable(0) and not usable(1)
+    p.u.mem_write(USABLE, b'\xff' * ((NBLK + 7) // 8)); p.w8(USABLE, 0xfd)    # as if all of it was read
+    # The last 64 KiB: the catalog, the table, then the save that waited.
+    saved = records()
+    w32('scan_at', STORE_END - 0x10000); p.call('scan_tick')
+    assert var('store') == 2 and var('pending_save') == 0 and var('file_saves') == 1
+    assert disk.writes[:2] == [CAT_AT(1), TABLE_AT(1)] and disk.writes[-2:] == [CAT_AT(0), TABLE_AT(0)]
+    start, blocks, fseq, fbytes = ent(3)
+    assert start == 2 and blocks == 2 and BLK(2) in disk.writes and var('base_slot') == 3
+    assert all(where(k) == (1 if k in saved else 0) for k in range(128))
+
+    # Power-off, nothing changed: the table only. Interrupted UI work: nothing.
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert disk.writes == [TABLE_AT(1)]
+    w32('busy', 1); disk.writes.clear(); p.call('seq128_powerdown'); w32('busy', 0)
     assert not disk.writes
+    # An edit of P's steps 65..128 (the playing pattern is 9): its record to
+    # working copy 0, then copy 1.
+    assert var('st_steps_pattern') == PATTERNS + 9 * SIZE
+    edit = lambda k, x: put(k, rec(k)[:27] + bytes([rec(k)[27] ^ x]) + rec(k)[28:])
+    edit(2, 0xff)
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert disk.writes == [DISK_PAT(2, 0), TABLE_AT(0)] and where(2) == 2
+    assert disk.read(DISK_PAT(2, 0), (len(rec(2)) + 511) & ~511)[:len(rec(2))] == rec(2)
+    edit(2, 0x0f)
+    w32('flux', 2); w32('moving', 1)                   # the UI was writing P's record
+    disk.writes.clear(); p.call('seq128_powerdown'); w32('flux', 0xffffffff); w32('moving', 0)
+    assert disk.writes == [TABLE_AT(1)]                # the record being written is left
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert disk.writes == [DISK_PAT(2, 1), TABLE_AT(0)] and where(2) == 3
+    # Boot: P from its working copy, Q from the file.
+    saved = records()
+    boot()
+    assert records() == saved and where(2) == 3 and where(5) == 1 and var('base_slot') == 3
+    # A copy whose CRC disagrees: that pattern opens with 64 steps, the others come back.
+    a = DISK_PAT(2, 1) + 512; good = disk.data[a]
+    disk.data[a] = bytes([good[0] ^ 1]) + good[1:]
+    boot()
+    assert sorted(records()) == [5] and where(2) == 0
+    disk.data[a] = good; boot(); assert records() == saved
+    # Two tables: the newer valid one; a cut in it leaves the one before.
+    t0 = disk.data[TABLE_AT(0)]
+    disk.data[TABLE_AT(0)] = bytes([t0[0] ^ 1]) + t0[1:]
+    boot(); assert where(2) == 2 and records()[5] == saved[5]
+    disk.data[TABLE_AT(0)] = t0; boot(); assert records() == saved
+
+    # Many records waiting: 16 of two chunks at most per power-off (1 MiB);
+    # while running, more than 12 waiting go one a tick.
+    two = {k: mkrec(rnd, [13] * 11 + [10]) for k in range(20, 40)}
+    assert all(CHUNK < len(r) <= REC_ROOM for r in two.values())
+    for k, r in two.items():
+        put(k, r)
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert len(pats()) == 32 and disk.writes[-1] in (TABLE_AT(0), TABLE_AT(1))
+    assert sum(where(k) >= 2 for k in two) == 16
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert len(pats()) == 8 and all(where(k) >= 2 for k in two)
+    for k in range(40, 54):
+        put(k, mkrec(rnd, [1]))
+    disk.writes.clear(); p.call('drain')
+    assert disk.writes == [DISK_PAT(40, 0), TABLE_AT(var('wseq') & 1)] and var('drained') == 1
+    p.call('drain'); p.call('drain')
+    assert var('drained') == 2                         # 12 waiting: they wait for the power-off
+    saved = records()
+    boot()
+    assert sorted(records()) == sorted(k for k in saved if k < 41 or k == 5 or k == 41)
+    assert all(records()[k] == saved[k] for k in records())
+
+    # A project save: a new file in free blocks (the old one is kept until
+    # the catalog names the new one), the catalog, the working table.
+    for k in range(20, 54):
+        p.call('rec_empty', k)
+    saved = records()
+    disk.writes.clear(); query(40, 3, 0)
+    assert not disk.writes                             # a failed native save: nothing
     query(40, 3, 1)
-    assert disk.writes[-1] == PROJ_AT(3, 0) and disk.writes[0] == PROJ_AT(3, 0) + 512 and var('file_saves') == 1
-    # Load: the table and every track's steps 65..128 (slots allocated anew).
-    p.call('table_clear')
-    query(41, 3, 1)
-    assert var('file_loads') == 1 and var('st_steps_pattern') == 0
-    got = content()
-    assert sorted(got.items()) == sorted(saved.items()), (sorted(set(saved) ^ set(got)), [kt for kt in saved if kt in got and saved[kt][0] != got[kt][0]], [kt for kt in saved if kt in got and saved[kt][1] != got[kt][1]][:5], var("file_dropped"), var("file_error"))
-    # Another save goes to copy 1; a cut in its header: copy 0 is loaded.
-    p.w8(TAB + 36 * 20, 100)
-    changed = content()
-    disk.writes.clear(); query(40, 3, 1)
-    assert disk.writes[-1] == PROJ_AT(3, 1)
-    query(41, 3, 1)
-    assert content() == changed
-    h = PROJ_AT(3, 1)
-    disk.data[h] = bytes([disk.data[h][0] ^ 1]) + disk.data[h][1:]
-    query(41, 3, 1)
-    assert content() == saved
-    # A pattern whose steps 1..64 changed since (saved without the module,
-    # pasted over): its tracks open with 64 steps; the others load.
-    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 21, b'\xee')
-    query(41, 3, 1)
-    got = content()
-    assert all(k != 21 for k, t in got) and {kt: v for kt, v in saved.items() if kt[0] != 21} == got
-    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 21, bytes([21]))
-    # A slot never saved: no steps 65..128. NEW PROJECT: none either.
-    query(41, 7, 1)
-    assert table() == []
-    query(41, 3, 1); assert content() == saved
-    query(27, PROJECT_IMG); assert table() == [] and var('st_steps_pattern') == 0
+    start2, blocks2, fseq2, _ = ent(3)
+    assert start2 == 4 and fseq2 > fseq and disk.writes[-2:] == [CAT_AT(p.r32(CATBUF + 8) & 1), TABLE_AT(var('wseq') & 1)]
+    assert all(where(k) == (1 if k in saved else 0) for k in range(128))
+    query(40, 7, 1)
+    assert ent(7)[0] == 2                              # the blocks the first file of slot 3 left
+    # Load: the slot's file; NEW PROJECT: nothing; a slot never saved: nothing.
+    query(27, PROJECT_IMG)
+    assert records() == {} and var('base_slot') == 0xffffffff
     query(27, PROJECT_IMG + 4)                         # another project object: not the working one
-    # A copy that holds something not ours is never written.
     query(41, 3, 1)
-    disk.data[PROJ_AT(9, 0) + 0x8000] = b'\1' * 512
-    disk.writes.clear(); query(40, 9, 1)
-    assert not disk.writes and var('file_error') == 1
-    disk.data[PROJ_AT(9, 0)] = struct.pack('>I', 0x53313250) + b'\0' * 508      # our header, even torn: ours
-    query(40, 9, 1)
-    assert disk.writes and disk.writes[-1] == PROJ_AT(9, 0)
-    query(41, 9, 1); assert content() == saved
+    assert records() == saved and var('base_slot') == 3 and var('file_loads') == 1
+    query(41, 9, 1)
+    assert records() == {} and var('base_slot') == 0xffffffff
+    # A pattern whose steps 1..64 are not the ones it was saved with opens with 64 steps.
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, b'\xee')
+    query(41, 3, 1)
+    assert sorted(records()) == [2] and records()[2] == saved[2] and var('file_dropped') == 1
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, bytes([5]))
+    # A file whose header is not whole: nothing from it.
+    h = BLK(ent(3)[0]); good = disk.data[h]
+    disk.data[h] = bytes([good[0] ^ 1]) + good[1:]
+    query(41, 3, 1); assert records() == {}
+    disk.data[h] = good
+    query(41, 3, 1); assert records() == saved
+    # Boot after a load and an edit: the file and the working copy.
+    put(5, mkrec(rnd, [2], {0: 96}))
+    p.call('seq128_powerdown')
+    saved = records()
+    boot(); assert records() == saved and where(5) >= 2 and where(2) == 1
+    # No room: the save leaves the catalog as it was.
+    p.u.mem_write(USABLE, bytes((NBLK + 7) // 8))
+    before = bytes(p.u.mem_read(CATBUF, 2240))
+    disk.writes.clear(); query(40, 11, 1)
+    assert not disk.writes and var('file_error') == 1 and bytes(p.u.mem_read(CATBUF, 2240)) == before
 
 
 def main():
@@ -528,9 +580,9 @@ def main():
     seq_sites = [at for at in SITES][:6]
     ui_sites = [at for at in SITES][6:]
     patched = lambda at: p.r16(at) == (0x4eb9 if SITES[at][0] == 0x4eb9 else 0x4ef9)
-    want = lambda k, t: p.r8(TAB + 36 * k + t)
-    slot = lambda k, t: p.r16(TAB + 36 * k + 12 + 2 * t)
-    assert all(want(k, t) == 0 and slot(k, t) == 0xffff for k in range(128) for t in range(12))
+    want = lambda k, t: p.r8(REC(k) + 6 + t)
+    has = lambda k, t: (p.r16(REC(k) + 4) >> t) & 1
+    assert all(want(k, t) == 0 and not has(k, t) for k in range(128) for t in range(12))
 
     # The UI's sites go in at the first tick, over stock bytes only: one not
     # stock leaves all of them out.
@@ -557,9 +609,9 @@ def main():
     # or a multiple of 128, and only with the sequencer's sites free.
     f.track = 0
     pattern(p, per_track=0); p.call('follow')
-    assert p.call('seq128_len_set', 0, 80) == 80 and slot(2, 0) == 0xffff and not p.var('seq_in')
+    assert p.call('seq128_len_set', 0, 80) == 80 and not has(2, 0) and not p.var('seq_in')
     pattern(p, master=96); p.call('follow')
-    assert p.call('seq128_len_set', 0, 80) == 80 and slot(2, 0) == 0xffff
+    assert p.call('seq128_len_set', 0, 80) == 80 and not has(2, 0)
     pattern(p, master=256); p.call('follow')
     p.code(0x4008cf78, 0x4e71)                         # a step site not stock: the service refuses
     assert p.call('seq128_len_set', 0, 80) == 80 and var8('st_steps_len', 0) == 0 and want(2, 0) == 0
@@ -571,16 +623,16 @@ def main():
 
     # Past 64: a slot, its steps 65..128 start as steps 1..64; the stock gets 64.
     assert p.call('seq128_len_set', 0, 80) == 64 and var8('st_steps_len', 0) == 80 and want(2, 0) == 80
-    assert slot(2, 0) == 0 and half(p, SHADOW, 0) == A[0] and p.var('seq_in')
+    assert has(2, 0) and half(p, SHADOW, 0) == A[0] and p.var('seq_in')
     assert all(patched(at) for at in SITES)
     assert (route(0, 0), route(0, 1)) == (P, SHADOW)
     assert p.call('seq128_len_set', 0, 200) == 64 and var8('st_steps_len', 0) == 128
     assert p.call('seq128_len_set', 0, 100) == 64 and var8('st_steps_len', 0) == 100
     assert p.call('seq128_len_get', 0) == 100 and p.call(0x400d30f0, 0) == 100   # through the site
     f.track = 1
-    assert p.call('seq128_len_set', 0, 128) == 64 and var8('st_steps_len', 1) == 128 and slot(2, 1) == 1
+    assert p.call('seq128_len_set', 0, 128) == 64 and var8('st_steps_len', 1) == 128 and has(2, 1)
     f.track = 2
-    assert p.call('seq128_len_set', 0, 48) == 48 and p.call('seq128_len_get', 0) == 0 and slot(2, 2) == 0xffff
+    assert p.call('seq128_len_set', 0, 48) == 48 and p.call('seq128_len_get', 0) == 0 and not has(2, 2)
     for t in (0, 1):                                  # steps 65..128, distinct from 1..64
         fill_half(p, SHADOW, t, rnd)
     B = {t: half(p, SHADOW, t) for t in (0, 1)}
@@ -775,7 +827,7 @@ def main():
     assert p.call('seq128_len_set', 0, 64) == 64
     assert var8('st_steps_len', 0) == 0 and var8('seq128_live_half', 0) == 0 and route(0, 0) == route(0, 1) == 0
     assert half(p, P, 0) == A[0] and half(p, SHADOW, 0) == B[0] and (p.r8(STEP), p.r8(LAST)) == (6, 5)
-    assert want(2, 0) == 0 and slot(2, 0) == 0
+    assert want(2, 0) == 0 and has(2, 0)
     assert var8('seq128_live_half', 1) == 1                           # track 2 is still on 65..128
     p.call('follow')                                  # the view is on a stock track: pages 1..4
     assert p.var('bank') == 0
@@ -796,14 +848,14 @@ def main():
     p.call('follow')
     assert p.var('st_steps_pattern') == Q and p.var('bank') == 0 and not p.var('seq_in')
     assert half(p, P, 0) == A[0] and half(p, P, 1) == A[1] and p.r8(STEP + 1) == 37
-    assert bytes(p.u.mem_read(SLOTS_AT, 0x3c0)) == B[0][:0x3c0]
+    assert bytes(p.u.mem_read(REC(2) + 20, 0x3c0)) == B[0][:0x3c0]
     assert all(words(at) == SITES[at] for at in seq_sites)
     for t in range(13):
         p.w16(Q + TRACK * t + 0x3c9, 64)
     fill_half(p, Q, 0, rnd)
     QA = half(p, Q, 0)
     f.pattern, f.track = Q, 0
-    assert p.call('seq128_len_set', 0, 128) == 64 and slot(5, 0) == 2 and half(p, SHADOW, 0) == QA
+    assert p.call('seq128_len_set', 0, 128) == 64 and has(5, 0) and half(p, SHADOW, 0) == QA
     fill_half(p, SHADOW, 0, rnd)
     QB = half(p, SHADOW, 0)
     p.w32(NOW, P); f.pattern = P
@@ -828,11 +880,12 @@ def main():
     assert all(patched(at) for at in ui_sites)
     p.w32(NOW, P)
     assert behaviour(p) == stock
-    working_copy(p, symbols)
-    project_file(p, symbols)
-    print('PASS: 128-step prototype 0.10: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
-          'stock image guards, slots across patterns, Playhead orders over 128 steps through the step service, '
-          'the working copy at power-off and boot (CRC, A/B, cuts, cap, foreign zone), the project file (save, load, NEW, cuts, changed patterns, foreign data)')
+    store_tests(p, symbols)
+    print('PASS: 128-step prototype 0.11: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+          'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
+          'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
+          'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, free blocks, '
+          'save, load, NEW, changed patterns, torn header, no room)')
     return 0
 
 
