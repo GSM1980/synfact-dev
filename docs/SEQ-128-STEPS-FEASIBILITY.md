@@ -476,8 +476,12 @@ pueden usar a la vez (cada uno se niega si el otro está puesto).
 La prueba en Unicorn sobre la MAIN stock comprueba que lo no elegido da lo
 mismo que el stock en cada sitio, la mitad B, las negativas y el apagado.
 
-**Medida en la unidad (pendiente):** System info, MAIN media y pico, en el
-mismo proyecto con `128 OFF`, con `TRACKS 1` y con `TRACKS ALL`.
+**Medido en la unidad (2026-12-16):** `TRACKS 1` con `EMPTY` suena 64
+pasos y 64 de silencio; `STEP` llega a 128 y vuelve a 1; `B STEPS` cuenta
+solo en la segunda mitad (el stock prepara todos los pasos, con trig o
+sin él). Con `COPY` suena igual en las dos mitades. **MAIN no cambia de
+forma visible** en System info. Los LEDs de página siguen como en stock
+(páginas 1–4 también mientras suena la mitad B): lo resuelve el paso 3.
 
 ## Riesgos y huecos
 
@@ -634,11 +638,13 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    espejo, hueco, apagado, temporizador; límite de 79 en el código).
 2. Prototipo de reproducción: longitud virtual fija a 128 en una pista, mitad
    B rellena con un patrón de prueba, sin edición ni guardado. Medir MAIN.
-   **Hecho** como `tools/probes/seq128-proto-st` (sección siguiente);
-   falta la medida en la unidad.
+   **Hecho** como `tools/probes/seq128-proto-st` (sección "Prototipo de
+   reproducción"); probado en la unidad el 2026-12-16: suena, y MAIN no
+   cambia de forma visible en System info.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
 4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,
-   copia de trabajo C-a (anillo, disparada por el espejo nativo).
+   copia de trabajo (C-b en el apagado, C-a como desagüe; disparada por la
+   copia de espejo de cada pista).
 5. Bucle de 8 páginas, condiciones, cambio de patrón, canción, grabación en
    vivo.
 6. Doble de carriles en 1–64 (opcional).
