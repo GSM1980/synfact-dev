@@ -1,0 +1,7 @@
+{
+  "id": "acid-gen-st", "version": "0.1.0", "device": "syntakt", "os": "1.42",
+  "title": "ACID GEN", "author": "cursedsound-music", "license": "GPL-2.0-or-later",
+  "description": "An acid line generator on its own TRIG page, after ARP's, for every audio track: it writes and mutates lines of trigs, notes, accents and slides in the pattern's scale, with an undo.",
+  "sources": ["main.c", "gen.c"],
+  "smz_module": {"descriptor": "acid_gen_module"}
+}

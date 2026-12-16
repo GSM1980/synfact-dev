@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * SY ACID's line generator: portable integer C, no state of its own, no
+ * The acid line generator (ACID GEN): portable integer C, no state of its own, no
  * firmware calls. It makes and mutates a line (trig, note, accent, slide per
- * step) that the UI (generate.c) writes to the pattern.
+ * step) that the TRIG page (main.c) writes to the pattern.
  *
  * Inspired by the behaviour of Iftah's "Sting" Max for Live device (density,
  * accent and slide chances, mutation of a running line). Written from
