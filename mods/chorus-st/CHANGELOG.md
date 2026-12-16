@@ -1,10 +1,15 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.2.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.3.
+
+## 1.3.3 (2026-12-16)
+
+- Use native 48 kHz Chorus and disable the FX send in PRE (`8aac510`, 2026-12-16)
 
 ## 1.3.2 (2026-12-16)
 
 - Fix Chorus FX AMP drawing and read sends from the active Kit (`583c026`, 2026-12-16)
+- Changelog: Chorus 1.3.2 (`3f778a1`, 2026-12-16)
 
 ## 1.3.1 (2026-12-16)
 

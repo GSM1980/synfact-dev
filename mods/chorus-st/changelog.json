@@ -1,8 +1,19 @@
 {
   "id": "chorus-st",
   "title": "Chorus",
-  "latest": "1.3.2",
+  "latest": "1.3.3",
   "entries": [
+    {
+      "version": "1.3.3",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "8aac510",
+          "date": "2026-12-16",
+          "subject": "Use native 48 kHz Chorus and disable the FX send in PRE"
+        }
+      ]
+    },
     {
       "version": "1.3.2",
       "date": "2026-12-16",
@@ -11,6 +22,11 @@
           "sha": "583c026",
           "date": "2026-12-16",
           "subject": "Fix Chorus FX AMP drawing and read sends from the active Kit"
+        },
+        {
+          "sha": "3f778a1",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.2"
         }
       ]
     },
