@@ -4,7 +4,9 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.3.0.
 
 ## 1.3.0 (2026-12-15)
 
+- Use the native direct bus for Chorus POST (`c7bf4e6`, 2026-12-16)
 - Route external input and FX track to Chorus (`66891eb`, 2026-12-15)
+- Changelogs: Chorus 1.3.0 and core 2.16.1 (`e26cafa`, 2026-12-15)
 
 ## 1.2.4 (2026-12-15)
 
