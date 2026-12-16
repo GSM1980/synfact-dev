@@ -1,5 +1,22 @@
 # MD MACHINEDRUM for Syntakt (prototype)
 
+## The voice list's encoder takes 8 steps a voice (0.4.2)
+
+Until 0.4.1 the voice list moved one voice for every encoder event, whatever its
+size (`stp_enc_global` in the shared `<syntakt/subtype-picker.h>` used the sign
+of the event's delta), which the owner found too fast on the unit. Since 0.4.2 an
+encoder moves the cursor one voice per 8 raw encoder steps, counted as the
+samplers count their discrete choices (`mods/samplers-st/input.c`): the event's
+signed step count, without acceleration and whether or not the encoder is
+pressed. An event counts its whole distance; a reversal, and opening the list,
+drop the partial voice. UP/DOWN and FUNC+UP/DOWN are unchanged. SY MnM's list is
+the same code (SY MnM 0.9.2).
+
+**Not checked on a unit:** the feel of 8 steps a voice. `STP_ENC_STEPS` in
+`subtype-picker.h` (default 8) is the one number to tune there.
+`tests/md_st_picker_check.c` checks the steps, the whole-distance event and both
+resets; it fails on 0.4.1.
+
 ## The native drive stays dry (0.4.1)
 
 A machine's control 6 is stored in Sound word `1a`, which the stock AUDIO
@@ -89,8 +106,9 @@ against mdkit stays under -85 dBFS.
 | 28 | PI-CC | PTCH DEC HARD RING AG AU BR GRAB |
 | 29 | PI-HH | PTCH DEC CLSN RING AG AU BR CLOS |
 
-The labels are mdkit's. The user has measured the TRX and EFM voices on a unit (banks
-0.6 to 0.13); the PI voices after PI-SD and EFM-BD have not run there yet.
+The labels are mdkit's. The user measured the TRX and EFM voices on a unit (banks
+0.6 to 0.13); the PI voices after PI-SD and EFM-BD had not run there by then. Later
+unit results are under "Not done" below and in [WORK.md](WORK.md).
 
 ## Credits
 
@@ -111,11 +129,12 @@ publishes them.
 
 - **The voice list.** Double-tap SYN for the machine selector; YES on MD MACHINEDRUM
   shows the list of the 30 voices ("CHOOSE A TYPE") over it, on the voice the track has:
-  any encoder or UP/DOWN moves the cursor (FUNC+UP/DOWN: a page), **YES** loads MD
-  MACHINEDRUM with that voice (a track with a voice or without), **NO** goes back to the
-  machine list (another NO closes it, as always). This is the shared subtype picker
-  (`<syntakt/subtype-picker.h>`, [docs/SUBTYPE-PICKER.md](../../docs/SUBTYPE-PICKER.md)),
-  SY MnM's too. Every MD subtype is selectable on each digital track.
+  an encoder moves the cursor one voice per 8 raw steps, UP/DOWN one voice (FUNC+UP/DOWN:
+  a page), **YES** loads MD MACHINEDRUM with that voice (a track with a voice or without),
+  **NO** goes back to the machine list (another NO closes it, as always). This is the
+  shared subtype picker (`<syntakt/subtype-picker.h>`,
+  [docs/SUBTYPE-PICKER.md](../../docs/SUBTYPE-PICKER.md)), SY MnM's too. Every MD
+  subtype is selectable on each digital track.
 - **The voice's name.** Arriving at an MD track's SYN page (from another page,
   another track or the machine selector), or loading a voice, shows the voice's
   name in a box in the middle of the screen for about a second (the picker's).
@@ -146,6 +165,12 @@ during testing. The historical voice weights and hardware readings are in [WORK.
   as in mdkit), and a note plays its knobs as they are from its first block, as the
   Machinedrum's sequencer gives a p-lock, or a Sound lock that brings another voice
   (`md_snap`).
+- **The note's pitch is not used.** `md_update` ignores its pitch argument and gives
+  the stock TwinShot update a fixed C4 (`60 << 16`). Trig NOTE, KEYBOARD mode, MIDI
+  note numbers and Microtune do not change an MD voice's pitch; it is set by the
+  voice's own knobs (PTCH and the like). A note still triggers the voice, so note
+  timing, ARP steps and POLY voice allocation still act. From the code; not checked
+  on a unit.
 - **44.1 kHz.** Each voice runs at the Machinedrum's rate, block by block, and
   the track resamples to 48 kHz. Full-rate voices use Hermite or linear
   interpolation depending on the voice. The reduced-rate paths interpolate
@@ -372,6 +397,8 @@ beside `md-native.h` in a copy of the folder.
 
 - **On a unit**: the voices play and their CPU A was read (banks 0.37 to 0.40, below); not
   yet read there: PI-CC and HH at half rate (bank 0.42; PI-RC, which they share their code with, was).
+- **The voice list's encoder (0.4.2)**: 8 raw steps a voice is not checked on a unit;
+  `STP_ENC_STEPS` in `subtype-picker.h` is the number to change.
 - **The PI voices' cost** (CPU A over all tracks TwinShot, 37 %, one track MD; bank 0.38 read on
   the unit, the rest from the cache model fitted to those readings): TRX-XT 7 points, PI-MA 7,
   TRX-BD and EFM-CP 10, PI-ML ~14, PI-BD ~15, PI-MT ~17, and at half rate (bank 0.42) PI-SD and
@@ -380,7 +407,10 @@ beside `md-native.h` in a copy of the folder.
   break-up). The meter is a mean over a second, not the dearest block. PI-RC, CC and HH keep the
   1,024 words of DSP delay memory they use, not the 65,536 mdkit gives them (WORK.md).
   The 30 voices fill the AUDIO reserve to 3.7 KB (bank 0.17).
-- **EFM-BD on a unit**: not heard yet. GND-SN, GND-NS, GND-IM and TRX-S2 are not in mdkit.
+- **EFM-BD on a unit**: played in a kit with the other seven EFM types on the unit
+  (V32-A; the user confirmed that all eight fit together, WORK.md, "EFM synthesis
+  rate after V31-C"). Not recorded: EFM-BD heard on its own, and a hardware CPU figure
+  for that run. GND-SN, GND-NS, GND-IM and TRX-S2 are not in mdkit.
 - **TYPE's order** is fixed at the first release (a saved Sound keeps its number);
   until then it is the recipe's order.
 - **Native blocks for the voices that come after these three**; PI-SD stays the

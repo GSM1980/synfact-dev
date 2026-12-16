@@ -6,6 +6,9 @@
  *   0..MD_VOICES-1; the module needs host API 17.
  * - The list over the selector: YES on MD opens it, encoders and UP/DOWN move it, NO goes
  *   back to the machine list, YES loads; the next MD page sets the voice.
+ * - The list's encoders: STP_ENC_STEPS raw steps a row however the steps are grouped; a
+ *   reversal and opening the list drop the partial row; an extreme event ends at the first
+ *   or last row.
  * - Every subtype can be selected and its own knobs are loaded.
  * - The knobs past a voice's last control take no turn; labels follow the voice.
  * - MD KIT 0.3: a chosen voice loads its own knobs (md-load.h), once, and again after late
@@ -13,6 +16,7 @@
  * Built and run by tests/test_md_st.py.
  */
 #include <assert.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -39,6 +43,10 @@ static void fill(void *ctx, int x1, int y1, int x2, int y2, unsigned color)
 #define STP_TRIG(v) ((void)(v), trigs)
 #define STP_RECORD(v) ((void)(v), recording)
 #define STP_SELECTING(v) ((void)(v), selecting)
+/* the native event delta (0x400f6866): ev+16 times the multiplier, which must be 1 and 1 */
+static int enc_delta(void *event, unsigned normal, unsigned pressed)
+{assert(normal == 1 && pressed == 1); return (int)((unsigned *)event)[4];}
+#define STP_DELTA enc_delta
 #include "../mods/md-st/main.c"
 static void edit(void *view, st_u32 id, int delta, st_u32 knob)
 {
@@ -68,7 +76,7 @@ static void open(void *v)
 }
 static void choose(unsigned type)
 {
-    while (stp_sel.cursor != type) assert(turn(type > stp_sel.cursor ? 1 : -1));
+    assert(turn(((int)type - (int)stp_sel.cursor) * STP_ENC_STEPS) && stp_sel.cursor == type);
     assert(!key(STP_KEY_YES, 1) && !stp_sel.active);
     assert(!key(STP_KEY_YES, 0)); selecting = 0;
 }
@@ -102,11 +110,27 @@ int main(void)
     assert(!key(STP_KEY_YES, 1) && !turn(1) && !stp_sel.active); machine = 70;
     open(view); assert(stp_sel.cursor == 4 && tick() && !tick());
     { unsigned count = lists; dimmed = 0; stp_frame_draw(0, 0); assert(lists == count + 1 && !dimmed); }
-    assert(turn(5) && stp_sel.cursor == 5); assert(key(STP_KEY_UP, 1) && stp_sel.cursor == 4);
+    assert(turn(STP_ENC_STEPS) && stp_sel.cursor == 5); assert(key(STP_KEY_UP, 1) && stp_sel.cursor == 4);
     assert(key(STP_KEY_DOWN, 3) && stp_sel.cursor == 11); assert(key(STP_KEY_UP, 3) && stp_sel.cursor == 4);
+    /* the encoders take STP_ENC_STEPS raw steps a row, however they come; no redraw before the row */
+    tick();
+    for (i = 1; i < STP_ENC_STEPS; ++i) assert(turn(1) && stp_sel.cursor == 4);
+    assert(!tick() && turn(1) && stp_sel.cursor == 5 && tick());
+    assert(turn(3 * STP_ENC_STEPS) && stp_sel.cursor == 8 && turn(-2 * STP_ENC_STEPS) && stp_sel.cursor == 6);
+    /* a reversal drops the partial row: steps up, then STP_ENC_STEPS down, are one row down */
+    for (i = 1; i < STP_ENC_STEPS; ++i) assert(turn(1) && stp_sel.cursor == 6);
+    for (i = 1; i < STP_ENC_STEPS; ++i) assert(turn(-1) && stp_sel.cursor == 6);
+    assert(turn(-1) && stp_sel.cursor == 5);
+    /* an extreme event ends at the last or the first row, whatever travel came before it */
+    for (i = 1; i < STP_ENC_STEPS; ++i) assert(turn(1));
+    assert(turn(INT_MAX) && stp_sel.cursor == MD_VOICES - 1);
+    assert(turn(INT_MIN) && stp_sel.cursor == 0);
+    /* opening the list drops the partial row left in it */
+    for (i = 1; i < STP_ENC_STEPS; ++i) assert(turn(1));
     assert(key(STP_KEY_NO, 1) && !stp_sel.active && key(STP_KEY_NO, 0));   /* back to the machine list */
     assert(!key(STP_KEY_NO, 1) && !key(STP_KEY_NO, 0) && selecting && !edits);
-    open(view); choose(sd); assert(stp_pend.track == 4 && !edits && !knob_edits);
+    open(view); assert(stp_sel.cursor == 4 && turn(1) && stp_sel.cursor == 4);
+    choose(sd); assert(stp_pend.track == 4 && !edits && !knob_edits);
     assert(idle(view) && values[3] == sd << 8 && edits == 1 && loaded(sd));
     /* MD KIT 0.3: the voice's own knobs, set once; a turned knob afterwards stays */
     { unsigned n = knob_edits; knobs[3][1] = 5 << 8; idle(view); assert(knob_edits == n && knobs[3][1] == 5 << 8); }

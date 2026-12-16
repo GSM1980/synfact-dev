@@ -16,7 +16,12 @@ below). The Tonverk's Grainer filter page (LO.G,
 LO.F, HI.F, HI.G, FREQ, RESO, TYPE, SPRD) is left out: the track's own FLTR,
 AMP and FX follow the grains, as on every Syntakt machine.
 
-Not checked on a unit yet: the sound, the CPU, the pages and the knobs.
+On a unit, this README records CPU A and PK readings and cycle timings of the
+grain runs, taken with test banks and measurement builds (the 71 to 87 % under
+Pages, the tables under Limits and Cost). docs/MACHINE-REFERENCE.md ("The AMP on
+a trig with AENR") records the click on every trig of a smooth, steady sound for
+SP GRAIN and four other machines. Not recorded: how the grains sound apart from
+that click, the pages and the knobs.
 
 ## Pages
 

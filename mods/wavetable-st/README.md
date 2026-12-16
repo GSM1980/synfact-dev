@@ -122,7 +122,10 @@ that opens it.
   regressions): engine.c built for the host equals
   `tests/wavetable_st_reference.py` in 12 random scenarios of 400 blocks
   (every shape, tempo, table present and absent), the tables, pitch (A4 within a
-  cent), the level limits, the descriptor and ANIM timing.
+  cent), the level limits, the descriptor and ANIM timing. It also builds
+  `audio.c` with only the firmware boundaries replaced
+  (`tests/wavetable_st_audio_host.c`): after an update, row word `1a` is 0 and
+  every other word is as found, while osc 1 and the stock update have got A.POS.
 - `tests/test_wavetable_st_cfbench.py --cfbench <cfbench>`: instructions of one
   track's block on analog-emu's ColdFire, both oscillators on a 64-wave table:
   about 3,100 with a fixed position between two waves (a table or a plain
@@ -136,4 +139,21 @@ that opens it.
   outside x 19..124 / y 0..51; the SLOT list on both pages (names, WT/ST
   tags), NO reverting a value and a new p-lock; PNGs with `--out`.
 
-Not tested on a unit.
+## On a unit
+
+Recorded:
+
+- The first test on a unit (commit `8a039bb`, 2026-11-25) led to 0.1.0's
+  changes to the pages and knobs: no native dials (the firmware's dial left a
+  mark at x 125..127), ANIM starting on EXP D, short pop-up names, and FUNC +
+  a knob stopping on values.
+- A click on every trig of a smooth, steady sound, which
+  docs/MACHINE-REFERENCE.md ("The AMP on a trig with AENR") records on the unit
+  for this machine and four others: the Syntakt's own AMP restart on a trig,
+  left as it is.
+
+Not recorded: any other result from a unit, among them whether the changes of
+that first test were checked again, the output level and the LEV curve against
+the stock machines (docs/SP-WAVETBL.md, section 7), and the CPU (the figures
+above are emulator instructions). Not checked on a unit: the drive change of
+0.1.1.

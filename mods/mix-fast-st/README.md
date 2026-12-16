@@ -105,7 +105,10 @@ place with its own bytes (no extra instruction) leaves the audio bit-identical.
 On hardware the engine runs at a fixed sample rate, so one extra `jmp` per
 audio block changes neither event timing nor the rendered audio; it only costs
 cycles. Correctness rests on the per-call exactness above and the verified
-patch bytes; the CPU saving is pending the owner's A/B test.
+patch bytes. The CPU saving is recorded from a unit for 0.1 against 0.2 only
+(Silent buses (0.2), above). The bank without this module against the bank with
+it (Measuring it on the unit, below) has no recorded result, so the 1-1.5 points
+of MAIN stated for the 0.1 kernels are the emulator's model.
 
 For 0.2 the same differential ran on each kernel during playback of the
 reference project, with every call compared (the silent and the live buses of
@@ -121,6 +124,9 @@ Same core, same pattern, tempo and System Info page, restart between:
 1. the bank without this module: CPU M reading;
 2. the same bank with `--module mods/mix-fast-st` before
    `mods/modulation-skip-st`: CPU M after a few seconds.
+
+No result of this comparison is recorded. The only unit measurement recorded
+is 0.1 against 0.2 (2026-12-07, Silent buses (0.2), above).
 
 Move a track's level or pan to confirm the sound is unchanged while a ramp runs
 (the kernel falls back to stock during the ramp). Listen for clicks: there
