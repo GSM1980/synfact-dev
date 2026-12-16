@@ -17,6 +17,11 @@
 #define ACID_MIX(a,b,o,l,v) ((void (*)(void *,void *,void *,void *,void *))0x400049f4u)(a,b,o,l,v)
 #define ACID_AMP_IDLE(t) (((const volatile unsigned *)0x800049e0u)[3*(t)]==0 && ((const volatile unsigned *)0x800049e0u)[3*(t)+2]==0)
 #endif
+/* Row word 41h (params[33h]) is the AMP page's AENR: when it is not 0, this
+ * block's trig restarts the AMP envelope (40001476, row byte 82h) and resets
+ * the multimode and base-width memory. The stock code copies it from MAIN's
+ * frame every block (400009d0), so a value written here lasts one block. */
+#define ACID_AENR 0x33u
 #define ACID_SIGNATURE 0x41430101u
 #define ACID_REST_BLOCKS 32u
 /* Extended controls 8..11 (main.c): TUNE, WAVE, DRIV, LEV. */
@@ -25,6 +30,7 @@ static const unsigned short acid_ext_default[ACID_EXT]={0x4000,0,0x1000,0x6400};
 struct acid_track {
     struct acid_voice voice;
     unsigned loaded,live,quiet;
+    unsigned legato;   /* this block is a slide trig over a sounding note */
     unsigned short ext[ACID_EXT];
 };
 static struct acid_track acid_tracks[8];
@@ -53,6 +59,14 @@ void acid_update(unsigned pitch,void *voice,const unsigned short *params)
         for(i=0;i<ACID_EXT;i++)s->ext[i]=acid_ext_default[i];
         s->loaded=1;s->live=0;s->quiet=0;
     }
+    /* Slide legato (0.4.0): a trig with SLDE on (word 19h; it comes in the
+     * same MAIN frame as the trig bit, +34h) over a note the AMP still
+     * sounds keeps the AMP envelope, the native filter and the voice's gain
+     * going: AENR is 0 for this block only, and the render skips the gain
+     * ramp's dip to 0 (400045a0 on +34h). From silence, a slide trig
+     * starts its note as any trig does. */
+    s->legato=v[0x34/4]!=0 && s->live && knob(params[0x19])!=0 && !ACID_AMP_IDLE(t);
+    if(s->legato)((unsigned short *)params)[ACID_AENR]=0;
     /* Null until MAIN's values for this machine arrived: keep the last ones. */
     ext=ACID_EXTENDED(params);
     if(ext)for(i=0;i<ACID_EXT;i++)s->ext[i]=ext[i];
@@ -97,6 +111,9 @@ void acid_render(void *out,void *voice)
     /* The trig is consumed once: the next block is not a new note. */
     acid_inputs[t].trig=0;
     ACID_DECLICK(voice);
-    ACID_GAIN(acc,voice);
+    if(s->legato){
+        unsigned *v=voice,now=v[0x34/4];
+        v[0x34/4]=0;ACID_GAIN(acc,voice);v[0x34/4]=now;
+    }else ACID_GAIN(acc,voice);
     ACID_MIX(acc,b,out,locals,voice);
 }

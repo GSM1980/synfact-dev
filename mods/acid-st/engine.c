@@ -25,10 +25,12 @@ static acid_s32 mul15(acid_s32 x, acid_s32 c)
     return (((x >> 10) * c) >> 5) + (((x & 1023) * c) >> 15);
 }
 
-/* x * k / 2^12 for |x| < 2^25 and 0 <= k < 2^14. */
-static acid_s32 mul12(acid_s32 x, acid_s32 k)
+/* x * c / 2^15 to 2^-17 of full scale, in one multiply, for |x| < 2^25 and
+ * 0 <= c < 2^15 (0.4.0): where the result is not integrated by a filter
+ * state, the low bits that mul15 keeps are far below the output's LSB. */
+static acid_s32 mul15f(acid_s32 x, acid_s32 c)
 {
-    return (((x >> 10) * k) >> 2) + (((x & 1023) * k) >> 12);
+    return ((x >> 8) * c) >> 7;
 }
 
 acid_u32 acid_increment(acid_s32 pitch8)
@@ -206,12 +208,16 @@ void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
         v->phase += inc;
         /* Drive (soft-clipped), rounded edges, then the input coupling's high-pass. */
         x = soft((x * (acid_s32)drive) >> 12) << 8;            /* Q22 */
-        x = tpt(&v->osc, x, ACID_G_OSC_LP);
+        {   /* the edge rounding (g 0.25): one multiply is enough */
+            acid_s32 w = mul15f(x - v->osc, ACID_G_OSC_LP);
+            x = w + v->osc;
+            v->osc = x + w;
+        }
         x -= tpt(&v->hin, x, ACID_G_INPUT_HP);
         /* The filter: solve for the stages' input, clip it softly, run the
          * stages, then the feedback path's high-pass. */
-        s = mul15(v->s[0], c1) + mul15(v->s[1], c2) + mul15(v->s[2], c3) + mul15(v->s[3], c4);
-        u = mul15(x - mul12(s - v->fb, kh), d);
+        s = mul15f(v->s[0], c1) + mul15f(v->s[1], c2) + mul15f(v->s[2], c3) + mul15f(v->s[3], c4);
+        u = mul15f(x - ((((s - v->fb) >> 8) * kh) >> 4), d);
         u = soft(u >> 8) << 8;
         y = tpt(&v->s[0], u, g);
         y = tpt(&v->s[1], y, g);
