@@ -23,6 +23,11 @@
 #define ST_HIGH_RAM_RECORDER 0x45850000u     /* Recorder's take: 60 s mono or 30 s
                                               * stereo PCM16, 5,760,000 bytes, up to ... */
 #define ST_HIGH_RAM_RECORDER_END 0x45dce400u /* ... here. Unowned up to ... */
+#define ST_HIGH_RAM_SEQ128 0x45dd0000u       /* 128-step shadow patterns: three
+                                              * whole patterns, 3 x 2138Ch B
+                                              * (docs/SEQ-128-STEPS-FEASIBILITY.md;
+                                              * the prototype uses the first).
+                                              * Unowned up to ... */
 #define ST_HIGH_RAM_CORE 0x46000000u         /* ... the resident core, then */
 #define ST_HIGH_RAM_UPPER 0x46020000u        /* end of resident core */
 #define ST_HIGH_RAM_PERFFX 0x46020000u       /* 10 MiB stereo PCM history */

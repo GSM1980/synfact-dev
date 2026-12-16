@@ -1,0 +1,8 @@
+{
+  "id": "seq128-proto-st", "version": "0.1", "license": "GPL-2.0-or-later",
+  "title": "128-step prototype", "author": "GSM1980",
+  "description": "Test only: tracks of the playing pattern play 128 steps, steps 65-128 from a shadow copy, with no editing and no saving, to hear it and measure MAIN (docs/SEQ-128-STEPS-FEASIBILITY.md).",
+  "device": "syntakt", "os": "1.42",
+  "sources": ["main.c", "sites.s"],
+  "smz_module": {"descriptor": "seq128_module"}
+}

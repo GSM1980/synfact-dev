@@ -454,6 +454,31 @@ No hay trabajo periódico nuevo fuera del secuenciador. La afirmación de "no
 sube MAIN" es una estimación por instrucciones; se confirma en la unidad con
 System info (MAIN y pico) en un proyecto con 12 pistas a 128 pasos.
 
+### Prototipo de reproducción (seq128-proto-st)
+
+`tools/probes/seq128-proto-st` (README allí) hace sonar 128 pasos en las
+pistas de 64 pasos que se elijan (una o las doce) del patrón que suena, en
+modo de escala por pista con longitud maestra INF o múltiplo de 128. La
+mitad B es una copia del patrón entero en `ST_HIGH_RAM_SEQ128` (`45dd0000`,
+nueva ventana en `syntakt/high-ram.h`): `COPY` (los pasos 1–64 con sus
+locks) o `EMPTY` (sin trigs).
+
+Seis sitios, solo sobre bytes stock y con el código de alrededor comprobado
+por CRC: las dos comparaciones del avance (`4008d178`, la longitud pasa a
+128 para las pistas elegidas, así que el contador A:B avanza una vez cada
+128 pasos sin más cambios), las dos preparaciones de trig (`4008cf78`,
+`4008cf8c`: paso − 64 y el puntero del patrón sombra), el trig a mitad de
+patrón (`4008c27c`), la copia de la UI (`4008d230`) y el paso que muestran
+los LEDs (`4008b7be`), estas dos con paso − 64 para que nada lea o escriba
+fuera de los arrays de 64. Los cinco últimos son los de Playhead: no se
+pueden usar a la vez (cada uno se niega si el otro está puesto).
+
+La prueba en Unicorn sobre la MAIN stock comprueba que lo no elegido da lo
+mismo que el stock en cada sitio, la mitad B, las negativas y el apagado.
+
+**Medida en la unidad (pendiente):** System info, MAIN media y pico, en el
+mismo proyecto con `128 OFF`, con `TRACKS 1` y con `TRACKS ALL`.
+
 ## Riesgos y huecos
 
 1. **Grabación en vivo** escribe en el paso que suena (`4008da6e` lee
@@ -609,6 +634,8 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    espejo, hueco, apagado, temporizador; límite de 79 en el código).
 2. Prototipo de reproducción: longitud virtual fija a 128 en una pista, mitad
    B rellena con un patrón de prueba, sin edición ni guardado. Medir MAIN.
+   **Hecho** como `tools/probes/seq128-proto-st` (sección siguiente);
+   falta la medida en la unidad.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
 4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,
    copia de trabajo C-a (anillo, disparada por el espejo nativo).

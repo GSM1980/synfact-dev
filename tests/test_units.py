@@ -1308,6 +1308,7 @@ def test_high_ram_windows_stay_in_the_retired_blob():
     assert v['_UPPER'] < v['_END']
     assert v[''] <= v['_RECORDER'] < v['_RECORDER_END'] <= v['_CORE'] and not v['_RECORDER'] & 0xffff
     assert v['_RECORDER_END'] - v['_RECORDER'] == 2 * 60 * 48000
+    assert v['_RECORDER_END'] <= v['_SEQ128'] and v['_SEQ128'] + 3 * 0x2138c <= v['_CORE']
     assert v['_UPPER'] <= v['_PERFFX'] < v['_PERFFX_TAKE'] < v['_PERFFX_END'] <= v['_END']
     assert v['_PERFFX_TAKE'] - v['_PERFFX'] == v['_PERFFX_END'] - v['_PERFFX_TAKE'] == 10 * 1024**2
     assert (v['_PERFFX_TAKE'] - v['_PERFFX']) // 8 >= 3 * 4 * 96000  # two bars plus phase at 30 BPM
