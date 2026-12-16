@@ -331,7 +331,7 @@ def test_values(m):
     for i, v in enumerate((0x100, 0x2000, 0x7f00, 0, 0x3000, 0x4000, 0)):
         assert m.call(0x4000da32, W, CHORUS_ID + i, v, 0, 0) == 0
     fx = KIT + 0xdce
-    assert m.half(fx) == 0x4332
+    assert m.half(fx) == 0xc000
     assert [m.half(fx + 2 * s) for s in SLOTS] == [0x8100, 0xa000, 0xff00, 0x8000, 0xb000, 0xc000, 0x8000]
     assert [m.call(0x4000d94a, W, CHORUS_ID + i) for i in range(7)] == [0x100, 0x2000, 0x7f00, 0, 0x3000, 0x4000, 0]
     assert m.call(0x4000da32, W, CHORUS_ID, 0x9000, 0, 0) == 0 and m.call(0x4000d94a, W, CHORUS_ID) == 0x7f00
@@ -365,7 +365,7 @@ def test_routing(m):
     assert m.word(0x41ba0724) == 154 and m.word(0x41ba07f4) == INPUT_SEND
     assert m.half(0x4004c480) == 0x6712
     kit(m)
-    assert m.call(0x4004bf86, VIEW, 12) == 1
+    assert m.call(0x4004bf86, VIEW, 12) == 0  # an unmarked Kit defaults to POST
     # Supply the selected track and FX envelope mode at the view boundary.
     # The stock AMP selector resolves slots 4..7 using the native layouts.
     amp_view=VIEW+0x400
@@ -384,22 +384,34 @@ def test_routing(m):
             hook=m.u.hook_add(UC_HOOK_CODE,view_inputs)
             try:
                 assert [m.call(0x40041ae6,amp_view,knob) for knob in range(4,8)] == [expected,151,152,153]
+                draw_return = 0x40041e20
+                m.u.mem_write(SP,struct.pack('>3I',draw_return,amp_view,4))
+                m.u.reg_write(UC_M68K_REG_A7,SP)
+                m.u.emu_start(0x40041ae6,draw_return,count=1000)
+                drawn = m.u.reg_read(UC_M68K_REG_D0)
+                assert drawn == FX_SEND
+                assert m.string(m.call(0x40012b24,0,drawn)) == 'CHO'
             finally:
                 m.u.hook_del(hook)
         assert m.word(m.call(0x4007ba48,19)+24) == 154
-    layout_sends(0)
-    assert m.call(0x4000da32,W,FX_SEND,0x5000,0,0) == 0xffffffff
-    assert m.call(0x4000d94a,W,FX_SEND) == 0
-    for pressed, pre in ((0, 1), (1, 0), (0, 0)):
+    for pressed, pre in ((0,0), (1,1), (0,1), (1,0), (0,0)):
         m.routing_key = pressed
         m.call(0x4004c594, VIEW, W)
         assert m.call(0x4004bf86, VIEW, 12) == pre
         layout_sends(0 if pre else FX_SEND)
+        if pre:
+            assert m.call(0x4000da32,W,FX_SEND,0x5000,0,0) == 0xffffffff
+            assert m.call(0x4000d94a,W,FX_SEND) == 0
     del m.routing_key
     m.log.clear()
     m.call('chorus_route_draw', FRAME, 65, 11)
     assert [name for name, _ in m.log] == ['bitmap', 'blit']
-    assert m.log[0][1][1:3] == (13, 13) and m.log[1][1][2:4] == (65, 11)
+    assert m.log[0][1][1:3] == (13,13) and m.log[1][1][2:4] == (65,11)
+    assert m.log[0][1][3:5] == (m.sym['chorus_route_bits'],)*2
+    columns = struct.unpack('>13I',m.read(m.sym['chorus_route_bits'],52))
+    assert columns[0] == columns[-1] == 0
+    assert all(c & (1<<30) for c in columns[1:-1])  # bottom edge, one-pixel margin
+    assert [i for i,c in enumerate(columns) if c & (1<<20)] == [6]  # centered tip
     for i, pid in enumerate((INPUT_SEND, FX_SEND)):
         assert m.string(m.call(0x40012b24, 0, pid)) == 'CHO'
         assert m.call(0x400a63e2, pid) == 0x4f8 + i
@@ -433,8 +445,16 @@ def test_routing(m):
     m.u.mem_write(raw + 0x92, b'\x00\x00')
     kit(m)
     m.call(0x400a6da6, KIT + 0xdce, raw)
-    assert m.call(0x4004bf86, VIEW, 12) == 1
-    assert [m.call(0x4000d94a, W, p) for p in (INPUT_SEND, FX_SEND)] == [0, 0]
+    assert m.call(0x4004bf86, VIEW, 12) == 0  # missing/invalid routing extension
+    assert [m.call(0x4000d94a, W, p) for p in (INPUT_SEND, FX_SEND)] == [0,0]
+    m.call('chorus_toggle_route')
+    assert m.half(KIT+0xdce) == 0x4332  # explicit PRE with both sends at zero
+    m.call(0x400a6e0e,raw,KIT+0xdce)
+    assert struct.unpack('>3H',m.read(raw+0x8e,6)) == (0x4352,0,0xffff)
+    kit(m)
+    m.call(0x400a6da6,KIT+0xdce,raw)
+    assert m.call(0x4004bf86,VIEW,12) == 1
+    layout_sends(0)
     print('PASS: TRIG 13 press/release, routing icon and LED, FX and input layouts, native FX codec round trip')
 
 
@@ -481,6 +501,24 @@ def test_amp(m, stock):
     print("PASS: native AMP classifies track and FX TRK CHO as sends before drawing")
 
 def test_dials(m):
+    # The disabled FX send still draws its own silhouette instead of the
+    # empty-slot rectangle, independent of the retained send level.
+    kit(m)
+    m.call('chorus_toggle_route')  # PRE
+    dotted = m.sym['chorus_cone_disabled_bits']
+    empty = m.sym['chorus_cone_bits']
+    masked = struct.unpack('>19I',m.read(dotted,76))
+    outline = struct.unpack('>19I',m.read(empty,76))
+    for x,(actual,original) in enumerate(zip(masked,outline)):
+        keep = sum(1<<(31-y) for y in range(1,16,2) if y!=1 or x%2==0)
+        assert actual == original & keep
+    for level in (0,0x7f00):
+        m.log.clear()
+        m.call(0x40011e74,W,FX_SEND,level,1,2,FRAME,10,20)
+        assert [x[0] for x in m.log] == ['bitmap','blit']
+        assert m.log[0][1][1:4] == (19,17,dotted)
+        assert m.log[1][1][2:4] == (10,20)
+    m.call('chorus_toggle_route')
     for pid, kind, last in ((CHORUS_ID + 2, 'chorus_hpf_bits', 10), (CHORUS_ID + 3, 'chorus_width_bits', 4),
                             (SEND, 'chorus_cone_bits', 14), (INPUT_SEND, 'chorus_cone_bits', 14),
                             (FX_SEND, 'chorus_cone_bits', 14)):

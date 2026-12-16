@@ -714,7 +714,7 @@ def test_native_adc_to_main(core, bank):
     m.u.mem_write(0x40096908, b'\x4e\x75')  # native delay processor is outside this signal path
     m.u.mem_write(W+0x6400, bytes.fromhex('a93c000000a0a1c0a3c04e75'))
     m.w(W+0x6500, 0)  # mute the other native mixer sources in the codec loop
-    m.call('chorus_toggle_route')
+    assert m.call('chorus_route_pre') == 0
     m.call(0x4000da32,W,CHORUS_ID+6,0x7f00,0,0)
     for slot, pid in ((18,INPUT_SEND), (19,INPUT_SEND), (14,FX_SEND), (15,FX_SEND)):
         m.call('chorus_dsp_reset')
@@ -772,7 +772,7 @@ def test_native_delay_reverb_sends(core, bank):
     m.w(m.cs['core:core_reverb_in_table']+2,W+0x4410)
     m.u.mem_write(W+0x4200,bytes.fromhex('a93c000000a04ef94008f242'))  # MACSR, native mixer
     m.u.mem_write(0x454e4c18,struct.pack('>16I',*[0x7fffffff]*16))  # native unity ADC gains
-    m.call('chorus_toggle_route')
+    assert m.call('chorus_route_pre') == 0
     mixer = W+0x5000
     controls = {0x18:0x7f00, 0x6f6:1, 0x708:1, 0x70a:0x6800, 0x70e:0x4000,
                 0x710:0x7f00, 0x714:0x7f00, 0x742:0x7f00, 0x744:0x7f00,

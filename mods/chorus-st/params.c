@@ -36,7 +36,9 @@ static u32 marked(const volatile u16 *fx,u32 marker)
 u32 chorus_routing(const volatile u16 *fx)
 {
     u32 marker=fx?fx[0]:0;
-    return (marker&VALID) && marked(fx,marker)?marker&ROUTE_MASK:0;
+    /* The old in-memory marker also represents an explicit PRE with no sends. */
+    if(marker==MARK)return 0;
+    return (marker&VALID) && marked(fx,marker)?marker&ROUTE_MASK:CHORUS_ROUTE_POST;
 }
 /* Also hot.c's, when the Kit's record or one of its words changed. */
 void chorus_decode(const u16 *fx,u16 *out)
@@ -167,7 +169,7 @@ void chorus_params_load(u16 *fx,const u8 *raw)
     if (i==7) {
         const u16 *extra=(const u16 *)(raw+ROUTING_OFFSET);
         u32 routing=extra[1];
-        if(extra[0]!=ROUTING_TAG || routing>ROUTE_MASK || (routing^extra[2])!=0xffffu)routing=0;
+        if(extra[0]!=ROUTING_TAG || routing>ROUTE_MASK || (routing^extra[2])!=0xffffu)routing=CHORUS_ROUTE_POST;
         dest[0]=0;
         store(fx,v,routing);
         return;

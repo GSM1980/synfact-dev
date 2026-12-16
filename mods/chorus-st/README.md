@@ -2,6 +2,12 @@
 
 ## Native 48 kHz
 
+Version **1.3.4** shows the unavailable FX TRK CHO send as a dotted,
+unfilled triangle labelled CHO on AMP 1 while the Chorus return is in PRE.
+FUNC + FX uses the Chorus triangle in its routing cell. Kits without
+a stored Chorus routing start in POST. The Kit's existing FX record
+retains a saved PRE or POST without adding any storage.
+
 Version **1.3.3** selects the 48 kHz engine measured on the hardware as bank
 B. The native mixer feeds the Digitone's 48 kHz HPF and two interpolated
 taps directly. Delay times in seconds and the original modulation cadence
@@ -41,8 +47,8 @@ its wet return on REVERB page 2.
 PRE and POST select the destination of the same volume return. The stock
 mixer distributes its direct bus to the physical mix and USB MAIN.
 
-The two CHO sends and PRE/POST follow the Kit. Existing kits start at PRE
-with both sends at zero. When FX TRK feeds Chorus, any Chorus DEL or REV
+The two CHO sends and PRE/POST follow the Kit. The send defaults are zero.
+When FX TRK feeds Chorus, any Chorus DEL or REV
 edge that would carry its output back to the analog FX input is muted,
 including the route through Delay's own REV send. The two new send values
 are Kit controls, with no sequencer locks or LFO destinations.

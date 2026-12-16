@@ -37,14 +37,11 @@ static u32 widget[7] DATA={0};
 static u32 route_icon[7] DATA={0};
 extern u32 chorus_route_pre(void);
 
-/* Two phase-offset waves, in the same 13 x 13 cell as DEL and REV. */
+/* The routing menu uses the Chorus triangle in its 13 x 13 icon cell. */
 void chorus_route_draw(void *frame,s32 x,s32 y)
 {
-    static const u32 waves[13]={
-        0,0x08800000,0x11000000,0x22000000,0x44000000,0x44000000,
-        0x22000000,0x11000000,0x08800000,0x08800000,0x11000000,0x22000000,0
-    };
-    BITMAP(route_icon,13,13,waves,waves);
+    const u32 *bits=chorus_route_bits[0];
+    BITMAP(route_icon,CHORUS_ROUTE_SIZE,CHORUS_ROUTE_SIZE,bits,bits);
     BLIT(frame,route_icon,x,y,0);
 }
 
@@ -80,6 +77,7 @@ static int dial(const u32 *a)
         DRAW((void *)a[0],id==CHORUS_ID+4?0x4eu:0x4fu,raw,a[3],a[4],(void *)a[5],(s32)a[6],(s32)a[7]);return 1;}
     if(id==CHORUS_ID+2)bits=chorus_hpf_bits[scaled(raw,10)];
     else if(id==CHORUS_ID+3)bits=chorus_width_bits[scaled(raw,4)];
+    else if(id==CHORUS_FX_SEND && chorus_route_pre())bits=chorus_cone_disabled_bits[0];
     else if(id==CHORUS_SEND || id==CHORUS_INPUT_SEND || id==CHORUS_FX_SEND)
         bits=chorus_cone_bits[scaled(raw,14)];
     else return 0;
@@ -169,8 +167,8 @@ int chorus_native(u32 op,const u32 *args,u32 *result)
     *result=(u32)layout;return 1;
 }
 
-/* The native AMP selector serves both drawing and encoder turns. An empty
- * slot is its unavailable-control state, while the Kit retains the send. */
+/* The native AMP selector returns no editable control in PRE, while the
+ * draw loop receives the CHO ID and the Kit retains the send value. */
 u32 chorus_fx_amp_parameter(void)
 {
     return chorus_route_pre()?0:CHORUS_FX_SEND;

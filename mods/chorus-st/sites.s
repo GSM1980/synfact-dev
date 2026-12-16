@@ -73,7 +73,7 @@ chorus_amp_entry:
 2:      jmp 0x40041e94
 
 | The AMP selector returns the control for both the draw loop and encoder.
-| Replay the complete stock selection and filter only the FX TRK CHO ID.
+| The draw loop keeps the FX TRK CHO ID for its label and disabled dial.
         .globl chorus_amp_parameter_entry
 chorus_amp_parameter_entry:
         move.l 8(%sp),-(%sp)
@@ -83,7 +83,11 @@ chorus_amp_parameter_entry:
         cmpi.l #CHORUS_FX_SEND,%d0
         beq.s 1f
         rts
-1:      jmp chorus_fx_amp_parameter
+1:      move.l (%sp),%d1
+        cmpi.l #0x40041e20,%d1          | AMP draw's native selector call
+        bne.s 3f
+        rts
+3:      jmp chorus_fx_amp_parameter
 2:      .byte 0x4f,0xef,0xff,0xe8,0x48,0xd7,0x0c,0x1c
         jmp 0x40041aee
 
