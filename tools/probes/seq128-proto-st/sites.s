@@ -31,7 +31,7 @@
 .globl seq128_page_key,seq128_page_trig,seq128_led_view,seq128_led_play,seq128_len_get_entry
 .globl seq128_len_set_entry,seq128_mirror_entry,seq128_update_call,seq128_compress_call
 .globl seq128_encode_call,seq128_decode_call,seq128_decode_pc,seq128_pick
-.globl seq128_len_page_entry,seq128_len_text
+.globl seq128_len_page_entry,seq128_len_text,seq128_powerdown_stub
 .globl seq128_lock,seq128_unlock,seq128_code16,seq128_sync
 
 | 4008d178: d1 = 21379h, a2 = pattern, a3 = track record, d2 = t,
@@ -146,6 +146,18 @@ seq128_shown:
         moveq #127,%d1
 9:      move.l %d1,%d0
         rts
+
+| 400bd3fa: move.l #f0f0f0f0,d1 in the power-off handler (400bcf7a), after
+| the stock's state image and the other copy's invalidation, before the card
+| stops. Interrupts are masked. The working copy goes out (main.c).
+seq128_powerdown_stub:
+        lea -16(%sp),%sp
+        movem.l %d0-%d1/%a0-%a1,(%sp)
+        jsr seq128_powerdown
+        movem.l (%sp),%d0-%d1/%a0-%a1
+        lea 16(%sp),%sp
+        move.l #0xf0f0f0f0,%d1
+        jmp 0x400bd400
 
 | 400404ae: move.l 128(a2),-(sp) / jsr 40020172 / addq.l #1,d0 / push it /
 | move.l 128(a2),-(sp) / jsr 40022a10 (PAGE: the next page), then 400404c6.

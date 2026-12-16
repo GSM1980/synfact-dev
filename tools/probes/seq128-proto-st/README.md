@@ -7,9 +7,33 @@ Steps 3 and 4a of the work order in
 There is no setting: with the module in the bank, a track of the playing
 pattern can be 65..128 steps long, and its steps 65..128 are edited on pages
 5..8 with the stock editor. Every pattern keeps its own steps 65..128 in RAM
-across pattern changes. Nothing is saved to the eMMC yet (step 4b): steps
-65..128 are lost when the unit is switched off. The stock keeps and saves
-steps 1..64 as always.
+across pattern changes, and in a working copy on the eMMC that the
+power-off writes after the stock's own state (step 4b), so a power-off
+without saving keeps them as the stock keeps steps 1..64. They are not yet
+in the project file (step 4c). The stock keeps and saves steps 1..64 as
+always.
+
+## The working copy (step 4b)
+
+In the eMMC gap from `03500000`: two table records (32 KiB each), then two
+copies of each of the 425 slots (32 KiB each), up to `04fa0000`.
+
+- **Power-off.** The stock's power-off handler writes its state image, then
+  the hook at `400bd3fa` runs with interrupts masked. The playing pattern's
+  steps 65..128 go to their slots, from wherever they are now (not while a
+  swap or a pattern change is on its way). Each slot whose CRC differs from
+  its copy on the eMMC is written to its other copy, 31 at most (1 MiB with
+  the table; the rest go at the next power-off and keep their last copy).
+  Then the table (lengths, slots, each slot's copy and CRC, a sequence
+  number) goes to the record the last one is not in. The writer is the
+  stock's own (`400bce58`). A cut on the way leaves the last table and the
+  copies it names whole.
+- **Boot.** At the first tick the newer valid table is read (magic, size,
+  CRC, sane entries), then each slot it names; a slot whose copy does not
+  have its CRC is dropped (that track plays steps 1..64).
+- **The first time.** Nothing is written in the zone until it holds a table
+  of ours, or one pass of the UI task has read all of it (32 KiB a tick)
+  and found it blank. Anything else in it: the working copy stays off.
 
 ## Use
 
@@ -97,9 +121,10 @@ The stock image only ever holds steps 1..64:
 
 ## Limitations
 
-- **Nothing is saved to the eMMC.** Steps 65..128 are lost when the unit is
-  switched off (step 4b of the work order: the working copy at power-off,
-  then the project file).
+- **No project file yet** (step 4c). The working copy belongs to the unit,
+  not to a project: loading another project keeps the lengths and steps
+  65..128 of the one before on its patterns, and saving a project does not
+  save them with it.
 - **Pattern mode** (one length for the pattern) stops at 64; per-track mode
   only.
 - **LFO3 and ARP locks** (state-st's own lanes) are not split: on pages 5..8

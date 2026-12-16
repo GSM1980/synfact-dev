@@ -586,6 +586,30 @@ parte en dos entregas, cada una con su prueba en la unidad:
 - **4c, fichero de proyecto:** guardar y cargar el proyecto con su fichero
   en el hueco, el registro de enlace en el contenedor y recargar.
 
+### Playhead y la copia de trabajo (0.8 y 0.9)
+
+**0.8, servicio de pasos (probado en la unidad 2026-12-16).** Los cinco
+puntos donde el secuenciador usa el paso de una pista pasan a un servicio
+interno del banco, `seqstep-st` (`mods/seqstep-st`), del que Playhead 1.4.0
+y el prototipo son clientes: longitud (hasta 128), orden de Playhead sobre
+toda la longitud, y la mitad. El avance (`4008d178`) sigue siendo del
+prototipo. Decisión: se queda como servicio interno hasta que los 128 pasos
+sean un mod; entonces se valora llevarlo al core.
+
+**0.9, copia de trabajo (4b, sin probar en la unidad).** Zona en el hueco
+desde `03500000`: dos registros de tabla y dos copias de cada uno de los 425
+slots, todos de 32 KiB (lo que escribe `400bce58`), hasta `04fa0000`
+(27 MiB). Al apagar, gancho en `400bd3fa`: los slots cuyo CRC difiere de su
+copia van a la otra copia (31 como mucho, 1 MiB con la tabla), y después la
+tabla al registro que no tiene la última. Al arrancar, la tabla válida más
+nueva y los slots con su CRC. No se escribe nada en la zona hasta que tiene
+una tabla nuestra o una pasada de lectura la ha encontrado en blanco. No
+hacen falta marcas de sucio: el CRC decide, y el stock entra en el gancho
+en cada apagado (`43be3154` se pone una vez, en el arranque). C-a (desagüe
+en marcha) no se ha hecho: lo que pase del tope se escribe en el apagado
+siguiente. Sin fichero de proyecto (4c), la copia es de la unidad, no del
+proyecto.
+
 La prueba en Unicorn pasa: los sitios de la UI entran en el primer tick y
 ninguno si uno no es stock; los del secuenciador solo con una pista de más
 de 64 (y no si están ocupados); las negativas por modo y maestra; la copia

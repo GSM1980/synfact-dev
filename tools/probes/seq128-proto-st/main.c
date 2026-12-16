@@ -77,7 +77,7 @@ extern void seq128_advance(void),seq128_pick(void),seq128_shown(void),seq128_pag
     seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
     seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),
-    seq128_len_page_entry(void),seq128_len_text(void),
+    seq128_len_page_entry(void),seq128_len_text(void),seq128_powerdown_stub(void),
     seq128_sync(void);
 extern u32 seq128_lock(void);
 extern void seq128_unlock(u32),seq128_code16(u32,u32);
@@ -102,7 +102,7 @@ static u32 ui_in,seq_in,tried,bank,saved_bank,entered,swaps;
 enum {JMP,CALL};
 #define SEQ_SITES 1u
 #define SEQ_CONTEXTS 1u
-#define SITES 19u
+#define SITES 20u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
     {0x400404aeu,JMP,3,{0x2f2au,0x0080u,0x4eb9u},seq128_page_key},
@@ -122,9 +122,10 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x400b0c30u,CALL,3,{0x4eb9u,0x400au,0x8264u},seq128_encode_call},
     {0x400b0e72u,CALL,3,{0x4eb9u,0x400au,0x8264u},seq128_encode_call},
     {0x40019e38u,CALL,3,{0x4eb9u,0x400au,0x80c0u},seq128_decode_call},
-    {0x400aeea2u,JMP,4,{0x4ebau,0x921cu,0x486au,0x5c00u},seq128_decode_pc}};
+    {0x400aeea2u,JMP,4,{0x4ebau,0x921cu,0x486au,0x5c00u},seq128_decode_pc},
+    {0x400bd3fau,JMP,3,{0x223cu,0xf0f0u,0xf0f0u},seq128_powerdown_stub}};
 /* The code the stubs rely on (registers, returns, stack), stock in OS 1.42. */
-#define CONTEXTS 11u
+#define CONTEXTS 12u
 static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4008d14cu,0x4008d1c8u,0x1e3516f3u},     /* the advance */
     {0x400404aeu,0x400404ceu,0x98ca1b95u},     /* PAGE */
@@ -136,7 +137,8 @@ static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x400d3d48u,0x400d3d86u,0xd3823547u},     /* its LENGTH text */
     {0x400a7e1au,0x400a7e50u,0x964400b8u},     /* the track mirror */
     {0x40017852u,0x40017898u,0x64941f6fu},     /* the lane update and compress calls */
-    {0x400aee98u,0x400aeeaeu,0x00fb45c3u}};    /* the pattern decode (pc-relative) */
+    {0x400aee98u,0x400aeeaeu,0x00fb45c3u},     /* the pattern decode (pc-relative) */
+    {0x400bd3deu,0x400bd40cu,0x981a4423u}};    /* the power-off save's last chunk */
 static u32 be16(u32 at){return (u32)((const volatile u8 *)at)[0]<<8|((const volatile u8 *)at)[1];}
 static u32 crc32(u32 at,u32 end)
 {
@@ -215,14 +217,17 @@ static void route(u32 t,u32 h,const u8 *img){seq128_route[2*t+h]=(u32)img;}   /*
 /* Exchange the halves of track t between the live pattern and S. At every
  * moment each half the sequencer can be sent to is whole: half a goes to T
  * first, the live pattern takes half b, S takes half a. */
+static volatile u32 moving;             /* the halves are on their way: the power-off keeps off */
 static void swap(u32 t)
 {
     u8 *L=(u8 *)seq128_pattern;u32 a=seq128_live_half[t],b=a^1u;
+    moving++;
     shared_copy(T,L,t);
     half_copy(T,L,t);route(t,a,T);
     half_copy(L,S,t);route(t,b,L);
     half_copy(S,T,t);route(t,a,S);
     seq128_live_half[t]=(u8)b;swaps++;
+    moving--;
 }
 static void bank_set(u32 h)
 {
@@ -454,21 +459,145 @@ static void pattern_leave(void)
 {
     struct pat *e;u32 t;
     if(!seq128_pattern)return;
+    moving++;
     bank_set(0);
     for(t=0;t<12;t++)if(seq128_len[t])track_off(t,1);
     e=&PATS[index_of(seq128_pattern)];
     for(t=0;t<12;t++)if(e->slot[t]!=NONE)slot_put(e->slot[t],S,t);
     seq128_pattern=0;
+    moving--;
 }
 static void pattern_enter(u32 p)
 {
     struct pat *e=&PATS[index_of(p)];u32 t;
+    moving++;
     for(t=0;t<12;t++){
         seq128_live_half[t]=0;
         if(e->slot[t]!=NONE)slot_get(S,t,e->slot[t]);
     }
     bank=0;entered=0;swaps=0;seq128_grid=0;
     seq128_pattern=p;
+    moving--;
+}
+
+/* ---- the working copy on the eMMC (step 4b) ----
+ * The stock writes its state image at every power-off; its handler (400bcf7a)
+ * then gets a hook (400bd3fa) for ours, with the same 32 KiB writer
+ * (400bce58: a block number, a source). In the gap (docs/SEQ-128-STEPS-
+ * FEASIBILITY.md), from ZONE: two table records, then two copies of every
+ * slot, 32 KiB each. At power-off, each slot whose steps 65..128 differ from
+ * its copy on the eMMC (by CRC) goes to its other copy, 31 at most (with the
+ * table, 1 MiB); then the table, with each slot's copy and CRC, goes to the
+ * record the last one is not in. A cut on the way leaves the last table and
+ * the copies it names whole. At boot the newer valid table is read, and each
+ * slot whose copy has its CRC. Nothing is written in the zone before one
+ * scan has found it blank, or while it holds a table of ours. */
+#define fw_chunk ((void (*)(u32,const void *))0x400bce58u)
+#define ZONE 0x03500000u
+#define CHUNK 0x8000u
+#define TABLE_AT(i) (ZONE+CHUNK*(i))
+#define DISK_SLOT(s,c) (ZONE+2u*CHUNK+CHUNK*(2u*(s)+(c)))
+#define ZONE_END DISK_SLOT(SLOTS,0)
+#define CAP 31u                         /* slots per power-off: 1 MiB with the table */
+#define STAGE ((u8 *)PATS+0x2000u)      /* 32 KiB: a slot on its way, or a scan */
+#define REC_MAGIC 0x53313238u           /* "S128" */
+struct rec {u32 magic,version,seq,size;struct pat pats[128];u8 cur[SLOTS];u8 pad[3];u32 crc_of[SLOTS];u32 crc;};
+#define REC ((struct rec *)(STAGE+CHUNK))   /* 32 KiB */
+#define REC_BYTES ((sizeof(struct rec)+511u)&~511u)
+#define SLOT_BYTES ((SLOT_SIZE+511u)&~511u)
+enum {ZONE_UNKNOWN,ZONE_SCAN,ZONE_OURS,ZONE_NO};
+static const struct st_machine_host_api *host;
+static u32 zone,scan_at,seq,restored,wrote;
+static u8 cur[SLOTS];
+static u32 crc_of[SLOTS],crc_tab[256];
+static void crc_init(void)
+{
+    u32 i,j,c;
+    for(i=0;i<256;i++){c=i;for(j=0;j<8;j++)c=(c>>1)^((0u-(c&1u))&0xedb88320u);crc_tab[i]=c;}
+}
+static u32 crc(const u8 *p,u32 n)
+{
+    u32 c=0xffffffffu;
+    while(n--)c=crc_tab[(c^*p++)&0xffu]^(c>>8);
+    return ~c;
+}
+static int card_read(u32 byte,u32 n,void *to)
+{
+    const struct st_storage_io *io=host?host->storage:0;
+    if(!io || !io->read || !io->sectors || !io->sectors())return -1;
+    return io->read(byte>>9,n,to);
+}
+static u32 rec_ok(const struct rec *r)
+{
+    u32 k,t;
+    if(r->magic!=REC_MAGIC || r->version!=1u || r->size!=sizeof *r ||
+       crc((const u8 *)r,(u32)((const u8 *)&r->crc-(const u8 *)r))!=r->crc)return 0;
+    for(k=0;k<128;k++)for(t=0;t<12;t++)
+        if(r->pats[k].want[t]>128u || (r->pats[k].slot[t]>=SLOTS && r->pats[k].slot[t]!=NONE))return 0;
+    return 1;
+}
+/* First tick: the newer valid table, and the slots it names. */
+static void restore(void)
+{
+    struct rec *r=REC;u32 i,k,t,s,best=2,got=0;
+    restored=1;
+    for(i=0;i<2;i++){
+        if(card_read(TABLE_AT(i),REC_BYTES,STAGE) || !rec_ok((const struct rec *)STAGE))continue;
+        if(best==2 || (int)(((const struct rec *)STAGE)->seq-r->seq)>0){copy((u8 *)r,STAGE,sizeof *r);best=i;}
+    }
+    if(best==2){zone=host && host->storage?ZONE_SCAN:ZONE_NO;scan_at=ZONE;return;}
+    zone=ZONE_OURS;seq=r->seq;
+    for(s=0;s<SLOTS;s++){cur[s]=r->cur[s]&1u;crc_of[s]=r->crc_of[s];}
+    for(k=0;k<128;k++)for(t=0;t<12;t++){
+        PATS[k].want[t]=r->pats[k].want[t];PATS[k].slot[t]=r->pats[k].slot[t];
+        if((s=PATS[k].slot[t])==NONE)continue;
+        if(!card_read(DISK_SLOT(s,cur[s]),SLOT_BYTES,STAGE) && crc(STAGE,SLOT_SIZE)==crc_of[s]){
+            copy(SLOT(s),STAGE,SLOT_SIZE);got++;}
+        else{PATS[k].want[t]=0;PATS[k].slot[t]=NONE;}   /* its copy is gone: steps 1..64 only */
+    }
+    (void)got;
+}
+static u32 blank(const u8 *p,u32 n)
+{
+    u32 i;u8 v=p[0];
+    if(v && v!=0xffu)return 0;
+    for(i=1;i<n;i++)if(p[i]!=v)return 0;
+    return 1;
+}
+/* No table yet: the zone is ours only once every chunk of it reads blank. */
+static void scan_tick(void)
+{
+    if(zone!=ZONE_SCAN)return;
+    if(card_read(scan_at,CHUNK,STAGE) || !blank(STAGE,CHUNK)){zone=ZONE_NO;return;}
+    scan_at+=CHUNK;
+    if(scan_at>=ZONE_END){zone=ZONE_OURS;seq=0;}
+}
+/* Called by the power-off handler, interrupts masked, after the stock's
+ * image: no allocation, no UI call. */
+void seq128_powerdown(void)
+{
+    struct rec *r=REC;u32 k,t,s,c,n=0;
+    if(zone!=ZONE_OURS)return;
+    if(seq128_pattern && !moving){              /* the playing pattern's halves, wherever they are */
+        struct pat *e=&PATS[index_of(seq128_pattern)];
+        for(t=0;t<12;t++)if(e->slot[t]!=NONE)
+            slot_put(e->slot[t],seq128_live_half[t]?(const u8 *)seq128_pattern:S,t);
+    }
+    for(k=0;k<128;k++)for(t=0;t<12;t++){
+        if((s=PATS[k].slot[t])>=SLOTS || n>=CAP)continue;
+        c=crc(SLOT(s),SLOT_SIZE);
+        if(c==crc_of[s])continue;
+        copy(STAGE,SLOT(s),SLOT_SIZE);
+        fw_chunk(DISK_SLOT(s,cur[s]^1u)>>9,STAGE);
+        cur[s]^=1u;crc_of[s]=c;n++;
+    }
+    r->magic=REC_MAGIC;r->version=1;r->seq=++seq;r->size=sizeof *r;
+    copy((u8 *)r->pats,(const u8 *)PATS,sizeof r->pats);
+    for(s=0;s<SLOTS;s++){r->cur[s]=cur[s];r->crc_of[s]=crc_of[s];}
+    r->pad[0]=r->pad[1]=r->pad[2]=0;
+    r->crc=crc((const u8 *)r,(u32)((const u8 *)&r->crc-(const u8 *)r));
+    fw_chunk(TABLE_AT(seq&1u)>>9,r);
+    wrote=n+1u;
 }
 /* Every UI tick: the UI's sites in once; the playing pattern followed; S
  * follows the live pattern's settings; a view on a track that is not a 128
@@ -494,10 +623,18 @@ static void follow(void)
 }
 
 /* ---- events ---- */
-static void proto_tick(void *ctrl){(void)ctrl;follow();}
+static void proto_tick(void *ctrl)
+{
+    (void)ctrl;
+    if(!restored)restore();
+    scan_tick();
+    follow();
+}
 static int proto_initialize(const struct st_smz_api *api)
 {
     if(!api || !api->ui || api->ui->version<6)return 1;
+    host=api->ui->host && api->ui->host->version>=12?api->ui->host:0;
+    crc_init();
     table_clear();                      /* MAIN DDR is not cleared at boot */
     return 0;
 }

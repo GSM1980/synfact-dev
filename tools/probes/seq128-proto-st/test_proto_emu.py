@@ -63,7 +63,13 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x4001788a: (0x4eb9, 0x400a, 0x8192), 0x400154c4: (0x4eb9, 0x400a, 0x8264),
          0x400161b2: (0x4eb9, 0x400a, 0x8264), 0x4001a3f6: (0x4eb9, 0x400a, 0x8264),
          0x400b0c30: (0x4eb9, 0x400a, 0x8264), 0x400b0e72: (0x4eb9, 0x400a, 0x8264),
-         0x40019e38: (0x4eb9, 0x400a, 0x80c0), 0x400aeea2: (0x4eba, 0x921c, 0x486a, 0x5c00)}
+         0x40019e38: (0x4eb9, 0x400a, 0x80c0), 0x400aeea2: (0x4eba, 0x921c, 0x486a, 0x5c00),
+         0x400bd3fa: (0x223c, 0xf0f0, 0xf0f0)}
+ZONE, CHUNK = 0x03500000, 0x8000
+DISK_SLOT = lambda s, c: ZONE + 2 * CHUNK + CHUNK * (2 * s + c)
+ZONE_END = DISK_SLOT(425, 0)
+IO = API + 0x200                 # the core's storage io: read, write, sectors
+READ, SECTORS = API + 0x300, API + 0x310
 KEPT = (UC_M68K_REG_D2, UC_M68K_REG_D3, UC_M68K_REG_D5, UC_M68K_REG_D6, UC_M68K_REG_A2, UC_M68K_REG_A3,
         UC_M68K_REG_A6)
 
@@ -307,6 +313,114 @@ def fill_half(p, img, t, rnd):
     p.u.mem_write(b, bytes(rnd.randrange(256) for _ in range(0x3c0)))
     p.u.mem_write(b + 0x3d8, bytes(rnd.randrange(256) for _ in range(0x40)))
     p.u.mem_write(l, bytes(rnd.randrange(256) for _ in range(LOCKS_SIZE)))
+
+
+class Disk:
+    """The eMMC gap as the core's io reads it and the power-off writer writes it."""
+
+    def __init__(self, p):
+        self.p, self.data, self.writes = p, {}, []
+        arg = lambda i: p.r32(p.u.reg_read(UC_M68K_REG_A7) + 4 + 4 * i)
+        p.w32(IO, READ); p.w32(IO + 4, 0); p.w32(IO + 8, SECTORS)
+        p.w32(API + 0x80 + 4, IO)
+        p.hooks[READ] = lambda: (p.u.mem_write(arg(2), self.read(arg(0) * 512, arg(1))), p.ret(0))
+        p.hooks[SECTORS] = lambda: p.ret(0x1d5a000)
+        p.hooks[0x400bce58] = lambda: (self.write(arg(0) * 512, bytes(p.u.mem_read(arg(1), CHUNK))), p.ret(0))
+
+    def read(self, at, n):
+        return b''.join(self.data.get(a, b'\0' * 512) for a in range(at, at + n, 512))
+
+    def write(self, at, data):
+        assert ZONE <= at and at + len(data) <= ZONE_END and not at % CHUNK, hex(at)
+        self.writes.append(at)
+        for i in range(0, len(data), 512):
+            self.data[at + i] = data[i:i + 512]
+
+
+def working_copy(p, symbols):
+    """Step 4b: the slots and the table at power-off, read back at boot."""
+    slot_ram = lambda s: bytes(p.u.mem_read(SLOTS_AT + SLOT_SIZE * s, SLOT_SIZE))
+    tab = lambda: bytes(p.u.mem_read(TAB, 128 * 36))
+    used = sorted({p.r16(TAB + 36 * k + 12 + 2 * t) for k in range(128) for t in range(12)} - {0xffff})
+    assert used == [0, 1, 2], used
+    disk = Disk(p)
+    assert p.var('zone') == 0
+    # The power-off site goes in with the UI's and keeps the registers.
+    assert p.r16(0x400bd3fa) == 0x4ef9
+    out, base = p.run(0x400bd3fa, {0x400bd400}, {UC_M68K_REG_D0: 0x10101010})
+    assert out[UC_M68K_REG_D1] == 0xf0f0f0f0 and not disk.writes and out[UC_M68K_REG_A7] == out['sp0']
+    for r in (UC_M68K_REG_D0, UC_M68K_REG_A0, UC_M68K_REG_A1) + KEPT:
+        assert out[r] == base[r], r
+    # No table: the zone is scanned; something not blank in it: never written.
+    disk.data[ZONE_END - CHUNK + 512] = b'\1' + b'\0' * 511
+    p.call('restore')
+    assert p.var('zone') == 1 and p.var('scan_at') == ZONE
+    p.w32(symbols['scan_at'], ZONE_END - CHUNK)
+    p.call('scan_tick')
+    assert p.var('zone') == 3
+    p.call('seq128_powerdown')
+    assert not disk.writes
+    # Blank: ours. Each slot to its other copy, then the table.
+    disk.data.clear()
+    p.w32(symbols['zone'], 1); p.w32(symbols['scan_at'], ZONE_END - CHUNK)
+    p.call('scan_tick')
+    assert p.var('zone') == 2
+    p.call('seq128_powerdown')
+    assert disk.writes == [DISK_SLOT(0, 1), DISK_SLOT(1, 1), DISK_SLOT(2, 1), ZONE + CHUNK], [hex(a) for a in disk.writes]
+    for s in used:
+        assert disk.read(DISK_SLOT(s, 1), SLOT_SIZE + 0x1b8)[:SLOT_SIZE] == slot_ram(s)
+    first = {s: slot_ram(s) for s in used}
+    # Nothing changed: the table only, in the other record.
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert disk.writes == [ZONE]
+    # One slot changed: it alone, to its other copy.
+    p.w8(SLOTS_AT + SLOT_SIZE + 5, p.r8(SLOTS_AT + SLOT_SIZE + 5) ^ 0xff)
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert disk.writes == [DISK_SLOT(1, 0), ZONE + CHUNK]
+    second = {s: slot_ram(s) for s in used}
+    table = tab()
+
+    def boot():
+        p.call('table_clear')
+        for s in used:
+            p.u.mem_write(SLOTS_AT + SLOT_SIZE * s, b'\0' * SLOT_SIZE)
+        for name in ('zone', 'seq', 'restored', 'scan_at'):
+            p.w32(symbols[name], 0)
+        p.u.mem_write(symbols['cur'], b'\0' * 425)
+        p.u.mem_write(symbols['crc_of'], b'\0' * 1700)
+        p.call('restore')
+    boot()
+    assert p.var('zone') == 2 and p.var('seq') == 3 and tab() == table
+    assert {s: slot_ram(s) for s in used} == second
+    # A cut in the last table: the one before it, and the copies it names.
+    rec = ZONE + CHUNK
+    disk.data[rec + 512] = bytes(b ^ 0x55 for b in disk.data[rec + 512])
+    boot()
+    assert p.var('seq') == 2 and {s: slot_ram(s) for s in used} == first
+    # A copy that is not what its table says: that track back to steps 1..64.
+    disk.data[DISK_SLOT(2, 1)] = b'\7' * 512
+    boot()
+    assert p.r16(TAB + 36 * 5 + 12) == 0xffff and p.r8(TAB + 36 * 5) == 0
+    assert slot_ram(0) == first[0] and slot_ram(1) == first[1]
+    # (The table loaded was seq 2, record 0: the next goes to record 1.)
+    # The cap: 31 changed slots a power-off; the rest go at the next one and
+    # keep their last copy until then.
+    for i in range(40):
+        k, t = 20 + i // 12, i % 12
+        p.w8(TAB + 36 * k + t, 128); p.w16(TAB + 36 * k + 12 + 2 * t, 10 + i)
+        p.u.mem_write(SLOTS_AT + SLOT_SIZE * (10 + i), bytes([i + 1]) * SLOT_SIZE)
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert disk.writes == [DISK_SLOT(10 + i, 1) for i in range(31)] + [ZONE + CHUNK]
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert disk.writes == [DISK_SLOT(10 + i, 1) for i in range(31, 40)] + [ZONE]
+    # Halves on their way (a swap, a pattern change): the playing pattern's
+    # slots are not gathered from the live images.
+    st = symbols['st_steps_pattern']
+    p.w32(st, P); p.w8(symbols['seq128_live_half'], 1)
+    p.w32(symbols['moving'], 1)
+    disk.writes.clear(); p.call('seq128_powerdown')
+    assert disk.writes == [ZONE + CHUNK] and slot_ram(0) == first[0]
+    p.w32(symbols['moving'], 0)
 
 
 def main():
@@ -632,8 +746,10 @@ def main():
     assert all(patched(at) for at in ui_sites)
     p.w32(NOW, P)
     assert behaviour(p) == stock
-    print('PASS: 128-step prototype 0.8: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
-          'stock image guards, slots across patterns, Playhead orders over 128 steps through the step service')
+    working_copy(p, symbols)
+    print('PASS: 128-step prototype 0.9: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+          'stock image guards, slots across patterns, Playhead orders over 128 steps through the step service, '
+          'the working copy at power-off and boot (CRC, A/B, cuts, cap, foreign zone)')
     return 0
 
 
