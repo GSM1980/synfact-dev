@@ -1,10 +1,15 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.1.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.2.
+
+## 1.3.2 (2026-12-16)
+
+- Fix Chorus FX AMP drawing and read sends from the active Kit (`583c026`, 2026-12-16)
 
 ## 1.3.1 (2026-12-16)
 
 - Add a native 48 kHz Chorus comparison build (`e10828c`, 2026-12-16)
+- Changelog: Chorus 1.3.1 and the rate comparison (`ac09cd9`, 2026-12-16)
 
 ## 1.3.0 (2026-12-15)
 

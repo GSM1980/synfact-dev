@@ -1,8 +1,19 @@
 {
   "id": "chorus-st",
   "title": "Chorus",
-  "latest": "1.3.1",
+  "latest": "1.3.2",
   "entries": [
+    {
+      "version": "1.3.2",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "583c026",
+          "date": "2026-12-16",
+          "subject": "Fix Chorus FX AMP drawing and read sends from the active Kit"
+        }
+      ]
+    },
     {
       "version": "1.3.1",
       "date": "2026-12-16",
@@ -11,6 +22,11 @@
           "sha": "e10828c",
           "date": "2026-12-16",
           "subject": "Add a native 48 kHz Chorus comparison build"
+        },
+        {
+          "sha": "ac09cd9",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.1 and the rate comparison"
         }
       ]
     },
