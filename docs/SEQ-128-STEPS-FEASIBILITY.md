@@ -886,6 +886,22 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      el proyecto abre con 64 pasos.
 7. Bucle de 8 páginas, condiciones, cambio de patrón, canción, grabación en
    vivo.
+   - **7a, bucle de 8 páginas: hecho** (prototipo 0.14, prueba en Unicorn
+     pasada, pendiente de la unidad). Mientras el patrón editado tiene una
+     pista de más de 64 pasos, PAGE + TRIG 13–16 añaden las páginas 5–8 al
+     bucle y, con PAGE mantenido, los trigs 1–8 muestran las 8 páginas de la
+     pista y los 9–16 el bucle. La máscara (un byte en el objeto del patrón,
+     `+664h`, que el stock ya guarda entera) va al registro del patrón, así
+     que sobrevive al apagado y viaja con el fichero del proyecto; el stock
+     la pone a cero al arrancar y solo conserva sus tablas. Una pista de más
+     de 64 pasos toca su propia tabla de hasta 128 entradas (paso en su
+     orden, luego la tabla, luego la mitad), sin la tabla nativa; las de 64
+     siguen con la nativa (páginas 1–4 de la misma máscara). Las condiciones
+     A:B cuentan una vuelta al cerrar el bucle, como el stock.
+   - Pendiente: grabación en vivo en los pasos 65–128, copiar y borrar el
+     patrón entero con su mitad B, carriles de LFO3/ARP en 65–128, modo
+     patrón por encima de 64, comprobar cambio de patrón y canción, y el
+     texto `LENGTH` del menú de escala.
 
 Cada paso con su prueba en Unicorn contra el código stock, como Playhead
 (`tests/test_st_playhead_emu.py`).

@@ -95,7 +95,8 @@ client wants them, so two modules never patch the same site. Playhead 1.4
 sets its step orders through it; a module with tracks longer than 64 steps
 sets `st_steps_len[t]` for `st_steps_pattern` (the order then runs over that
 length) and `st_steps_half`, the register routine that gives the image and
-step of the step's half, and calls `st_steps_use_halves(1)`.
+step of the step's half (and `st_steps_loop`, its page loop, if it has one),
+and calls `st_steps_use_halves(1)`.
 
 Global preferences accept keys 1..8 and up to eight words per key, task
 context only. Reads return 1 found, 0 absent, -1 IO; writes commit and verify

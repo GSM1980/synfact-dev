@@ -343,7 +343,18 @@ playhead_ui_done:
         jmp 0x4008d23a
 | d0 = t, d4 = the pattern, a1 = the UI's last[], a4 just past the UI's
 | step[t]: a track longer than 64 gives the UI step & 63 (below 128), so
-| live recording never writes past the 64-step arrays. Every register kept.
+| live recording never writes past the 64-step arrays; the client's page
+| loop (st_steps_loop: d0 = t, d1 = a step -> d1) first, when it has one,
+| since the UI's own loop remap leaves these tracks alone. Every register
+| kept.
+steps_ui_loop:
+        tst.l st_steps_loop
+        beq.s 9f
+        move.l %a0,-(%sp)
+        movea.l st_steps_loop,%a0
+        jsr (%a0)
+        movea.l (%sp)+,%a0
+9:      rts
 steps_ui_half:
         cmp.l st_steps_pattern,%d4
         bne.s 9f
@@ -358,11 +369,13 @@ steps_ui_half:
         mvz.b (%a1,%d0.l),%d1
         cmpi.l #128,%d1
         bcc.s 1f
+        bsr.s steps_ui_loop
         andi.l #63,%d1
         move.b %d1,(%a1,%d0.l)
 1:      mvz.b -1(%a4),%d1
         cmpi.l #128,%d1
         bcc.s 2f
+        bsr.s steps_ui_loop
         andi.l #63,%d1
         move.b %d1,-1(%a4)
 2:      move.l (%sp)+,%d1

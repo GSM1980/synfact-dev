@@ -133,8 +133,18 @@ PROJECT while the transfer holds it waits for the next UI tick.
 - **Playhead** works with them: its order runs over the track's length,
   through the step service (`mods/seqstep-st`), then the half.
 - **PAGE** steps through the pages the active track has, 1..8.
-- **PAGE + TRIG 1..8** jumps to that page. PAGE + TRIG 9..12 is still the
-  stock Page Loop of pages 1..4.
+- **PAGE + TRIG 1..8** jumps to that page.
+- **Page Loop over 8 pages (0.14):** while the pattern being edited has a
+  track past 64, PAGE + TRIG 9..16 toggle pages 1..8 of the loop, and
+  holding PAGE shows them on trigs 9..16 (trigs 1..8 show the edited
+  track's pages, white; the one you edit, palette 3; the one playing
+  blinks). A track past 64 plays the loop over its own 128 steps, in the
+  stock's way: the step in its order, then the loop's table, then its half;
+  a track of 64 or less plays the stock loop, pages 1..4 of the same mask.
+  The loop is kept in the pattern's record (the working copy and the project
+  file), so it survives a power-off; the stock forgets its mask at boot and
+  keeps only its tables. PAGE + TRIG 9..12 on a pattern with no track past
+  64 is the stock's.
 - **Page LEDs** show the page within the four: page 5 lights like page 1.
 - **Playing (no grid recording):** the LEDs follow the playing page as in
   the stock, whatever its half: the trig LEDs run, the page LEDs show the
@@ -177,12 +187,15 @@ boot, then read from the eMMC.
 
 ## What it changes
 
-`sites.s` lists the 24 code sites:
+`sites.s` lists the 31 code sites:
 
-- **sequencer:** the step advance's compares, both trig preparations, the
-  mid-pattern trig, the UI copy of the step, the step the trig LEDs show;
-- **UI:** PAGE, PAGE+TRIG, both page LED loops, the scale menu's length
-  getter and setter, its PAGE steps and its LENGTH text;
+- **sequencer:** the step advance's compares, both trig preparations and the
+  Page Loop remap inside each, the mid-pattern trig, the UI copy of the
+  step, the step the trig LEDs show;
+- **UI:** PAGE, PAGE+TRIG and its loop keys' bound, both page LED loops,
+  the PAGE-held trig view (pages and loop), the loop mask's three reads, a
+  track's Page Loop setter (the mask is kept) and "has a Page Loop", the
+  scale menu's length getter and setter, its PAGE steps and its LENGTH text;
 - **stock image:** the track mirror, the lock lane update, the compress, the
   five pattern encode calls and both pattern decode calls.
 
@@ -211,8 +224,9 @@ The stock image only ever holds steps 1..64:
 - **Project copy/paste and clear** in the project manager do not take the
   file: a pasted project opens with 64 steps (its patterns' steps 1..64 are
   not the ones the file at that slot was saved with, or there is none), and
-  a cleared slot's file stays until the slot is saved again. Transfer's
-  `.stprj` carries steps 1..64 only.
+  a cleared slot's file stays until the slot is saved again. Elektron
+  Transfer's `.stprj` carries steps 1..64 only; Synfact's web Transfer
+  carries the file too (step 6).
 - **First boot after 0.9:** 0.9's working copy is not read; pages 5..8 of
   the working project start again.
 - **Pattern mode** (one length for the pattern) stops at 64; per-track mode
@@ -221,9 +235,11 @@ The stock image only ever holds steps 1..64:
   they read and write the same steps as on pages 1..4.
 - **Live recording** is not handled: the UI gets step & 63 so nothing writes
   out of the 64-step arrays, but a recorded trig can land in the half shown.
-- **Copy, clear and Page Loop of a whole pattern** act on the half in the
-  live pattern only; a copied pattern does not take the other's steps
-  65..128.
+- **Copy and clear of a whole pattern** act on the half in the live
+  pattern only; a copied pattern does not take the other's steps 65..128
+  nor its 8-page loop.
+- **POLY's chord recording** reads the stock Page Loop table: on a track
+  past 64 with an 8-page loop it records at the step in order.
 - **Needs state-st 1.1** in the bank (`lfo3_lane_limit`, `lfo3_native_keep`):
   the full test bank has it (LFO3, ARP, Playhead).
 - **Pattern reload** (a decode from the image) brings steps 1..64 back with

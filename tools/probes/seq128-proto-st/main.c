@@ -72,8 +72,11 @@ typedef unsigned int u32;typedef unsigned short u16;typedef unsigned char u8;
  * Then the lanes of steps 1..64 past the stock block (`ovf` of them, the
  * stock keeps 79): track, slot and 64 steps, 130 B each, up to 158 lanes in
  * all. Records 0..96 fill ST_HIGH_RAM_SEQ128_SLOTS, 97..122
- * ST_HIGH_RAM_SEQ128_MORE, 123..127 the store's buffer area. */
-struct prec {u32 bytes;u16 has;u8 want[TRACKS];u8 ovf;};
+ * ST_HIGH_RAM_SEQ128_MORE, 123..127 the store's buffer area.
+ * `loop` is the pattern's Page Loop over pages 1..8 (bit p: page p + 1), for
+ * its tracks past 64 (0.14); it sits in what was the top of a 32-bit size
+ * (0.13 and before), so their records read as no loop. */
+struct prec {u8 loop,spare;u16 bytes;u16 has;u8 want[TRACKS];u8 ovf;};
 #define REC_ROOM 0xb000u
 #define REC_HEAD ((u32)sizeof(struct prec))
 #define LANE 130u
@@ -89,6 +92,8 @@ struct prec {u32 bytes;u16 has;u8 want[TRACKS];u8 ovf;};
 #define PAL_RED 38u                     /* the page LEDs' bright palette, red on PAGE */
 #define PAL_WHITE 20u                   /* as Perf FX's arrows */
 
+extern void seq128_native_a(void),seq128_native_b(void),seq128_loop_bound(void),seq128_capture_entry(void),
+    seq128_has_entry(void),seq128_loop_map(void),seq128_mask_call(void),seq128_view_pages(void),seq128_view_end(void);
 extern void seq128_advance(void),seq128_pick(void),seq128_shown(void),seq128_page_key(void),seq128_page_trig(void),
     seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
@@ -101,7 +106,7 @@ extern void seq128_unlock(u32),seq128_code16(u32,u32);
 /* The step service (seqstep-st, mods/seqstep-st/seq-direction.h) holds the
  * five sequencer sites Playhead uses too: it plays a track's order over its
  * length here, then hands seq128_pick the step for its half. */
-extern volatile u32 st_steps_pattern,st_steps_half,st_steps_shown;
+extern volatile u32 st_steps_pattern,st_steps_half,st_steps_shown,st_steps_loop;
 extern volatile u8 st_steps_len[16];
 extern u32 st_steps_use_halves(u32 on),st_steps_played(u32 t);
 #define seq128_pattern st_steps_pattern
@@ -116,11 +121,21 @@ static u32 ui_in,seq_in,tried,bank,saved_bank,entered,swaps;
 
 /* ---- the sites: the sequencer's first (SEQ_SITES, SEQ_CONTEXTS), then the UI's ---- */
 enum {JMP,CALL};
-#define SEQ_SITES 1u
-#define SEQ_CONTEXTS 1u
-#define SITES 21u
+#define SEQ_SITES 3u
+#define SEQ_CONTEXTS 3u
+#define SITES 31u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
+    {0x4008b954u,JMP,3,{0x1028u,0x0458u,0x670cu},seq128_native_a},
+    {0x4008bdbcu,JMP,3,{0x1028u,0x0458u,0x670cu},seq128_native_b},
+    {0x400400ccu,JMP,3,{0x5182u,0x7003u,0xb082u},seq128_loop_bound},
+    {0x4002a43cu,JMP,3,{0x588fu,0x4a80u,0x6700u},seq128_capture_entry},
+    {0x4002a3a6u,JMP,3,{0x4a28u,0x0458u,0x56c0u},seq128_has_entry},
+    {0x400400e2u,CALL,3,{0x4eb9u,0x4001u,0x635au},seq128_mask_call},
+    {0x40028834u,CALL,3,{0x4eb9u,0x4001u,0x635au},seq128_mask_call},
+    {0x4003ef6au,CALL,3,{0x4eb9u,0x4001u,0x635au},seq128_mask_call},
+    {0x4003eee2u,JMP,4,{0x4281u,0x49f9u,0x4000u,0x8336u},seq128_view_pages},
+    {0x4003efdcu,JMP,3,{0x7004u,0x5289u,0xb089u},seq128_view_end},
     {0x400404aeu,JMP,3,{0x2f2au,0x0080u,0x4eb9u},seq128_page_key},
     {0x400400aau,JMP,3,{0xb282u,0x6f1eu,0x2f02u},seq128_page_trig},
     {0x4003f324u,JMP,3,{0x7203u,0x4287u,0xcc81u},seq128_led_view},
@@ -142,9 +157,17 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x400bd3fau,JMP,3,{0x223cu,0xf0f0u,0xf0f0u},seq128_powerdown_stub},
     {0x400a81f4u,JMP,3,{0x784eu,0xb882u,0x6d42u},seq128_keep}};
 /* The code the stubs rely on (registers, returns, stack), stock in OS 1.42. */
-#define CONTEXTS 13u
+#define CONTEXTS 21u
 static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4008d14cu,0x4008d1c8u,0x1e3516f3u},     /* the advance */
+    {0x4008b94cu,0x4008b96au,0x97a09e49u},     /* the trig preparations' Page Loop remap */
+    {0x4008bdb4u,0x4008bdd2u,0x4c565c6bu},
+    {0x400400ccu,0x40040110u,0x2beab9f1u},     /* PAGE+TRIG 9..12: the loop's pages */
+    {0x4002a422u,0x4002a4d8u,0x1685b15au},     /* a track's Page Loop table */
+    {0x4002a382u,0x4002a3b6u,0x7bebf0eau},     /* has a track a Page Loop */
+    {0x4003eee2u,0x4003f04eu,0x02bada82u},     /* PAGE held: the trigs' pages and loop */
+    {0x40028820u,0x4002884cu,0xf2a877beu},     /* a length set re-applies the loop */
+    {0x4001635au,0x40016370u,0xae36c382u},     /* the mask's accessors */
     {0x400404aeu,0x400404ceu,0x98ca1b95u},     /* PAGE */
     {0x40040070u,0x400400ccu,0xdb2dc410u},     /* PAGE+TRIG */
     {0x4003f2a0u,0x4003f384u,0x36014030u},     /* the view's page LEDs */
@@ -198,7 +221,7 @@ static u32 seq_sites(u32 in)
     if(in==seq_in)return 1;
     if(in){
         if(!stock_code(1))return 0;
-        st_steps_half=(u32)seq128_pick;st_steps_shown=(u32)seq128_shown;
+        st_steps_half=(u32)seq128_pick;st_steps_shown=(u32)seq128_shown;st_steps_loop=(u32)seq128_loop_map;
         if(st_steps_use_halves(1))return 0;   /* the step sites are not stock */
         patch(1,1);
     }else{patch(1,0);st_steps_use_halves(0);}
@@ -408,7 +431,7 @@ static u32 used(u32 k){return PREC(k)->has || PREC(k)->ovf;}
 static void rec_empty(u32 k)
 {
     struct prec *r=PREC(k);u32 t;
-    r->bytes=REC_HEAD;r->has=0;r->ovf=0;
+    r->loop=0;r->spare=0;r->bytes=REC_HEAD;r->has=0;r->ovf=0;
     for(t=0;t<TRACKS;t++)r->want[t]=0;
     rec_crc[k]=rec_sum(k);
 }
@@ -494,6 +517,116 @@ static void show(void *model,u32 vp)
     fw_set_page(model,(int)(vp%4u));
 }
 
+/* ---- the Page Loop over 8 pages ----
+ * The stock keeps a pattern's loop as a mask of pages in its pattern object
+ * (+664h, bits 0..3) and, from it, a table per track (+458h: how many steps,
+ * +459h..: which, up to 64) that the sequencer plays. PAGE + TRIG 9..12
+ * toggle pages 1..4; 13..16 toggle pages 5..8 here, while the edited pattern
+ * has a track past 64 (the mask is a byte, and the stock's tables skip the
+ * pages past a track's length). The mask goes in the pattern's record; a
+ * track past 64 plays its own table, steps 0..127 of the pages it has, in
+ * the stock's order: the step it plays in its order, then table[step % n],
+ * then its half. Its stock table is left as it is (the stock's fallback) and
+ * not used while the module runs it. */
+volatile u8 seq128_loop_n[16];
+volatile u8 seq128_loop_tab[TRACKS][128];
+static u32 loop_sig=0;
+static void loop_tables(void)
+{
+    u32 m=seq128_pattern?PREC(index_of(seq128_pattern))->loop:0u,t,q,s,e,n,sig=m+1u,sr;
+    u8 tab[128];
+    for(t=0;t<TRACKS;t++)sig=sig*131u+seq128_len[t];
+    sig^=seq128_pattern;
+    if(sig==loop_sig)return;
+    loop_sig=sig;
+    for(t=0;t<TRACKS;t++){
+        n=0;
+        if(seq128_len[t])for(q=0;q<8u;q++)if(m&(1u<<q)){
+            e=16u*q+16u;if(e>seq128_len[t])e=seq128_len[t];
+            for(s=16u*q;s<e;s++)tab[n++]=(u8)s;
+        }
+        sr=seq128_lock();
+        for(s=0;s<n;s++)seq128_loop_tab[t][s]=tab[s];
+        seq128_loop_n[t]=(u8)n;
+        seq128_unlock(sr);
+    }
+}
+/* The step a track plays in its loop (sequencer interrupt and UI task). */
+u32 seq128_loop_step(u32 t,u32 s)
+{
+    u32 n;
+    if(t<TRACKS && s<128u && (n=seq128_loop_n[t])!=0u)return seq128_loop_tab[t][s%n];
+    return s;
+}
+/* 4002a43c: the stock sets track block's Page Loop from mask (its pattern's
+ * byte, for every track in turn); the first track's call keeps it. */
+void seq128_loop_capture(u32 block,u32 mask)
+{
+    u32 k;struct prec *r;
+    if(block<PATTERNS || block>=PATTERNS+128u*PATTERN_SIZE || (block-PATTERNS)%PATTERN_SIZE)return;
+    k=index_of(block);r=PREC(k);mask&=255u;
+    if(r->loop==mask)return;
+    r->loop=(u8)mask;rec_crc[k]=rec_sum(k);
+    if(block==seq128_pattern)loop_tables();
+}
+/* 400400cc: PAGE + TRIG 9..12 (stock) or 9..16 (the edited pattern may go
+ * past 64): the last loop key's index. */
+u32 seq128_loop_keys(void)
+{
+    void *model;u32 t,p=edited(&model,&t),k;
+    if(!a_pattern(p) || !can(p))return 3;
+    k=index_of(p);
+    for(t=0;t<TRACKS;t++)if(PREC(k)->want[t])return 7;
+    return 3;
+}
+/* 4002a3a6: a track past 64 of the playing pattern has no stock loop for the
+ * UI: its UI step is already the loop's (the step service's UI copy). */
+u32 seq128_loop_native_off(u32 block)
+{
+    u32 t;
+    if(!seq128_pattern || block<seq128_pattern)return 0;
+    t=(block-seq128_pattern)/TRACK_SIZE;
+    return t<TRACKS && block==seq128_pattern+TRACK_SIZE*t && seq128_len[t];
+}
+
+/* The pattern a pattern object (the stock's, +664h its loop's mask) is of. */
+static u32 obj_pattern(u32 obj)
+{
+    return (u32)(*(void *(**)(void *))(*(u32 *)obj+40u))((void *)obj)-HEADER_AT;
+}
+/* 400400e2 (PAGE + TRIG: the toggle), 40028834 (a length set re-applies the
+ * loop) and 4003ef6a (PAGE held: the loop's LEDs) read the mask through
+ * 4001635a. A pattern that has a track past 64 takes its record's, all 8
+ * pages, and the stock's byte follows it (the stock clears its byte at boot;
+ * the record keeps the loop across it). */
+u32 seq128_mask_get(u32 obj,u32 stock)
+{
+    u32 p,k,t;
+    if(!obj)return stock;
+    p=obj_pattern(obj);
+    if(!a_pattern(p))return stock;
+    k=index_of(p);
+    for(t=0;t<TRACKS;t++)if(PREC(k)->want[t])break;
+    if(t==TRACKS)return stock;
+    if((stock&255u)!=PREC(k)->loop)((u8 *)obj)[0x664]=PREC(k)->loop;
+    return PREC(k)->loop;
+}
+/* 4003eee2, PAGE held: trigs 1..8 show the edited 128 track's pages, 9..16
+ * its loop (any track of a pattern that may go past 64: seq128_view_long).
+ * -> 0 (the stock's pages), else pages | the edited page << 8 | the playing
+ * page << 16 | the loop's playing page << 24 (FFh: none, as `loop` = -1). */
+volatile u8 seq128_view_long;
+u32 seq128_view8(u32 t,u32 loop)
+{
+    void *model;u32 tt,p,play;
+    seq128_view_long=(u8)(seq128_loop_keys()==7u);   /* the loop on trigs 9..16 */
+    p=edited(&model,&tt);
+    if(!seq128_pattern || p!=seq128_pattern || t>=TRACKS || !seq128_len[t])return 0;
+    play=(seq128_loop_step(t,st_steps_played(t))&127u)>>4;
+    seq128_view_long=1;
+    return pages(t)|(4u*bank+(u32)fw_page(model)%4u)<<8|play<<16|(loop==NONE32?255u:play)<<24;
+}
+
 /* ---- called from sites.s ---- */
 u32 seq128_len_get(void *menu)
 {
@@ -516,6 +649,7 @@ static void apply(void)
         else if(w)seq128_len[t]=(u8)w;
     }
     if(!ok || !any)seq_sites(0);
+    loop_tables();
 }
 int seq128_len_set(void *menu,int value)
 {
@@ -561,7 +695,7 @@ u32 seq128_page_jump(void *model,u32 trig)
     show(model,trig);
     return 1;
 }
-static u32 half_playing(u32 t){u32 s=st_steps_played(t);return s>=64 && s<128;}   /* in its order */
+static u32 half_playing(u32 t){u32 s=seq128_loop_step(t,st_steps_played(t));return s>=64 && s<128;}   /* in its order, then its loop */
 static u32 grid(void)
 {
     volatile u8 *g=(volatile u8 *)seq128_grid;
@@ -662,6 +796,7 @@ static void pattern_leave(void)
     for(t=0;t<TRACKS;t++)if(seq128_len[t])track_off(t,1);
     rec_put(index_of(seq128_pattern));
     seq128_pattern=0;
+    loop_tables();
     moving--;
 }
 static void pattern_enter(u32 p)

@@ -38,10 +38,13 @@ extern unsigned int playhead_seq_installed;
  * every other register kept): the five sites hand the trig preparation that
  * image and step, and the UI step & 63. st_steps_shown (d0 = t, d1 = the step
  * a track plays -> d0 = the step the trig LEDs show; d1/a0/a1 scratch)
- * follows the LEDs' step. Either may be 0. */
+ * follows the LEDs' step. st_steps_loop (d0 = t, d1 = a step below 128 ->
+ * d1; every other register kept) is the client's page loop over those
+ * steps: the UI copy runs a long track's steps through it before the & 63,
+ * as the UI's own loop remap does not see them. Any of the three may be 0. */
 extern volatile unsigned int st_steps_pattern;
 extern volatile unsigned char st_steps_len[16];
-extern volatile unsigned int st_steps_half,st_steps_shown;
+extern volatile unsigned int st_steps_half,st_steps_shown,st_steps_loop;
 /* Asks for the sites (on 1) or gives them up; 0 done, 1 refused (the stock
  * bytes are not the expected ones: nothing is written). */
 unsigned int st_steps_use_halves(unsigned int on);

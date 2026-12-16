@@ -22,7 +22,10 @@ clients make of that count, in this order:
    `seq-direction.c`) maps the count to the step it plays, over that length.
 3. **The half.** When `st_steps_half` is set, it gives the trig preparation
    the pattern image of the step's half and the step in it, and the UI the
-   step & 63; `st_steps_shown` gives the LEDs' step.
+   step & 63; `st_steps_shown` gives the LEDs' step, and `st_steps_loop`,
+   if set, the client's page loop: the UI copy runs a long track's step
+   through it before the & 63 (the UI's own loop remap leaves these tracks
+   to the client).
 
 The sites go in while some kit has a Playhead mode or a client has called
 `st_steps_use_halves(1)`, and come out when neither holds; with none of them

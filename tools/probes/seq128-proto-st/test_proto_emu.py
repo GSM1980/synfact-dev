@@ -56,6 +56,7 @@ FAKE = 0x47c00000            # the fake app, view, pattern object and its vtable
 SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x7396),
          0x4008cf8c: (0x2f05, 0x42a7, 0x7396), 0x4008c27c: (0x2f00, 0x2f08, 0x2f39),
          0x4008d230: (0x139e, 0x0800, 0x2247), 0x4008b7be: (0x41f9, 0x43bd, 0x8414),
+         0x4008b954: (0x1028, 0x0458, 0x670c), 0x4008bdbc: (0x1028, 0x0458, 0x670c),
          0x400404ae: (0x2f2a, 0x0080, 0x4eb9), 0x400400aa: (0xb282, 0x6f1e, 0x2f02),
          0x4003f324: (0x7203, 0x4287, 0xcc81), 0x40036f92: (0x4286, 0x49f9, 0x4000, 0x8366),
          0x400d30f0: (0x4fef, 0xfff0, 0x48d7, 0x1c04), 0x400d351a: (0xd082, 0x4a82, 0x6f1a),
@@ -65,7 +66,11 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x400161b2: (0x4eb9, 0x400a, 0x8264), 0x4001a3f6: (0x4eb9, 0x400a, 0x8264),
          0x400b0c30: (0x4eb9, 0x400a, 0x8264), 0x400b0e72: (0x4eb9, 0x400a, 0x8264),
          0x40019e38: (0x4eb9, 0x400a, 0x80c0), 0x400aeea2: (0x4eba, 0x921c, 0x486a, 0x5c00),
-         0x400bd3fa: (0x223c, 0xf0f0, 0xf0f0), 0x400a81f4: (0x784e, 0xb882, 0x6d42)}
+         0x400bd3fa: (0x223c, 0xf0f0, 0xf0f0), 0x400a81f4: (0x784e, 0xb882, 0x6d42),
+         0x400400cc: (0x5182, 0x7003, 0xb082), 0x4002a43c: (0x588f, 0x4a80, 0x6700),
+         0x4002a3a6: (0x4a28, 0x0458, 0x56c0), 0x400400e2: (0x4eb9, 0x4001, 0x635a),
+         0x40028834: (0x4eb9, 0x4001, 0x635a), 0x4003ef6a: (0x4eb9, 0x4001, 0x635a),
+         0x4003eee2: (0x4281, 0x49f9, 0x4000, 0x8336), 0x4003efdc: (0x7004, 0x5289, 0xb089)}
 STORE, CHUNK, STORE_END = 0x03500000, 0x8000, 0x0f000000
 TABLE_AT = lambda i: STORE + CHUNK * i
 DISK_PAT = lambda k, c: STORE + 0x10000 + 0x10000 * (2 * k + c)
@@ -275,6 +280,97 @@ def shown(p, t, last):
     return p.call(0x4008b7ac, t)
 
 
+def loop_tests(p, symbols, var8, f):
+    """The Page Loop over 8 pages: track 0 (100 steps) and 1 (128) of P go past 64, 2 does not."""
+    def capture(block, mask):
+        out, _ = p.run(0x4002a43c, {0x4002a444, 0x4002a4ce}, {UC_M68K_REG_D0: block, UC_M68K_REG_D4: mask})
+        return out['at']
+    k = (P - PATTERNS) // SIZE
+    assert capture(0, 0x30) == 0x4002a4ce and p.r8(REC(k)) == 0              # no block: the stock's exit
+    assert capture(P + TRACK, 0x30) == 0x4002a444 and p.r8(REC(k)) == 0      # another track's call: kept once
+    assert capture(P, 0x30) == 0x4002a444 and p.r8(REC(k)) == 0x30           # pages 5 and 6
+    empty = bytes([0x30, 0]) + struct.pack('>HH', 20, 0) + bytes(14)        # a record with a loop and nothing else
+    p.u.mem_write(FAKE + 0x20000, empty); assert p.call('rec_valid', FAKE + 0x20000) == 1
+    assert [var8('seq128_loop_n', t) for t in range(3)] == [32, 32, 0]
+    capture(P, 0x60)                                                          # pages 6 and 7: 80..95, 96..99
+    assert [var8('seq128_loop_n', t) for t in range(3)] == [20, 32, 0]
+    assert [var8('seq128_loop_tab', 128 * 0 + i) for i in (0, 15, 16, 19)] == [80, 95, 96, 99]
+    capture(P, 0x20)                                                          # page 6 only: 80..95
+    # the advance: loop[t] wraps at the loop's count, step[t] at the length
+    assert advance(p, P, 1, 5, 15) == (5, False) and advance(p, P, 1, 5, 16) == (5, True)
+    assert advance(p, P, 2, 9, 9) == (9, False)                               # a stock track: no loop
+    # the trig: the step in the track's order, then table[step % n], then its half
+    assert trig(p, 0x4008cf78, 0x4008cf86, 1, P, 3) == (SHADOW, 19)           # step 83
+    assert trig(p, 0x4008cf8c, 0x4008cf9a, 1, P, 40) == (SHADOW, 24)          # 40 % 16 = 8: step 88
+    assert trig(p, 0x4008cf78, 0x4008cf86, 2, P, 10) == (P, 10)
+    assert ui_copy(p, 1, 3, 4) == (19, 20) and shown(p, 1, 3) == 19           # steps 83 and 84
+    assert ui_copy(p, 2, 10, 11) == (10, 11)
+    # the stock remap inside the trig preparation leaves a 128 track alone
+    p.w8(P + TRACK * 1 + 0x458, 16); p.w8(P + TRACK * 2 + 0x458, 16)
+    for site, back, offset in ((0x4008b954, (0x4008b95a, 0x4008b966), UC_M68K_REG_A4),
+                               (0x4008bdbc, (0x4008bdc2, 0x4008bdce), UC_M68K_REG_D4)):
+        for image, t, at in ((P, 1, back[1]), (SHADOW, 1, back[1]), (P, 2, back[0]), (P, 3, back[1])):
+            out, _ = p.run(site, set(back), {UC_M68K_REG_A2: image, offset: TRACK * t,
+                                             UC_M68K_REG_A0: image + TRACK * t, UC_M68K_REG_D3: 5})
+            assert out['at'] == at and out[UC_M68K_REG_D3] == 5, (hex(site), hex(image), t)
+    # the UI's "has a Page Loop": no for a 128 track, its UI step is the loop's
+    for t, at in ((1, 0x4002a3b2), (2, 0x4002a3ac)):
+        out, _ = p.run(0x4002a3a6, {0x4002a3ac, 0x4002a3b2}, {UC_M68K_REG_A0: P + TRACK * t, UC_M68K_REG_D0: P + TRACK * t})
+        assert out['at'] == at and out[UC_M68K_REG_D0] & 255 == (0 if t == 1 else 255), t
+    p.w8(P + TRACK * 1 + 0x458, 0); p.w8(P + TRACK * 2 + 0x458, 0)
+    # PAGE + TRIG 13..16 toggle pages 5..8 while the edited pattern has a 128 track
+    for trig_index, at in ((8, 0x400400d4), (12, 0x400400d4), (15, 0x400400d4), (16, 0x40040110)):
+        out, _ = p.run(0x400400cc, {0x400400d4, 0x40040110}, {UC_M68K_REG_D2: trig_index})
+        assert out['at'] == at and out[UC_M68K_REG_D2] == trig_index - 8, trig_index
+    # the mask: a pattern with a 128 track reads its record's, and the stock's byte follows
+    obj = FAKE + 0x200
+    kept = (f.track, f.page, f.pattern, p.r8(STEP + 1), p.r8(STEP + 2))
+    f.pattern = P
+    p.w8(obj + 0x664, 0x01)
+    assert p.call('seq128_mask_get', obj, 0x77777701) == 0x20 and p.r8(obj + 0x664) == 0x20
+    f.pattern = PATTERNS + 9 * SIZE                                           # none past 64: the stock's
+    assert p.call('seq128_mask_get', obj, 0x77777701) == 0x77777701
+    f.pattern = P
+    p.w32(STACK - 0x100, obj); p.w8(obj + 0x664, 0)                        # the toggle's read, through the site
+    out, _ = p.run(0x400400e2, {0x400400e8}, {UC_M68K_REG_D0: obj})
+    assert out[UC_M68K_REG_D0] & 255 == 0x20 and out[UC_M68K_REG_D1] == 0x11111111
+    # PAGE held: trigs 1..8 the 8 pages, 9..16 the 8-page loop (page 6 here)
+    p.w32(0x405d460c, FAKE + 0x9000)                                         # the trigs' LED ids (a RAM table)
+    for i in range(16):
+        p.w32(FAKE + 0x9000 + 4 * i, 0x100 + i)
+    leds = {p.call(0x40008336, i): i for i in range(16)}
+    def view(t, page, loop_page, blink):
+        f.track, f.page, f.leds = t, page, []
+        fp = FAKE + 0x8000
+        p.w8(fp - 37, blink); p.w32(fp - 36, page)
+        p.w8(STEP + t, 3)                                                       # its loop plays step 83: page 6
+        out, _ = p.run(0x4003eee2, {0x4003f00a, 0x4003efe4}, {
+            UC_M68K_REG_D3: t, UC_M68K_REG_D6: 4, UC_M68K_REG_D7: 0, UC_M68K_REG_D2: 0x4d4d4d4d,
+            UC_M68K_REG_D4: obj, UC_M68K_REG_A5: loop_page, UC_M68K_REG_A6: fp, UC_M68K_REG_A3: 0x4000828a})
+        return out, {leds[l]: (mode, pal) for _, l, mode, pal in f.leds if l in leds}
+    out, got = view(1, 1, 0, 0)
+    assert out['at'] == 0x4003f00a and out[UC_M68K_REG_A5] == 0x40008220
+    want = {i: (2, 3 if i == 1 else 2 if i == 5 else 20) for i in range(8)}
+    want.update({8 + i: (2, 2 if i == 5 else 13) for i in range(8)})
+    assert got == want, got
+    out, got = view(1, 1, 0xffffffff, 1)                                     # stopped, blink on
+    assert got[5] == (2, 20) and got[13] == (2, 9) and got[1] == (2, 3)
+    p.w32(symbols['bank'], 1)                                                 # editing pages 5..8
+    out, got = view(1, 2, 0, 1)
+    assert got[6] == (2, 3) and got[2] == (2, 20)
+    p.w32(symbols['bank'], 0)
+    out, got = view(2, 0, 0, 0)                     # a track of 64 of the same pattern: its pages, the 8-page loop
+    assert out['at'] == 0x4003f00a and sorted(got) == list(range(16)) and got[4] == (1, 3) and got[13] == (2, 9)
+    f.pattern = PATTERNS + 9 * SIZE                                           # a pattern with none past 64: stock
+    out, got = view(2, 0, 0, 0)
+    assert out['at'] == 0x4003efe4 and sorted(got) == list(range(12))
+    f.track, f.page, f.pattern, f.leds = kept[0], kept[1], kept[2], []
+    p.w8(STEP + 1, kept[3]); p.w8(STEP + 2, kept[4])
+    capture(P, 0)
+    assert [var8('seq128_loop_n', t) for t in range(3)] == [0, 0, 0] and p.r8(REC(k)) == 0
+    assert trig(p, 0x4008cf78, 0x4008cf86, 1, P, 3) == (P, 3)
+
+
 def behaviour(p):
     """Everything the sites decide, for the cases the prototype must keep stock."""
     pattern(p)
@@ -383,7 +479,7 @@ def store_tests(p, symbols):
     w32 = lambda n, v: p.w32(symbols[n], v)
     where = lambda k: p.r8(symbols['where'] + k)
     rec_crc = lambda k: p.r32(symbols['rec_crc'] + 4 * k)
-    rec = lambda k: bytes(p.u.mem_read(REC(k), p.r32(REC(k))))
+    rec = lambda k: bytes(p.u.mem_read(REC(k), p.r16(REC(k) + 2)))
     records = lambda: {k: rec(k) for k in range(128) if p.r16(REC(k) + 4)}
     usable = lambda b: (p.r8(USABLE + b // 8) >> (b % 8)) & 1
     ent = lambda k: struct.unpack('>HHII', bytes(p.u.mem_read(CATBUF + 16 + 12 * k, 12)))
@@ -763,7 +859,7 @@ def lanes_tests(p, symbols):
     p.w32(keep, 79); p.call(0x400a8192, blk, M, 0); assert used() == 79
     # The record keeps the 41 past the block, exactly, and puts them back.
     p.call('rec_empty', k); p.call('rec_ovf', k)
-    assert ovf() == 41 and p.call('rec_valid', REC(k)) == 1 and p.r32(REC(k)) == 20 + 41 * 130
+    assert ovf() == 41 and p.call('rec_valid', REC(k)) == 1 and p.r16(REC(k) + 2) == 20 + 41 * 130
     body = bytes(p.u.mem_read(REC(k) + 20, 41 * 130))
     kept = [(body[130 * i], body[130 * i + 1]) for i in range(41)]
     assert len(set(kept)) == 41 and all(x in before for x in kept)
@@ -771,7 +867,7 @@ def lanes_tests(p, symbols):
         lane(t, c, 0)
     assert len(lanes()) == 79
     p.call('ovf_apply', k); assert lanes() == before
-    bad = bytearray(p.u.mem_read(REC(k), p.r32(REC(k)))); bad[20] = 13
+    bad = bytearray(p.u.mem_read(REC(k), p.r16(REC(k) + 2))); bad[20] = 13
     p.u.mem_write(FAKE + 0x20000, bytes(bad)); assert p.call('rec_valid', FAKE + 0x20000) == 0
     # Past 158 lanes the record stops, as the stock block at 79.
     for t, c in cells[120:]:
@@ -799,7 +895,7 @@ def lanes_tests(p, symbols):
         p.call('proto_tick', 0)
     assert due() == 0 and ovf() == 42
     # Through the working copy and back.
-    data = bytes(p.u.mem_read(REC(k), p.r32(REC(k))))
+    data = bytes(p.u.mem_read(REC(k), p.r16(REC(k) + 2)))
     c = 1 if p.r8(symbols['where'] + k) == 2 else 0
     p.call('work_put', k, 0)
     p.call('rec_empty', k)
@@ -840,8 +936,8 @@ def main():
     route = lambda t, h: p.r32(symbols['seq128_route'] + 8 * t + 4 * h)
     words = lambda at: tuple(p.r16(at + 2 * k) for k in range(len(SITES[at])))
 
-    seq_sites = [at for at in SITES][:6]
-    ui_sites = [at for at in SITES][6:]
+    seq_sites = [at for at in SITES][:8]
+    ui_sites = [at for at in SITES][8:]
     patched = lambda at: p.r16(at) == (0x4eb9 if SITES[at][0] == 0x4eb9 else 0x4ef9)
     want = lambda k, t: p.r8(REC(k) + 6 + t)
     has = lambda k, t: (p.r16(REC(k) + 4) >> t) & 1
@@ -967,6 +1063,7 @@ def main():
     assert p.call('seq128_len_set', 0, 64) == 64 and var8('st_steps_len', 12) == 0
     assert trig(p, 0x4008cf78, 0x4008cf86, 12, P, 70) == (P, 70)
     f.track = 0
+    loop_tests(p, symbols, var8, f)
     GRID = FAKE + 0xa00                                           # grid recording: the other half is hidden
     p.w8(GRID + 353, 1); p.w8(GRID + 360, 1)
     p.w32(symbols['seq128_grid'], GRID)
@@ -1152,8 +1249,9 @@ def main():
     assert p.call('playhead_seq_set', 2, 3, 1) == 0
     p.w32(NOW, PATTERNS + 9 * SIZE)                    # a pattern with none past 64
     p.call('follow')
-    assert not p.var('seq_in') and words(0x4008d178) == SITES[0x4008d178]
-    assert all(patched(at) for at in seq_sites[1:])
+    ours = (0x4008d178, 0x4008b954, 0x4008bdbc)        # the advance and the two loop remaps
+    assert not p.var('seq_in') and all(words(at) == SITES[at] for at in ours)
+    assert all(patched(at) for at in seq_sites if at not in ours)
     assert p.call('playhead_seq_set', 2, 3, 0) == 0
     p.w32(0x43bd843c, 0)
     assert all(words(at) == SITES[at] for at in seq_sites)
@@ -1162,7 +1260,7 @@ def main():
     assert behaviour(p) == stock
     store_tests(p, symbols)
     lanes_tests(p, symbols)
-    print('PASS: 128-step prototype 0.13: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.14: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

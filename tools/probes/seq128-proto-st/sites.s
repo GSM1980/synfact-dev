@@ -33,6 +33,8 @@
 .globl seq128_encode_call,seq128_decode_call,seq128_decode_pc,seq128_pick
 .globl seq128_len_page_entry,seq128_len_text,seq128_powerdown_stub
 .globl seq128_lock,seq128_unlock,seq128_code16,seq128_sync
+.globl seq128_native_a,seq128_native_b,seq128_loop_bound,seq128_capture_entry,seq128_has_entry,seq128_loop_map
+.globl seq128_mask_call,seq128_view_pages,seq128_view_end
 
 | 4008d178: d1 = 21379h, a2 = pattern, a3 = track record, d2 = t,
 | a4 = &step[t] (already advanced, new value also in a0's low byte),
@@ -41,15 +43,19 @@
 | is set, else the pattern's (+21374h); step[t] wraps when it reaches L;
 | loop[t] wraps at the Page Loop's count (+458) if set, else at L, and its
 | wrap goes on at 4008d1bc (clear, then the A:B counter); else 4008d1c6.
-| A 128 track of st_steps_pattern takes L = st_steps_len[t].
-| Scratch as stock: d0, d1, d4, d7, a1.
+| A 128 track of st_steps_pattern takes L = st_steps_len[t], and loop[t]
+| wraps at its own Page Loop's count (seq128_loop_n[t], main.c) if set.
+| Scratch as stock: d0, d1, d4, d7, a1 (a1 = 0 for a track of 64 or less,
+| &seq128_loop_n for a 128 track; suba/lea keep the flags).
 seq128_advance:
         move.b (%a2,%d1.l),%d1
         bne.s 1f
         movea.l #0x21374,%a1
         mvs.w (%a2,%a1.l),%d7
+        suba.l %a1,%a1
         bra.s 2f
 1:      mvs.w 969(%a3),%d7
+        suba.l %a1,%a1
         cmpa.l st_steps_pattern,%a2
         bne.s 2f
         cmpi.l #13,%d2
@@ -57,16 +63,23 @@ seq128_advance:
         lea st_steps_len,%a1
         moveq #0,%d4
         move.b (%a1,%d2.l),%d4
-        beq.s 2f
-        move.l %d4,%d7
+        bne.s 8f
+        suba.l %a1,%a1
+        bra.s 2f
+8:      move.l %d4,%d7
+        lea seq128_loop_n,%a1
 2:      move.w %a0,%d4
         mvz.b %d4,%d4
         cmp.l %d4,%d7
         bgt.s 3f
         clr.b (%a4)
 3:      move.l %d7,%d4                  | L
-        mvz.b 1112(%a3),%d7
-        beq.s 4f
+        move.l %a1,%d1
+        beq.s 10f
+        mvz.b (%a1,%d2.l),%d7           | a 128 track: its own loop
+        bra.s 11f
+10:     mvz.b 1112(%a3),%d7
+11:     beq.s 4f
         move.l %d7,%d1
         bra.s 5f
 4:      move.l %d4,%d1
@@ -87,6 +100,8 @@ seq128_pick:
         cmpi.l #128,%d1
         bcc.s 9f
         move.l %d0,-(%sp)
+        move.l %d7,%d0
+        bsr.w seq128_loop_map           | its Page Loop (none for a stock track)
         move.l %d7,%d0
         lsl.l #3,%d0
         cmpi.l #64,%d1
@@ -122,6 +137,7 @@ seq128_shown:
         beq.s 9f
         cmpi.l #128,%d1
         bcc.s 9f
+        bsr.w seq128_loop_map           | the step its Page Loop plays
         lea seq128_live_half,%a0
         move.b (%a0,%d0.l),%d0          | the half the UI shows
         cmpi.l #64,%d1
@@ -425,3 +441,187 @@ seq128_sync:
         move.l #0xa40ce100,%d0
         movec %d0,%cacr
         rts
+
+| d0 = t (0..12), d1 = a step (0..127) -> d1 = the step track t's Page Loop
+| plays for it (seq128_loop_step, main.c); every other register kept. The
+| step service's st_steps_loop (its UI copy), and seq128_pick/seq128_shown.
+seq128_loop_map:
+        lea -12(%sp),%sp
+        movem.l %d0/%a0-%a1,(%sp)
+        move.l %d1,-(%sp)
+        move.l %d0,-(%sp)
+        jsr seq128_loop_step
+        addq.l #8,%sp
+        move.l %d0,%d1
+        movem.l (%sp),%d0/%a0-%a1
+        lea 12(%sp),%sp
+        rts
+
+| d0 = a track's offset in a pattern image (499h * t), a2 = the image -> d0
+| nonzero, flags ne, for a 128 track's image (the playing pattern or its
+| track's other half: seq128_route); d0 = 0, eq, otherwise. Others kept.
+native_long:
+        move.l %a1,-(%sp)
+        move.l %d1,-(%sp)
+        moveq #0,%d1
+1:      tst.l %d0
+        beq.s 2f
+        subi.l #0x499,%d0
+        addq.l #1,%d1
+        cmpi.l #13,%d1
+        bcs.s 1b
+        bra.s 8f
+2:      lea st_steps_len,%a1
+        tst.b (%a1,%d1.l)
+        beq.s 8f
+        lsl.l #3,%d1
+        lea seq128_route,%a1
+        cmpa.l (%a1,%d1.l),%a2
+        beq.s 7f
+        cmpa.l 4(%a1,%d1.l),%a2
+        beq.s 7f
+8:      moveq #0,%d0
+        bra.s 9f
+7:      moveq #1,%d0
+9:      move.l (%sp)+,%d1
+        movea.l (%sp)+,%a1
+        tst.l %d0
+        rts
+
+| 4008b954 (trig preparation 4008b8fa: a2 = the image, a4 = 499h * t,
+| a0 = a2 + a4, d3 = the step) and 4008bdbc (4008bd64: d4 = 499h * t): the
+| stock remaps the step through the track's Page Loop table (+458h). A 128
+| track's step is already its own loop's (seq128_pick): no stock remap.
+| d0 is scratch there (the remap reloads it, 4008b966/4008bdce set it).
+seq128_native_a:
+        move.l %a4,%d0
+        bsr.s native_long
+        bne.s 1f
+        move.b 1112(%a0),%d0
+        beq.s 1f
+        jmp 0x4008b95a
+1:      jmp 0x4008b966
+seq128_native_b:
+        move.l %d4,%d0
+        bsr.s native_long
+        bne.s 1f
+        move.b 1112(%a0),%d0
+        beq.s 1f
+        jmp 0x4008bdc2
+1:      jmp 0x4008bdce
+
+| 400400cc: subq.l #8,d2 / moveq #3,d0 / cmp.l d2,d0, then bcs 40040110
+| (PAGE + TRIG 9..12 toggle the loop's pages 1..4). The bound is 7 while the
+| edited pattern may go past 64 (seq128_loop_keys): TRIG 13..16, pages 5..8.
+seq128_loop_bound:
+        subq.l #8,%d2
+        lea -12(%sp),%sp
+        movem.l %d1/%a0-%a1,(%sp)
+        jsr seq128_loop_keys
+        movem.l (%sp),%d1/%a0-%a1
+        lea 12(%sp),%sp
+        cmp.l %d2,%d0
+        jmp 0x400400d2
+
+| 4002a43c, in a track's Page Loop setter 4002a422 (d4 = the pattern's mask,
+| d0 = the track's block): addq.l #4,sp / tst.l d0 / beq.w 4002a4ce. The
+| module keeps the mask for its 128 tracks (seq128_loop_capture), then the
+| stock builds its own table as it does.
+seq128_capture_entry:
+        addq.l #4,%sp
+        tst.l %d0
+        bne.s 1f
+        jmp 0x4002a4ce
+1:      lea -16(%sp),%sp
+        movem.l %d0-%d1/%a0-%a1,(%sp)
+        move.l %d4,-(%sp)
+        move.l %d0,-(%sp)
+        jsr seq128_loop_capture
+        addq.l #8,%sp
+        movem.l (%sp),%d0-%d1/%a0-%a1
+        lea 16(%sp),%sp
+        jmp 0x4002a444
+
+| 4002a3a6, in 4002a382 (has a track a Page Loop; a0 = its block):
+| tst.b 1112(a0) / sne d0, then neg.l d0 and the return. A 128 track of the
+| playing pattern answers no (seq128_loop_native_off): the UI takes its step
+| as the step service's UI copy gives it, already its loop's.
+seq128_has_entry:
+        move.l %a0,-(%sp)
+        move.l %a0,-(%sp)
+        jsr seq128_loop_native_off
+        addq.l #4,%sp
+        movea.l (%sp)+,%a0
+        tst.l %d0
+        bne.s 1f
+        tst.b 1112(%a0)
+        sne %d0
+        jmp 0x4002a3ac
+1:      moveq #0,%d0
+        jmp 0x4002a3b2
+
+| 400400e2, 40028834, 4003ef6a: jsr 4001635a (the pattern object's Page Loop
+| mask, 4(sp) the object; d0 and a0 change). seq128_mask_get (main.c) gives a
+| pattern with a 128 track its record's mask. d1, a1 kept, a0 = the object.
+seq128_mask_call:
+        move.l 4(%sp),-(%sp)
+        jsr 0x4001635a
+        addq.l #4,%sp
+        lea -12(%sp),%sp
+        movem.l %d1/%a0-%a1,(%sp)
+        move.l %d0,-(%sp)
+        move.l 20(%sp),-(%sp)
+        jsr seq128_mask_get
+        addq.l #8,%sp
+        movem.l (%sp),%d1/%a0-%a1
+        lea 12(%sp),%sp
+        rts
+
+| 4003eee2 (PAGE held, a track's trig LEDs: d3 = the track, d6 = its pages,
+| -36(fp) the edited page, d7 the playing page, a5 the loop's playing page or
+| -1), then clr.l d1 / lea 40008336,a4. The edited 128 track shows its 8
+| pages and, on trigs 9..16, its 8-page loop (seq128_view8, main.c).
+seq128_view_pages:
+        lea -12(%sp),%sp
+        movem.l %d0-%d1/%a0,(%sp)
+        move.l %a5,-(%sp)
+        move.l %d3,-(%sp)
+        jsr seq128_view8
+        addq.l #8,%sp
+        tst.l %d0
+        beq.s 1f
+        moveq #0,%d6
+        move.b %d0,%d6
+        lsr.l #8,%d0
+        moveq #0,%d1
+        move.b %d0,%d1
+        move.l %d1,-36(%fp)
+        lsr.l #8,%d0
+        moveq #0,%d7
+        move.b %d0,%d7
+        lsr.l #8,%d0
+        extb.l %d0
+        movea.l %d0,%a5
+1:      movem.l (%sp),%d0-%d1/%a0
+        lea 12(%sp),%sp
+        clr.l %d1
+        lea 0x40008336,%a4
+        jmp 0x4003eeea
+
+| 4003efdc: moveq #4,d0 / addq.l #1,a1 / cmp.l a1,d0, then bne 4003ef80 (the
+| loop's pages on trigs 9..12) and trigs 13..16 at 4003efe4. A 128 track's
+| view runs the loop to 8 and skips 13..16 (a5 as 4003eff4 leaves it).
+seq128_view_end:
+        addq.l #1,%a1
+        moveq #4,%d0
+        tst.b seq128_view_long
+        beq.s 1f
+        moveq #8,%d0
+1:      cmp.l %a1,%d0
+        beq.s 2f
+        jmp 0x4003ef80
+2:      tst.b seq128_view_long
+        bne.s 3f
+        jmp 0x4003efe4
+3:      lea 0x40008220,%a5
+        jmp 0x4003f00a
