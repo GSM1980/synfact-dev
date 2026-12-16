@@ -12,10 +12,8 @@ s32 *chorus_delay_bus DATA=ST_FX_SEND_BUS;
 s32 *chorus_reverb_bus DATA=ST_FX_SEND_BUS;
 s32 *chorus_return_bus DATA=ST_FX_TRACK_BUS;
 static s32 input[32] DATA={0};
-static s32 direct[64] DATA={0};
 static s32 gain[2][2] DATA={{0,0},{0,0}};
 u32 chorus_input_live DATA=0;
-static u32 post_route DATA=0,direct_ready DATA=0;
 
 static inline s32 sat_add(s32 a,s32 b)
 {
@@ -64,11 +62,13 @@ void chorus_before_delay(const struct st_fx_mixer *mixer,u32 muted)
     if(chorus_routes_available && mixer)
         cfg=chorus_routing(*(const u16 *volatile *)0x800030bcu);
     chorus_input_live=0;
-    direct_ready=0;
-    post_route=cfg&CHORUS_ROUTE_POST;
-    if(cfg || gain[0][0] || gain[0][1] || gain[1][0] || gain[1][1]){
-        u32 ext=cfg&127u,fx=post_route?(cfg>>7)&127u:0;
-        if(!post_route)gain[1][0]=gain[1][1]=0;
+    u32 post=cfg&CHORUS_ROUTE_POST;
+    /* The native USB sum reads the direct bus at ADC + 0x100. The
+     * physical mixer reads it separately, with its own native gain. */
+    chorus_return_bus=post?ST_PREVIEW_BUS:ST_FX_TRACK_BUS;
+    if((cfg&(CHORUS_ROUTE_POST-1u)) || gain[0][0] || gain[0][1] || gain[1][0] || gain[1][1]){
+        u32 ext=cfg&127u,fx=post?(cfg>>7)&127u:0;
+        if(!post)gain[1][0]=gain[1][1]=0;
         if(mixer){
             u32 feeds_back=fx || gain[1][0] || gain[1][1];
             u32 rev_pre=!mixer->reverb_post;
@@ -94,21 +94,6 @@ void chorus_master_return(void)
 {
     struct chorus_state *state;
     if(!chorus_main_replacing || !*chorus_main_replacing){
-        if(post_route && !chorus_ch->idle && (chorus_ch->desired[2] || chorus_ch->return_gain[2])){
-            for(u32 i=0;i<64;i++)direct[i]=0;
-            chorus_return_bus=direct;
-            chorus_e.master_return();
-            chorus_return_bus=ST_FX_TRACK_BUS;
-            for(u32 i=0;i<64;i++){
-                s32 x=direct[i];
-                ST_PREVIEW_BUS[i]=sat_add(ST_PREVIEW_BUS[i],x);
-                /* The stock USB path scales by eight separately from the
-                 * physical direct bus, which is still at mixer level here. */
-                direct[i]=x>0x0fffffff?0x7fffffff:x<(-0x10000000)?(-0x7fffffff-1):x*8;
-            }
-            direct_ready=1;
-            return;
-        }
         chorus_e.master_return();
         return;
     }
@@ -120,10 +105,4 @@ void chorus_master_return(void)
         state->post=0;
         for(unsigned int i=0;i<16;i++)chorus_up[i]=chorus_up[32+i];
     }else state->return_gain[2]=state->desired[2];
-}
-
-void chorus_usb_return(s32 *usb)
-{
-    if(!direct_ready)return;
-    for(u32 i=0;i<64;i++)usb[i]=sat_add(usb[i],direct[i]);
 }

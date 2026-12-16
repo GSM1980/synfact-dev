@@ -7,6 +7,8 @@ FX track's Chorus send. The external input's CHO is on Mixer page 3, knob B.
 FX TRK AMP 1 places CHO, DEL, REV and PAN on E–H in both envelope modes.
 Its native VOL is on AMP 2, knob E. The Chorus's own VOL still controls
 its wet return on REVERB page 2.
+PRE and POST select the destination of the same volume return. The stock
+mixer distributes its direct bus to the physical mix and USB MAIN.
 
 The two CHO sends and PRE/POST follow the Kit. Existing kits start at PRE
 with both sends at zero. When FX TRK feeds Chorus, any Chorus DEL or REV

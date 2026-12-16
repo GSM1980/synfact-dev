@@ -148,7 +148,7 @@ def regs(c):
     return [c.uc.reg_read(n) for n in names]
 
 
-def stub_case(code, symbols, kind, subscribers, rnd):
+def stub_case(code, symbols, kind, subscribers, rnd, delay_context=True):
     """Stock bytes vs the stub (entered as the patched site would) -> same state at the continuation."""
     at, stock, cont = STOCK[kind]
     calls = []
@@ -204,7 +204,7 @@ def stub_case(code, symbols, kind, subscribers, rnd):
             assert call[1] == TABLE and struct.unpack('>I', bytes(c.uc.mem_read(TABLE + 192, 4)))[0] == mute
     else:
         assert len(calls) == len(subscribers)
-        if kind == 'delay':
+        if kind == 'delay' and delay_context:
             assert all(call[1:3] == (values[10], mute) for call in calls)
     return dict(instructions_including_emac_fixture=c.count,track=values[3],subscribers=len(subscribers))
 
@@ -595,14 +595,14 @@ def test_reference(bank, reference, rnd, blocks, repeat=False):
 
 
 def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
-                  delay_to_reverb=0, cross_sends=False, reference=False):
+                  delay_to_reverb=0, cross_sends=False):
     image, symbols = load_bank(bank)
     c = Cpu()
     c.map(BANK_BASE, image)
     c.uc.mem_write(symbols['chorus_sync'], b'\x4e\x75')
     assert c.call(symbols['chorus_place']) == 7
     c.call(symbols['chorus_dsp_reset'])
-    host, mixer, usb = DATA+0x3000, DATA+0x4000, DATA+0x5000
+    host, mixer = DATA+0x3000, DATA+0x4000
     direct_bus = 0x8000dfd0
     c.write(host, [28], 'I')
     c.call(symbols['chorus_bind_main_output'], host)
@@ -630,7 +630,7 @@ def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
         for track in range(1,12):
             rows.extend([0, 0, MIX_RECORDS+142*track, 0])
         c.write(TABLE, rows + [0xffe], 'I')
-        for at in (SEND_BUS, TRACK_BUS, direct_bus, usb):
+        for at in (SEND_BUS, TRACK_BUS, direct_bus):
             c.write(at, [0]*64)
         start = c.count
         c.call(symbols['chorus_sends'], TABLE)
@@ -640,32 +640,55 @@ def routed_blocks(bank, route, input_send, fx_send, delay_post=1, reverb_post=1,
         c.call(symbols['chorus_before_reverb'])
         reverb = c.read(SEND_BUS, 64)
         c.call(symbols['chorus_master_return'])
-        if not reference:
-            c.call(symbols['chorus_usb_return'], usb)
-        result.append((delay, reverb, c.read(TRACK_BUS, 64), c.read(direct_bus, 64), c.read(usb, 64), c.count-start))
+        result.append((delay, reverb, c.read(TRACK_BUS, 64), c.read(direct_bus, 64), c.count-start))
     return result
 
 
-def test_routes(bank, reference):
+def test_native_usb_mix(core, direct):
+    """Run the exact stock USB sum. Its second input is ADC+256 (DIRECT),
+    even though the source and destination arguments both name ADC."""
+    data = core.read_bytes()
+    base, page, combine = 0x40000400, 0x4008e000, 0x4008eef8
+    c = Cpu()
+    c.map(page, data[page-base:page-base+4096])
+    adc_bus, direct_bus = 0x8000ded0, 0x8000dfd0
+    adc = [(i-31)*993 for i in range(64)]
+    c.write(adc_bus, adc)
+    c.write(direct_bus, direct)
+    c.write(DATA, [-2**31, -2**31])  # native unity, inverted
+    c.write(DATA+8, [0, 0])
+    snippet(c, EMAC_SET)
+    c.call(combine, adc_bus, adc_bus, DATA, DATA+8)
+    expected = tuple(min(2**31-1,max(-2**31,a+b)) for a,b in zip(adc,direct))
+    assert c.read(adc_bus,64) == expected
+
+
+def test_routes(bank, reference, core=None):
     legacy = routed_blocks(bank, 0, 0, 0)
     external = routed_blocks(bank, 0, 96, 0)
     fx_pre = routed_blocks(bank, 0, 0, 96)
     post = routed_blocks(bank, 1, 0, 0)
     fx_post = routed_blocks(bank, 1, 0, 96)
     both = routed_blocks(bank, 1, 96, 96)
-    assert [b[:5] for b in legacy] == [b[:5] for b in fx_pre]
+    assert [b[:4] for b in legacy] == [b[:4] for b in fx_pre]
     assert external[-1][2] != legacy[-1][2]
     assert fx_post[-1][3] != post[-1][3] and both[-1][3] != fx_post[-1][3]
     assert not any(both[-1][2]) and any(both[-1][3])
-    assert tuple(min(2**31-1,max(-2**31,v*8)) for v in both[-1][3]) == both[-1][4]
+    assert [b[2] for b in legacy] == [b[3] for b in post]
+    if core:
+        test_native_usb_mix(core,both[-1][3])
+        print('   Native USB mix adds the same direct return exactly once: PASS')
+    else:
+        print('   Native USB sum SKIPPED: supply --core main.bin')
     for dp, rp, dtr, expected in ((1,1,1,(True,True)), (0,1,0,(False,True)),
                                     (1,0,0,(True,False)), (1,0,1,(False,False))):
         rendered = routed_blocks(bank, 1, 0, 96, dp, rp, dtr, cross_sends=True)
         assert tuple(any(bus) for bus in rendered[-1][:2]) == expected
-    print('G: IN L/R, FX ADC, PRE gate, POST physical/USB and direct/transitive feedback gates: PASS')
-    old = routed_blocks(reference, 0, 0, 0, reference=True) if reference else legacy
+    print('G: IN L/R, FX ADC, PRE gate, destination switch and direct/transitive feedback gates: PASS')
+    old = routed_blocks(reference, 0, 0, 0) if reference else legacy
     def mean(blocks):
-        return sum(b[5] for b in blocks[-8:])/8
+        return sum(b[4] for b in blocks[-8:])/8
+    assert abs(mean(post)-mean(legacy))<=8, 'POST alone should only switch the destination'
     print('   Chorus instructions per 32 frames with one existing track send. '
           'Reference %.0f, PRE+0 %.0f, IN %.0f, POST+0 %.0f, POST+FX %.0f, POST+both %.0f.'
           % tuple(mean(b) for b in (old, legacy, external, post, fx_post, both)))
@@ -677,6 +700,7 @@ def main():
     p.add_argument('--digitone', type=Path, required=True)
     p.add_argument('--blocks', type=int, default=300)
     p.add_argument('--reference', type=Path, help='a bank with the same arithmetic (chorus test d)')
+    p.add_argument('--core', type=Path, help='linked main.bin for the native USB sum test')
     a = p.parse_args()
     rnd = random.Random(56)
     with tempfile.TemporaryDirectory() as tmp:
@@ -686,8 +710,9 @@ def main():
         if chain_ran:
             test_chain(a.bank, a.digitone, Path(tmp), rnd, a.blocks)
         test_span(a.bank)
-        if 'chorus_usb_return' in load_bank(a.bank)[1]:
-            test_routes(a.bank, a.reference)
+        if 'chorus_adc_mix' in load_bank(a.bank)[1]:
+            core = a.core or a.bank.with_name('main.bin')
+            test_routes(a.bank, a.reference, core if core.exists() else None)
         if a.reference:
             test_reference(a.bank, a.reference, rnd, 4 * a.blocks)
             if 'chorus_bind_main_output' in load_bank(a.bank)[1]:
