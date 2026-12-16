@@ -193,7 +193,7 @@ def main():
     stock = lambda at, n: main_image[at - 0x40000400:at - 0x40000400 + n]
 
     # trace sites: in over stock bytes, out back to stock bytes
-    sites = [(0x40008220, 't0'), (0x400166ea, 't1'), (0x400171a0, 't2'), (0x400170ee, 't3'), (0x400bdc48, 't4')]
+    sites = [(0x40008220, 't0'), (0x400a7e1a, 't1'), (0x400171a0, 't2'), (0x400170ee, 't3'), (0x400bdc48, 't4')]
     p.call('trace_set', 1)
     assert p.var('trace_on') == 1 and p.var('trace_refused') == 0 and p.var('trace_installed') == 31
     for at, stub in sites:
@@ -217,7 +217,12 @@ def main():
         assert p.var('calls', 4) == 1 and p.r32(symbols['caller_at'] + 4 * 8 * 4) == 0x40123456
     site_test(p, 0x400bdc48, 0x400bdc4e, [0x41000000, 7], 4 + 116, job)
     # the mirror (no frame check beyond the stock prologue)
-    site_test(p, 0x400166ea, 0x400166f2, [0x41000000, 3], 44, lambda sp, r: None)
+    def mirror(sp, regs):
+        assert [p.r32(sp + 4 * i) for i in range(5)] == [regs[UC_M68K_REG_D2], regs[UC_M68K_REG_D3],
+                                                          regs[UC_M68K_REG_D4], regs[UC_M68K_REG_D5],
+                                                          regs[UC_M68K_REG_D6]]
+        assert p.var('calls', 1) == 1 and p.var('ring_n') == 2
+    site_test(p, 0x400a7e1a, 0x400a7e22, [0x41000000, 0x40a39b34, 0, 1, 0], 44, mirror)
     site_test(p, 0x400171a0, 0x400171a8, [0x41000000], 24, lambda sp, r: None)
     site_test(p, 0x400170ee, 0x400170f6, [0x41000000], 12, lambda sp, r: None)
     assert [p.var('calls', i) for i in range(5)] == [1, 1, 1, 1, 1]

@@ -1,5 +1,5 @@
 {
-  "id": "seq-probe-st", "version": "0.2", "license": "GPL-2.0-or-later",
+  "id": "seq-probe-st", "version": "0.3", "license": "GPL-2.0-or-later",
   "title": "Sequencer probe", "author": "GSM1980",
   "description": "Test only: memory snapshots and diffs, call traces, a read-only scan of the eMMC gap and an opt-in power-off hold-up test, for the 128-step study (docs/SEQ-128-STEPS-FEASIBILITY.md).",
   "device": "syntakt", "os": "1.42",

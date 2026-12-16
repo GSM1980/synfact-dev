@@ -12,8 +12,8 @@
  *      blocks; a hash of every other 1 KiB block of MAIN RAM. A second copy
  *      of A, taken a moment after A, marks what changes by itself.
  *  TRACE  counts the calls of five stock functions and who made them: the
- *      LED setter, Pattern::updateMirror, the lock matrix's lane total and row
- *      count, and the named job queue.
+ *      LED setter, the track mirror copy (Track::updateMirror's body), the
+ *      lock matrix's lane total and row count, and the named job queue.
  *  LED TEST  lights one LED id, to see which key it is.
  *  GAP SCAN  reads (never writes) the eMMC gap 03400200..0f400000 and lists
  *      each 512 KiB window that is not blank.
@@ -84,12 +84,12 @@ static u32 be(const u8 *p){return (u32)p[0]<<24|(u32)p[1]<<16|(u32)p[2]<<8|p[3];
 #define TRACE_SITES 5u
 static const struct {u32 at;u16 stock[3];void (*stub)(void);} sites[TRACE_SITES+1]={
     {0x40008220u,{0x4fefu,0xfff0u,0x48d7u},seq_probe_t0},   /* + 041c */
-    {0x400166eau,{0x4fefu,0xffd4u,0x48d7u},seq_probe_t1},   /* + 0c04 */
+    {0x400a7e1au,{0x4fefu,0xffd4u,0x48d7u},seq_probe_t1},   /* + 7cfc */
     {0x400171a0u,{0x4fefu,0xffe8u,0x48d7u},seq_probe_t2},   /* + 047c */
     {0x400170eeu,{0x4fefu,0xfff4u,0x48d7u},seq_probe_t3},   /* + 040c */
     {0x400bdc48u,{0x4201u,0x4e56u,0xff8cu},seq_probe_t4},
     {0x400bd3fau,{0x223cu,0xf0f0u,0xf0f0u},seq_probe_holdup_stub}};
-static const u16 site_tail[TRACE_SITES]={0x041cu,0x0c04u,0x047cu,0x040cu,0};
+static const u16 site_tail[TRACE_SITES]={0x041cu,0x7cfcu,0x047cu,0x040cu,0};
 static u32 be16(u32 at){return (u32)((const volatile u8 *)at)[0]<<8|((const volatile u8 *)at)[1];}
 static u32 site_stock(u32 i)
 {
@@ -452,7 +452,7 @@ static void row_text(u32 row,char *o)
     case R_TRACE:p=put(p,"TRACE ");p=put(p,trace_on?"ON":"OFF");
         if(trace_refused){u32 k;p=put(p," SKIP");
             for(k=0;k<TRACE_SITES;k++)if(trace_refused&1u<<k){p=put(p," ");p=dec(p,k);}}break;
-    case R_MIRROR:p=put(p,"MIRROR ");p=dec(p,calls[1]);p=put(p," MIN ");p=dec(p,calls[1]>1?min_gap[1]:0);break;
+    case R_MIRROR:p=put(p,"TRKMIR ");p=dec(p,calls[1]);p=put(p," MIN ");p=dec(p,calls[1]>1?min_gap[1]:0);break;
     case R_JOBS:p=put(p,"JOBS ");p=dec(p,calls[4]);p=put(p," MIN ");p=dec(p,calls[4]>1?min_gap[4]:0);break;
     case R_LANES:p=put(p,"LANES ");p=dec(p,calls[2]);p=put(p," ROWS ");p=dec(p,calls[3]);
         p=put(p," LED ");p=dec(p,calls[0]);break;

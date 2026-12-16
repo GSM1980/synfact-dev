@@ -302,6 +302,33 @@ proyecto con su cabecera `COKI`, justo antes de los patrones vivos
 (`40a39b34`). Los p-locks tienen su propio espejo
 (`patternParamLocksStorage_v0`).
 
+**Medido en la unidad (2026-12-16, medida 3).** Al editar, `Pattern::updateMirror`
+no se llama ni una vez. Lo que se encola es un trabajo por pista,
+`Track::updateMirror` (nombre en `4024d68a`, lo encola `4002a7f4`), cuyo
+cuerpo (`40027052`) llama a `400a7e1a(destino, pista viva, 0, máscara de
+pasos)`: copia **solo los pasos marcados** de la pista viva al registro
+espejo de esa pista (los catorce arrays por paso, reordenados, y los ajustes
+`+3C0..+3D7`). Cifras:
+
+| edición, ~5 s | trabajos `Track::updateMirror` | intervalo mínimo |
+|---|---|---|
+| mantener un trig y girar un mando (p-lock) | 5 | 13.872 ticks (0,12 ms) |
+| girar un mando sin trig (sonido) | 0 | — |
+| poner y quitar trigs | 80 | 13.480 ticks (0,11 ms) |
+
+Es decir: un trabajo (o dos seguidos) por edición de trig; el valor de un
+p-lock no pasa por aquí (lo lleva el bloque de locks, que state-st ya
+engancha en `400a82f4`), y el sonido va al espejo del kit. Un ritmo de
+pocas decenas por segundo como mucho, en ráfagas.
+
+**Consecuencia para el diseño.** Mientras las páginas 5–8 están cargadas en
+el patrón vivo, este trabajo copiaría la mitad B al espejo stock como si
+fueran los pasos 1–64. Hay que engancharlo: con la pista intercambiada,
+`400a7e1a` escribe en el registro espejo de la mitad B (nuestro), y eso
+mismo marca el patrón como sucio para la copia de trabajo. Con la vista en
+1–4 no se cambia nada. La sonda 0.3 traza `400a7e1a` para ver su destino
+(medida 3b).
+
 Esa imagen no va a la eMMC en cada edición:
 
 - al arrancar, `400bd74e` (llamada desde `4008271e`, tras iniciar la eMMC)
@@ -330,14 +357,12 @@ eso bastó.
 
 **Diseño.**
 
-1. **Disparador**: el gancho de codificación de state-st
-   (`lfo3_pattern_encode`, entrada `400a8264`) ya ve cada codificación de un
-   espejo. Si el destino es el hueco del patrón k en la imagen
-   (`40653404 + cabecera + 200h + k × 5C00h`, el mismo criterio de "hueco
-   conocido" que usa state-st) y el patrón k tiene datos en 65–128, se
-   codifica también su mitad B en una **imagen de trabajo en RAM alta** y se
-   marca k como sucio. Coste: una codificación nativa más por trabajo de
-   espejo, solo en patrones con más de 64 pasos, en la tarea de UI.
+1. **Disparador**: la copia de espejo por pista (`400a7e1a`, cuerpo de
+   `Track::updateMirror`) y la actualización del bloque de locks
+   (`400a82f4`, ya de state-st). Con la pista en la mitad B, la copia va a
+   nuestro registro espejo de B en RAM alta, y el patrón queda marcado como
+   sucio. Coste: el mismo trabajo que el stock, otra dirección; solo en
+   patrones con más de 64 pasos, en la tarea de UI.
 2. **Volcado a la eMMC**: dos niveles.
    - **C-a, ahora**: desde la tarea de UI, escribir el registro del patrón
      sucio en la zona de trabajo del hueco, como mucho una vez por patrón
@@ -476,8 +501,16 @@ donde se indica.
 1. `TRACE` → YES dos veces (OFF y ON: contadores a cero). NO.
 2. Mantener un trig y girar un mando sin parar unos 5 segundos.
 3. SEQ PROBE: foto de `MIRROR`, `JOBS` y las filas `S1` y `S4`.
+   (Hecho con la sonda 0.2: ver "Copia de trabajo".)
 4. Repetir con un mando sin trig (cambio de sonido normal) y con una
    edición de trigs (poner y quitar unos cuantos).
+
+**3b. Destino del espejo** (sonda 0.3)
+
+1. `TRACE` a cero (OFF y ON). Salir.
+2. Poner y quitar tres o cuatro trigs en la pista 1, luego en la pista 2.
+3. SEQ PROBE: fotos de `TRKMIR`, `JOBS` y de las filas `R1` (quién, destino,
+   origen).
 
 **4. Límite de 79 carriles**: ya no hace falta medirlo; está localizado en
 el códec (riesgo 7). La sonda 0.2 salta los dos sitios de traza que LFO3 ya

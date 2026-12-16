@@ -35,12 +35,13 @@ seq_probe_t0:
         lea -16(%sp),%sp
         movem.l %d2-%d4/%a2,(%sp)
         jmp 0x40008228
-| 400166ea Pattern::updateMirror
+| 400a7e1a the track mirror copy (dst mirror track, src live track, 0,
+| step mask low, high): the body of the Track::updateMirror job (40027052)
 seq_probe_t1:
         ENTER 1
         lea -44(%sp),%sp
-        movem.l %d2/%a2-%a3,(%sp)
-        jmp 0x400166f2
+        movem.l %d2-%d7/%a2-%a6,(%sp)
+        jmp 0x400a7e22
 | 400171a0 the lock matrix's lane total
 seq_probe_t2:
         ENTER 2
