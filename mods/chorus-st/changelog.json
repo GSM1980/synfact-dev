@@ -1,8 +1,19 @@
 {
   "id": "chorus-st",
   "title": "Chorus",
-  "latest": "1.3.4",
+  "latest": "1.3.5",
   "entries": [
+    {
+      "version": "1.3.5",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "72fefbe",
+          "date": "2026-12-16",
+          "subject": "Persist Chorus routing and match the native routing icon"
+        }
+      ]
+    },
     {
       "version": "1.3.4",
       "date": "2026-12-16",
@@ -11,6 +22,16 @@
           "sha": "f80918b",
           "date": "2026-12-16",
           "subject": "Default Chorus to POST and draw triangular routing indicators"
+        },
+        {
+          "sha": "a846803",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.4"
+        },
+        {
+          "sha": "a318483",
+          "date": "2026-12-16",
+          "subject": "Keep the Chorus routing read on its fast path"
         }
       ]
     },

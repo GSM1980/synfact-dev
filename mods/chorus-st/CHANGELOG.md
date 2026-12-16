@@ -1,10 +1,16 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.4.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.5.
+
+## 1.3.5 (2026-12-16)
+
+- Persist Chorus routing and match the native routing icon (`72fefbe`, 2026-12-16)
 
 ## 1.3.4 (2026-12-16)
 
 - Default Chorus to POST and draw triangular routing indicators (`f80918b`, 2026-12-16)
+- Changelog: Chorus 1.3.4 (`a846803`, 2026-12-16)
+- Keep the Chorus routing read on its fast path (`a318483`, 2026-12-16)
 
 ## 1.3.3 (2026-12-16)
 
