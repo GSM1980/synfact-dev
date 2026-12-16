@@ -13,7 +13,8 @@
 |   sequencer   4008d178 advance, 4008cf78/4008cf8c/4008c27c trig
 |               preparation, 4008d230 UI copy, 4008b7be the step the LEDs show
 |   UI          400404ae PAGE, 400400aa PAGE+TRIG, 4003f324 / 40036f92 the
-|               page LED loops, 400d30f0 / 400d317a the scale menu's length
+|               page LED loops, 400d30f0 / 400d317a the scale menu's length,
+|               400d351a its PAGE steps, 400d3d66 its LENGTH text
 |   stock image 400a7e1a track mirror, 40017870 lock lane update, 4001788a
 |               compress, 400154c4 400161b2 4001a3f6 400b0c30 400b0e72
 |               pattern encode, 40019e38 / 400aeea2 pattern decode
@@ -27,6 +28,7 @@
 .globl seq128_page_key,seq128_page_trig,seq128_led_view,seq128_led_play,seq128_len_get_entry
 .globl seq128_len_set_entry,seq128_mirror_entry,seq128_update_call,seq128_compress_call
 .globl seq128_encode_call,seq128_decode_call,seq128_decode_pc,seq128_pick
+.globl seq128_len_page_entry,seq128_len_text
 .globl seq128_lock,seq128_unlock,seq128_code16,seq128_sync
 
 | 4008d178: d1 = 21379h, a2 = pattern, a3 = track record, d2 = t,
@@ -294,6 +296,50 @@ seq128_len_set_entry:
         lea -44(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
         jmp 0x400d3182
+
+| 400d351a: add.l d2,d0 / tst.l d2 / ble.s 400d353a (the scale menu's PAGE:
+| d0 = the length, d2 = the direction; the stock steps 16, 32, 48, 64 and
+| wraps). With 128 on it steps 16..128; 400d3564 pushes d0 and sets it.
+seq128_len_page_entry:
+        move.l %d0,-(%sp)
+        move.l %d2,-(%sp)
+        move.l %d0,-(%sp)
+        jsr seq128_len_page
+        addq.l #8,%sp
+        tst.l %d0
+        beq.s 1f
+        addq.l #4,%sp
+        jmp 0x400d3564
+1:      move.l (%sp)+,%d0
+        add.l %d2,%d0
+        tst.l %d2
+        ble.s 2f
+        jmp 0x400d3520
+2:      jmp 0x400d353a
+
+| 400d3d66: pea "%d/%d", then the stock draws length/total with the large
+| font centred at x 18 (a2 = the text drawer, d2 = the bitmap; the length
+| and the total are on the stack). With 128 on: length/128 in the small
+| font, which fits seven characters.
+seq128_len_text:
+        move.l (%sp),-(%sp)
+        jsr seq128_len_shown
+        addq.l #4,%sp
+        tst.l %d0
+        bne.s 1f
+        pea 0x40250cb8
+        jmp 0x400d3d6c
+1:      move.l #128,%d0
+        move.l %d0,4(%sp)
+        pea 0x40250cb8
+        pea 0x2
+        pea 0x17
+        pea 0x12
+        pea 0x443db230
+        move.l %d2,-(%sp)
+        jsr (%a2)
+        lea 32(%sp),%sp
+        jmp 0x400d3d86
 
 | 400a7e1a (dst, track block, 0, step mask): the track mirror. A swapped
 | track's block is replaced by the shadow's, which holds steps 1..64.

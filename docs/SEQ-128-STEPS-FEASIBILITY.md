@@ -493,15 +493,18 @@ sin él). Con `COPY` suena igual en las dos mitades. **MAIN no cambia de
 forma visible** en System info. Los LEDs de página siguen como en stock
 (páginas 1–4 también mientras suena la mitad B): lo resuelve el paso 3.
 
-### Prototipo de edición (paso 3, seq128-proto-st 0.3)
+### Prototipo de edición (paso 3, seq128-proto-st 0.4)
 
 El mismo módulo pasa a editar. Con `128` en ON (patrón en escala por pista,
 maestra INF o múltiplo de 128):
 
 - **Longitud:** en el menú de escala la longitud de la pista activa sigue
-  por encima de 64, hasta 128 (con FUNC, de 16 en 16 como el stock). El
-  stock recibe 64; la longitud real vive en el módulo. 64 o menos la
-  devuelve a pista stock.
+  por encima de 64, hasta 128 (con FUNC, de 16 en 16 como el stock); PAGE
+  en el menú va de 16 en 16 hasta 128 y vuelve a 16, y LENGTH muestra
+  `n/128` con la letra pequeña (`n/128` no cabe en la grande, centrada en
+  x 18). El stock recibe 64; la longitud real vive en el módulo. 64 o menos
+  la devuelve a pista stock. (0.4, tras probar la 0.3 en la unidad: con
+  tres cifras la letra grande se salía por la izquierda.)
 - **Páginas:** PAGE recorre las páginas que tiene la pista activa (hasta
   8); PAGE + TRIG 1–8 salta a una. PAGE + TRIG 9–12 sigue siendo el Page
   Loop stock de las páginas 1–4 (paso 5).
@@ -516,7 +519,7 @@ maestra INF o múltiplo de 128):
   vuelve a intercambiar; `decode` (recargar) devuelve primero la mitad B a
   la sombra.
 
-22 sitios, todos sobre bytes stock y con el código de alrededor comprobado
+24 sitios, todos sobre bytes stock y con el código de alrededor comprobado
 por CRC. Ningún otro mod usa los nuevos.
 
 **Sin guardar:** la mitad B se pierde al apagar `128` o la unidad (paso 4).
@@ -692,7 +695,7 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
    reproducción"); probado en la unidad el 2026-12-16: suena, y MAIN no
    cambia de forma visible en System info.
 3. Intercambio de mitades y navegación por 8 páginas, LEDs y PAGE mantenido.
-   **Hecho** como `seq128-proto-st` 0.3 (sección "Prototipo de edición");
+   **Hecho** como `seq128-proto-st` 0.4 (sección "Prototipo de edición");
    prueba en Unicorn pasada, **pendiente de la unidad**. PAGE mantenido
    mostrando las 8 páginas en los trigs queda para después.
 4. Volumen en el hueco bajo (catálogo A/B), registro en el proyecto,

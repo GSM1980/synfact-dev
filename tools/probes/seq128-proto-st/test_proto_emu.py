@@ -50,7 +50,8 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x4008d230: (0x139e, 0x0800, 0x2247), 0x4008b7be: (0x41f9, 0x43bd, 0x8414),
          0x400404ae: (0x2f2a, 0x0080, 0x4eb9), 0x400400aa: (0xb282, 0x6f1e, 0x2f02),
          0x4003f324: (0x7203, 0x4287, 0xcc81), 0x40036f92: (0x4286, 0x49f9, 0x4000, 0x8366),
-         0x400d30f0: (0x4fef, 0xfff0, 0x48d7, 0x1c04), 0x400d317a: (0x4fef, 0xffd4, 0x48d7, 0x7cfc),
+         0x400d30f0: (0x4fef, 0xfff0, 0x48d7, 0x1c04), 0x400d351a: (0xd082, 0x4a82, 0x6f1a),
+         0x400d3d66: (0x4879, 0x4025, 0x0cb8), 0x400d317a: (0x4fef, 0xffd4, 0x48d7, 0x7cfc),
          0x400a7e1a: (0x4fef, 0xffd4, 0x48d7, 0x7cfc), 0x40017870: (0x4eb9, 0x400a, 0x82f4),
          0x4001788a: (0x4eb9, 0x400a, 0x8192), 0x400154c4: (0x4eb9, 0x400a, 0x8264),
          0x400161b2: (0x4eb9, 0x400a, 0x8264), 0x4001a3f6: (0x4eb9, 0x400a, 0x8264),
@@ -354,6 +355,25 @@ def main():
     assert p.call('seq128_len_set', 0, 128) == 64 and var8('seq128_len', 1) == 128
     f.track = 2
     assert p.call('seq128_len_set', 0, 48) == 48 and p.call('seq128_len_get', 0) == 0
+    # Its PAGE: 16..128 and round; its LENGTH text: length/128 in the small font.
+    assert [p.call('seq128_len_page', v, 1) for v in (64, 65, 112, 128, 5)] == [80, 80, 128, 16, 16]
+    assert [p.call('seq128_len_page', v, 0xffffffff) for v in (64, 65, 16, 1)] == [48, 64, 128, 128]
+    out, _ = p.run(0x400d351a, {0x400d3564, 0x400d3520, 0x400d353a},
+                   {UC_M68K_REG_D0: 64, UC_M68K_REG_D2: 1, UC_M68K_REG_A2: FAKE + 0x900})
+    assert out['at'] == 0x400d3564 and p.u.reg_read(UC_M68K_REG_D0) == 80 and out[UC_M68K_REG_A7] == out['sp0']
+    texts = []
+    p.hooks[0x47c01000] = lambda: (texts.append([p.r32(p.u.reg_read(UC_M68K_REG_A7) + 4 + 4 * i)
+                                                 for i in range(8)]), p.ret(0))
+    sp0 = STACK - 0x100
+    out, _ = p.run(0x400d3d66, {0x400d3d86}, {UC_M68K_REG_A2: 0x47c01000, UC_M68K_REG_D2: 0xb17,
+                                              UC_M68K_REG_A7: sp0 - 8})
+    assert texts[0][:6] == [0xb17, 0x443db230, 0x12, 0x17, 2, 0x40250cb8] and texts[0][7] == 128, texts
+    assert out[UC_M68K_REG_A7] == sp0
+    f.pattern = Q
+    assert p.call('seq128_len_page', 64, 1) == 0 and p.call('seq128_len_shown', 64) == 0
+    out, _ = p.run(0x400d3d66, {0x400d3d6c}, {UC_M68K_REG_A7: sp0 - 8})
+    assert p.r32(out[UC_M68K_REG_A7]) == 0x40250cb8
+    f.pattern = P
     f.pattern = Q
     f.track = 0
     assert p.call('seq128_len_set', 0, 90) == 90 and var8('seq128_len', 0) == 100   # not the 128 pattern
@@ -488,7 +508,7 @@ def main():
     assert all(words(at) == w for at, w in SITES.items())
     p.w32(NOW, P)
     assert behaviour(p) == stock
-    print('PASS: 128-step prototype 0.3: sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.4: sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, off')
     return 0
 

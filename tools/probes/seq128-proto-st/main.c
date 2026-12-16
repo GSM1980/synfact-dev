@@ -27,7 +27,8 @@
  *  BANK    the pages the UI shows (1-4 or 5-8) and the swaps made.
  *
  * With 128 on, the scale menu's length goes on past 64 for the active track
- * (per-track mode); PAGE steps through the pages a track has, PAGE+TRIG 1..8
+ * (per-track mode), its PAGE steps 16..128 and it reads length/128; PAGE
+ * steps through the pages a track has, PAGE+TRIG 1..8
  * jumps to one, the PAGE key's LED is lit on pages 5..8 and blinks while the
  * other half plays. sites.s says what each code site replaces. They go in,
  * over stock bytes only, when 128 is turned on and come out when it is
@@ -75,6 +76,7 @@ extern void seq128_advance(void),seq128_trig_a(void),seq128_trig_b(void),seq128_
     seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
     seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),
+    seq128_len_page_entry(void),seq128_len_text(void),
     seq128_label(void),seq128_sync(void);
 extern u32 seq128_lock(void);
 extern void seq128_unlock(u32),seq128_code16(u32,u32);
@@ -89,7 +91,7 @@ static u32 open,cursor,top,dirty,swallowed,fill,on,error,bank,saved_bank,entered
 
 /* ---- the sites ---- */
 enum {JMP,CALL};
-#define SITES 22u
+#define SITES 24u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
     {0x4008cf78u,JMP,3,{0x2f05u,0x42a7u,0x7396u},seq128_trig_a},
@@ -103,6 +105,8 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x40036f92u,JMP,4,{0x4286u,0x49f9u,0x4000u,0x8366u},seq128_led_play},
     {0x400d30f0u,JMP,4,{0x4fefu,0xfff0u,0x48d7u,0x1c04u},seq128_len_get_entry},
     {0x400d317au,JMP,4,{0x4fefu,0xffd4u,0x48d7u,0x7cfcu},seq128_len_set_entry},
+    {0x400d351au,JMP,3,{0xd082u,0x4a82u,0x6f1au},seq128_len_page_entry},
+    {0x400d3d66u,JMP,3,{0x4879u,0x4025u,0x0cb8u},seq128_len_text},
     {0x400a7e1au,JMP,4,{0x4fefu,0xffd4u,0x48d7u,0x7cfcu},seq128_mirror_entry},
     {0x40017870u,CALL,3,{0x4eb9u,0x400au,0x82f4u},seq128_update_call},
     {0x4001788au,CALL,3,{0x4eb9u,0x400au,0x8192u},seq128_compress_call},
@@ -114,7 +118,7 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x40019e38u,CALL,3,{0x4eb9u,0x400au,0x80c0u},seq128_decode_call},
     {0x400aeea2u,JMP,4,{0x4ebau,0x921cu,0x486au,0x5c00u},seq128_decode_pc}};
 /* The code the stubs rely on (registers, returns, stack), stock in OS 1.42. */
-#define CONTEXTS 13u
+#define CONTEXTS 15u
 static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4008d14cu,0x4008d1c8u,0x1e3516f3u},     /* the advance */
     {0x4008cf72u,0x4008cfa4u,0xcc47c601u},     /* both trig pushes and calls */
@@ -126,6 +130,8 @@ static const struct {u32 from,to,crc;} contexts[CONTEXTS]={
     {0x4003f2a0u,0x4003f384u,0x36014030u},     /* the view's page LEDs */
     {0x40036f60u,0x40036fd6u,0xb2c8e305u},     /* the other page LEDs */
     {0x400d30f0u,0x400d31d6u,0x2e713b69u},     /* the scale menu's length */
+    {0x400d34dcu,0x400d356cu,0xb975352au},     /* the scale menu's encoder and PAGE */
+    {0x400d3d48u,0x400d3d86u,0xd3823547u},     /* its LENGTH text */
     {0x400a7e1au,0x400a7e50u,0x964400b8u},     /* the track mirror */
     {0x40017852u,0x40017898u,0x64941f6fu},     /* the lane update and compress calls */
     {0x400aee98u,0x400aeeaeu,0x00fb45c3u}};    /* the pattern decode (pc-relative) */
@@ -281,6 +287,17 @@ int seq128_len_set(void *menu,int value)
     if(seq128_len[t])track_off(t);
     return value;
 }
+/* The scale menu's PAGE: 16, 32 .. 128 and round, instead of 16 .. 64. */
+int seq128_len_page(int length,int delta)
+{
+    u32 t;int v;
+    if(!mine(&t))return 0;
+    if(delta>0){v=(length/16+1)*16;if(v>128)v=16;}
+    else{v=(length-1)/16*16;if(v<16)v=128;}
+    return v;
+}
+/* Its LENGTH reads length/128 while 128 is on. */
+u32 seq128_len_shown(int length){u32 t;(void)length;return mine(&t);}
 u32 seq128_page_next(void *model)
 {
     u32 t;

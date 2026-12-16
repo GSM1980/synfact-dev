@@ -29,8 +29,10 @@ keeps and saves steps 1..64 as always.
 With 128 on:
 
 - **Scale menu, per track:** the active track's length goes on past 64, up
-  to 128. FUNC rounds to 16 as in the stock. A length of 64 or less makes it
-  a stock track again; its steps 65..128 are kept in RAM while 128 is on.
+  to 128. FUNC rounds to 16 as in the stock; PAGE steps 16, 32 .. 128 and
+  round. LENGTH reads `n/128`, in the small font so that it fits. A length of
+  64 or less makes it a stock track again; its steps 65..128 are kept in RAM
+  while 128 is on.
 - **PAGE** steps through the pages the active track has, 1..8.
 - **PAGE + TRIG 1..8** jumps to that page. PAGE + TRIG 9..12 is still the
   stock Page Loop of pages 1..4.
@@ -72,12 +74,12 @@ reads beside a half.
 
 ## What it changes
 
-`sites.s` lists the 22 code sites:
+`sites.s` lists the 24 code sites:
 
 - **sequencer:** the step advance's compares, both trig preparations, the
   mid-pattern trig, the UI copy of the step, the step the trig LEDs show;
 - **UI:** PAGE, PAGE+TRIG, both page LED loops, the scale menu's length
-  getter and setter;
+  getter and setter, its PAGE steps and its LENGTH text;
 - **stock image:** the track mirror, the lock lane update, the compress, the
   five pattern encode calls and both pattern decode calls.
 
