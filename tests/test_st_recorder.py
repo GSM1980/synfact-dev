@@ -66,7 +66,12 @@ def verify(folder,synfact=None):
         original=(synfact/'src/current/pool/sampling.c').read_text()
         port=(mod/'recorder.c').read_text()
         part=lambda t:t[t.index('void sampler_draw('):t.index('void sampler_open(')]
-        assert part(original)==part(port) # same layout, strings, values and native drawing calls
+        # The wet-source display replaces the POST FX switch at the same position.
+        post_toggle='    SAM_TOGGLE(0,sam_post?0x100u:0u,ctx,36,47,0);'
+        post_wet='    if(sam_source<SAM_SOURCE_DELAY)'+post_toggle.lstrip()+'\n'
+        post_wet+='    else WAVE_TEXT(ctx,(void *)0x443db210u,46,54,2,"%s","--");'
+        assert part(port).count(post_wet)==1
+        assert part(original)==part(port).replace(post_wet,post_toggle)
         capture=(synfact/'src/features/ui-performance/headroom/runtime.c').read_text()
         # MAIN full-block capture is now fused and implemented in assembly.
         # Keep exact comparisons for the original clipping and threshold/tail

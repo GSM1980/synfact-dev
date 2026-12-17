@@ -68,6 +68,13 @@ void recorder_idle_mix(T a,T b,void *c)
 /* The samplers' STEREO module (stereo/main.c): track 0 is stereo, D = 100*i. */
 int st_stereo_track_d(u32 track,s32 *out)
 {if(track)return 0;for(u32 i=0;i<32;i++)out[i]=(s32)i*100;return 1;}
+static s32 chorus_wet[64];
+static int chorus_available,chorus_silent;
+int st_chorus_capture(const s32 **wet)
+{
+    if(wet)*wet=chorus_available && !chorus_silent?chorus_wet:0;
+    return chorus_available;
+}
 
 static B app[1024],nodes[4][16],base_view[80],browser[80],pixels[128*64];
 static B *name_view_mock,*track_view_mock,*closed;
@@ -172,10 +179,12 @@ static void gesture(void)
     assert(!key_event(5,1) && !sam_sound_release && !key_event(5,16));
     assert(!key_event(10,1) && !sam_sound_pending); /* another key cancels gesture */
     top(base_view,base_view);sam_clock=48000;
+    sam_source=SAM_SOURCE_CHORUS; /* saved with Chorus in the previous bank */
     assert(!key_event(5,1));top(browser,browser);assert(!key_event(5,16));
     sam_clock+=16000;assert(key_event(5,1) && !sam_view);assert(key_event(5,9) && !sam_view);
     assert(key_event(5,16) && sam_view && sam_foreground() && manager_keys==1 && sam_report[0]==1);
     assert(!sam_sound_pending && !sam_sound_release && sam_pcm==(short *)ST_HIGH_RAM_RECORDER && !irq_depth);
+    assert(sam_source==5); /* missing Chorus falls back to MAIN L+R */
     assert(sam_iface_table[2+2]==native_table[2+2] && sam_iface_table[2+11]==native_table[2+11]);
     assert(sam_iface_table[2+4]==native_table[2+4]); /* shared complete-view DRAW */
     assert(key_event(5,1) && key_event(5,16));
@@ -195,9 +204,31 @@ static void gesture(void)
     top(base_view,sam_view);T old=sam_thr;assert(!encoder_event(6,4) && sam_thr==old);top(sam_view,sam_view);
     sam_state=SAM_ARMED;old=sam_rlen;assert(encoder_event(5,-16) && sam_rlen==old);
     assert(encoder_event(8,-16) && !sam_mon);sam_state=SAM_EMPTY;
-    /* FX TRK follows TRK12 and is the last source. */
-    sam_source=17;assert(encoder_event(7,16) && sam_source==SAM_SOURCE_FX);
-    assert(encoder_event(7,16) && sam_source==SAM_SOURCE_FX && !strcmp(sam_source_name(sam_source,0),"FX TRK"));
+    /* Both modes offer the wet sources after FX TRK. CHORUS is optional. */
+    for(T stereo=0;stereo<2;stereo++){
+        sam_stereo=stereo;sam_source=17;
+        assert(encoder_event(7,16) && sam_source==SAM_SOURCE_FX && !strcmp(sam_source_name(sam_source,stereo),"FX TRK"));
+        assert(encoder_event(7,16) && sam_source==SAM_SOURCE_DELAY && !strcmp(sam_source_name(sam_source,stereo),"DELAY"));
+        assert(encoder_event(7,16) && sam_source==SAM_SOURCE_REVERB && !strcmp(sam_source_name(sam_source,stereo),"REVERB"));
+        assert(encoder_event(7,16) && sam_source==SAM_SOURCE_REVERB);
+        chorus_available=1;
+        assert(encoder_event(7,16) && sam_source==SAM_SOURCE_CHORUS && !strcmp(sam_source_name(sam_source,stereo),"CHORUS"));
+        assert(encoder_event(7,-16) && sam_source==SAM_SOURCE_REVERB);
+        chorus_available=0;
+    }
+    sam_stereo=0;
+    chorus_available=1;
+    for(T source=SAM_SOURCE_DELAY;source<=SAM_SOURCE_CHORUS;source++){
+        sam_source=source;T edits=sam_report[4];
+        assert(encoder_event(2,-16) && sam_post==1 && sam_report[4]==edits);
+        recorder_draw(sam_view,pixels,0);
+        assert(!pixels[47*128+36]); /* disabled POST FX draws no switch */
+    }
+    sam_source=SAM_SOURCE_FX;
+    recorder_draw(sam_view,pixels,0);
+    assert(pixels[47*128+36]); /* switching back restores the enabled switch */
+    assert(encoder_event(2,-16) && !sam_post);
+    chorus_available=0;
 }
 static void buses(void)
 {
@@ -232,7 +263,7 @@ static void capture(void)
 {
     short expected[64];int mix[64];T frame,state,peak,clock,pcm_peak,reads=io_reads,writes=io_writes,alloc=alloc_calls;
     buses();
-    for(T source=0;source<SAM_SOURCES;source++)for(T post=0;post<2;post++)for(T mode=1;mode<=2;mode++){
+    for(T source=0;source<SAM_SOURCE_DELAY;source++)for(T post=0;post<2;post++)for(T mode=1;mode<=2;mode++){
         prepare(source,post,mode,0,27,0x70000);in_irq=1;sampler_base_tick();in_irq=0;
         memcpy(expected,sam_pcm,sizeof(expected));memcpy(mix,MAIN_BUS,sizeof(mix));
         frame=sam_frames;state=sam_state;peak=sam_peak;clock=sam_clock;pcm_peak=sam_pcm_peak;
@@ -251,6 +282,38 @@ static void capture(void)
     sam_state=SAM_READY;sam_frames=1;T count=sam_report[1];audio();assert(sam_report[1]==count);
     sam_state=SAM_NORMALIZING;count=sam_report[1];audio();assert(sam_report[1]==count);
     assert(io_reads==reads && io_writes==writes && alloc_calls==alloc);
+}
+static void capture_wet(void)
+{
+    s32 *blocks[]={(s32 *)ST_DELAY_WET,(s32 *)ST_REVERB_WET,chorus_wet};
+    chorus_available=1;
+    for(T effect=0;effect<3;effect++) {
+        for(T i=0;i<32;i++){
+            blocks[effect][2*i]=(s32)(400+17*i+910*effect)*65536;
+            blocks[effect][2*i+1]=-(s32)(200+5*i+310*effect)*65536;
+        }
+    }
+    for(T effect=0;effect<3;effect++)for(T stereo=0;stereo<2;stereo++) {
+        prepare(SAM_SOURCE_DELAY+effect,1,SAM_RECORDING,0,32,0);
+        sam_take_stereo=stereo;
+        sam_source=0;sam_stereo=!stereo; /* capture uses the frozen source and mode */
+        audio();
+        assert(sam_frames==32 && sam_state==SAM_NORMALIZING);
+        for(T i=0;i<32;i++){
+            s32 left=blocks[effect][2*i],right=blocks[effect][2*i+1];
+            if(stereo){assert(sam_pcm[2*i]==left>>16 && sam_pcm[2*i+1]==right>>16);}
+            else assert(sam_pcm[i]==((left>>1)+(right>>1))>>16);
+        }
+        for(T i=0;i<64;i++)assert(!MAIN_BUS[i]); /* MON adds no wet signal to MAIN */
+    }
+    /* Idle Chorus must neither trigger nor record the previous block again. */
+    chorus_silent=1;
+    prepare(SAM_SOURCE_CHORUS,1,SAM_ARMED,0,32,0);
+    sam_take_stereo=1;audio();assert(!sam_frames && sam_state==SAM_ARMED);
+    sam_state=SAM_RECORDING;audio();assert(sam_frames==32 && sam_state==SAM_NORMALIZING);
+    for(T i=0;i<64;i++)assert(!sam_pcm[i]);
+    chorus_available=chorus_silent=0;
+    sam_stereo=sam_take_stereo=0;
 }
 static void normalize(void)
 {
@@ -489,9 +552,9 @@ int main(void)
     struct st_machine_ui_api ui={0};struct st_smz_api api={2,&ui};
     assert(initialize(&api));ui.version=5;ui.host=&services;assert(initialize(&api));ui.version=6;assert(!initialize(&api));
     assert(recorder_module.count==7 && core_hzfs_ensure(&storage)==1);
-    gesture();capture();normalize();step_stop();editor_save();folder_save();storage_arbitration();stereo();assert(!irq_depth);
+    gesture();capture();capture_wet();normalize();step_stop();editor_save();folder_save();storage_arbitration();stereo();assert(!irq_depth);
     for(T i=0;i<64;i++)if(allocs[i])free_mock(allocs[i]);free(disk);VirtualFree((void *)0x80000000u,0,MEM_RELEASE);
     VirtualFree((void *)ST_HIGH_RAM_RECORDER,0,MEM_RELEASE);
-    puts("PASS: SOUND double tap/native release; shared key/encoder/draw/tick/mix; knob travel (16 a choice, 4 a THR unit or trim pixel); 76 capture differentials incl. FX TRK; 56 normalization cases; trim/zoom; step-length sequencer STOP; preview bus level; naming/assignment; real HZFS save/CRC/verify/errors; slots 1-64 protected; take in its high-RAM window; no IRQ allocation/IO; STEREO controls/capture/normalize/audition/save");
+    puts("PASS: SOUND double tap/native release; shared key/encoder/draw/tick/mix; knob travel (16 a choice, 4 a THR unit or trim pixel); capture differentials incl. FX TRK and isolated stereo/mono effects; 56 normalization cases; trim/zoom; step-length sequencer STOP; preview bus level; naming/assignment; real HZFS save/CRC/verify/errors; slots 1-64 protected; take in its high-RAM window; no IRQ allocation/IO; STEREO controls/capture/normalize/audition/save");
     return 0;
 }

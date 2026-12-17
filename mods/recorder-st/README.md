@@ -1,4 +1,4 @@
-# Audio Recorder for Syntakt (1.4)
+# Audio Recorder for Syntakt (1.5)
 
 Desktop OS 1.42 release: **1.4.1**, based on remote main `f48f3ab`.
 Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).
@@ -56,6 +56,14 @@ existing FX tails can resume after leaving. USB per-track transport and AUDIO
 synthesis are retained. Only MAIN's music mix is replaced; no timer, DMA,
 mailbox, or instrument connection is disabled. Physical sound, save speed and
 CPU reduction need comparison on the instrument.
+
+Recorder **1.5.0** adds **DELAY**, **REVERB** and **CHORUS** after FX TRK.
+They record the effect's wet output before the return volume and routing,
+with mono taking (L+R)/2 and STEREO keeping both sides. POST FX shows
+`--` for these sources and keeps its prior setting for other sources.
+MON is available for external inputs. CHORUS appears only when a compatible
+Chorus (1.3.7 or later) is active in the same bank. If the saved source is
+CHORUS and the bank has no compatible Chorus, the Recorder opens on MAIN L+R.
 
 ## Controls
 

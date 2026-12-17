@@ -51,7 +51,8 @@ extern u32 recorder_irq_lock(void);extern void recorder_irq_unlock(u32);
 #define HZ_MAX_LEN ST_HZ_WINDOW
 #define HZ_DATA_FIRST ST_HZ_DATA
 #define SAMPLER_SOURCES {"IN L","IN R","IN L+R","MAIN L","MAIN R","MAIN L+R",\
-    "TRK1","TRK2","TRK3","TRK4","TRK5","TRK6","TRK7","TRK8","TRK9","TRK10","TRK11","TRK12","FX TRK"}
+    "TRK1","TRK2","TRK3","TRK4","TRK5","TRK6","TRK7","TRK8","TRK9","TRK10","TRK11","TRK12","FX TRK",\
+    "DELAY","REVERB","CHORUS"}
 /* Short fixed captions observed by Synfact sampling_resources; no donor
  * firmware or resource extractor is needed by this module's normal build. */
 #define SAMPLER_LABELS {"RECORDER","Fn+YES: REC","YES: ARM","(E)RLEN","(F)THR","(G)SRC","(H)MON"}
