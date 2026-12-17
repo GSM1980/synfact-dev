@@ -32,7 +32,7 @@
 .globl seq128_advance,seq128_shown,seq128_master_len,seq128_cycle_len
 .globl seq128_page_key,seq128_page_trig,seq128_led_view,seq128_led_play,seq128_len_get_entry
 .globl seq128_len_set_entry,seq128_mirror_entry,seq128_update_call,seq128_compress_call,seq128_keep
-.globl seq128_encode_call,seq128_decode_call,seq128_decode_pc,seq128_pick,seq128_project_call
+.globl seq128_encode_call,seq128_decode_call,seq128_decode_pc,seq128_pick,seq128_project_call,seq128_load_call
 .globl seq128_len_page_entry,seq128_len_text,seq128_powerdown_stub
 .globl seq128_lock,seq128_unlock,seq128_code16,seq128_sync
 .globl seq128_native_a,seq128_native_b,seq128_loop_bound,seq128_capture_entry,seq128_has_entry,seq128_loop_map
@@ -437,6 +437,13 @@ GUARD seq128_encode_call,0x400a8264,3,1,seq128_pattern_check
 | one and a slot's, encodes the 128 patterns there (400a8264 by a pc-relative
 | call, not the call sites above). It runs with every track at steps 1..64.
 GUARD seq128_project_call,0x400ae3b0,5,0,seq128_project_check
+| 400c1e28: jsr 400ae070 (project, container, ...): a load decodes the project
+| from the container the slot was read into; the prints are taken first.
+seq128_load_call:
+        move.l 8(%sp),-(%sp)
+        jsr seq128_load_seen
+        addq.l #4,%sp
+        jmp 0x400ae070
 | 40019e38: jsr 400a80c0 (pattern, src, flags): the image replaces the
 | live pattern, so its tracks go back to steps 1..64 first (the check
 | swaps them and gives 0).

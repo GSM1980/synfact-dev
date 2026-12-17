@@ -100,7 +100,7 @@ u32 seq128_copy_call(u32,int),seq128_paste_call(u32,u32,u32),seq128_clear_call(u
 extern void seq128_advance(void),seq128_pick(void),seq128_shown(void),seq128_page_key(void),seq128_page_trig(void),
     seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
-    seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),seq128_project_call(void),
+    seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),seq128_project_call(void),seq128_load_call(void),
     seq128_len_page_entry(void),seq128_len_text(void),seq128_powerdown_stub(void),seq128_keep(void),
     seq128_sync(void),seq128_master_len(void),seq128_cycle_len(void);
 extern u32 seq128_lock(void);
@@ -126,7 +126,7 @@ static u32 ui_in,seq_in,tried,bank,saved_bank,entered,swaps;
 enum {JMP,CALL};
 #define SEQ_SITES 5u
 #define SEQ_CONTEXTS 5u
-#define SITES 54u
+#define SITES 55u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
     {0x4008b954u,JMP,3,{0x1028u,0x0458u,0x670cu},seq128_native_a},
@@ -179,6 +179,7 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x4001a794u,CALL,3,{0x4eb9u,0x400au,0xe3b0u},seq128_project_call},
     {0x4006ef60u,CALL,3,{0x4eb9u,0x400au,0xe3b0u},seq128_project_call},
     {0x4006efb2u,CALL,3,{0x4eb9u,0x400au,0xe3b0u},seq128_project_call},
+    {0x400c1e28u,CALL,3,{0x4eb9u,0x400au,0xe070u},seq128_load_call},
     {0x400aeea2u,JMP,4,{0x4ebau,0x921cu,0x486au,0x5c00u},seq128_decode_pc},
     {0x400bd3fau,JMP,3,{0x223cu,0xf0f0u,0xf0f0u},seq128_powerdown_stub},
     {0x400a81f4u,JMP,3,{0x784eu,0xb882u,0x6d42u},seq128_keep}};
@@ -438,6 +439,15 @@ static const u8 *img_now=PROJECT_IMG;
  * one is the stock mirror's, of the project before (0.25: the load checked
  * the file against it, and dropped every pattern of a file saved since). */
 static u32 saved_image;
+/* A load (400c1d88) reads the slot into a container (400c1b8a) and decodes
+ * the project from it (400ae070): the patterns' prints are taken there, from
+ * the bytes the slot holds. A container the load encodes afterwards (its
+ * save to the working slot 128, in the same buffer) is not the same: an
+ * encode of the decoded project is not always the bytes it came from (0.27;
+ * 0.25 took that encode, and a load after the project B was saved from
+ * dropped B's patterns). */
+static u32 load_print[128],load_print_ok;
+void seq128_load_seen(u32 image);
 /* ---- a log of the project events, read at /seq128-log (0.26, a
  * diagnostic: tools/probes/seq128-proto-st/read_log.py) ----
  * 128 entries in a ring: the events as they come, and what the save, the
@@ -458,7 +468,7 @@ static void dlog(u32 tag,u32 a,u32 b,u32 x,u32 y,u32 z)
     e=&dlog_buf.e[dlog_buf.count%LOG_N];
     e->tag=(u8)tag;e->a=(u8)a;e->b=(u16)b;e->x=x;e->y=y;e->z=z;dlog_buf.count++;
 }
-enum {L_QUERY=1,L_SAVE,L_SAVE_REC,L_SAVE_END,L_LOAD,L_LOAD_REC,L_LOAD_END,L_IMAGE,L_NEW,L_PENDING,L_DROP,L_COPY};
+enum {L_QUERY=1,L_SAVE,L_SAVE_REC,L_SAVE_END,L_LOAD,L_LOAD_REC,L_LOAD_END,L_IMAGE,L_NEW,L_PENDING,L_DROP,L_COPY,L_READ};
 #define ENCODED(k) (img_now+0x200u+0x5c00u*(k))
 #define ENCODED_SIZE 0x5c00u
 #define PARAMS(t) ((const u32 *)((t)==12u?0x40234118u:0x40234344u))
@@ -970,6 +980,15 @@ u32 seq128_pattern_check(u32 p)
 u32 seq128_matrix_check(u32 m){return seq128_pattern_check(m-LOCKS_AT);}
 /* The whole project into its image (a save, 400ae3b0): with a track swapped,
  * every track back to steps 1..64 for the time of it. */
+void seq128_load_seen(u32 image)
+{
+    u32 k;
+    load_print_ok=0;
+    if(image<0x40000000u || image>=0x48000000u-0x2e0200u || (image&1u) || *(const u32 *)image!=0xbeefbaceu){dlog(L_READ,0,0,image,0,0);return;}
+    for(k=0;k<128;k++)load_print[k]=crc((const u8 *)image+0x200u+0x5c00u*k,ENCODED_SIZE);
+    load_print_ok=1;
+    dlog(L_READ,1,0,image,load_print[0],load_print[8]);
+}
 u32 seq128_project_check(u32 image)
 {
     if(image==(u32)PROJECT_IMG){if(dlog_buf.magic==LOG_MAGIC)dlog_buf.mirror++;}
@@ -1510,15 +1529,14 @@ static void load_project(u32 slot)
     busy++;
     forget();
     base_slot=NONE32;base_seq=0;
-    if(saved_image && *(const u32 *)saved_image==0xbeefbaceu)img_now=(const u8 *)saved_image;
-    dlog(L_LOAD,slot,store,(u32)img_now,saved_image,0);
+    dlog(L_LOAD,slot,store,(u32)img_now,saved_image,load_print_ok);
     saved_image=0;
     if(store==STORE_OURS && slot<128u && file_head(slot)){
         dlog(L_LOAD,slot,0x100u|store,h->seq,h->count,h->bytes);
         for(k=0;k<128;k++){
             u32 now,ok;
             if(!h->len[k])continue;
-            ok=file_rec(slot,k)?1u:0u;now=crc(ENCODED(k),ENCODED_SIZE);
+            ok=file_rec(slot,k)?1u:0u;now=load_print_ok?load_print[k]:crc(ENCODED(k),ENCODED_SIZE);
             dlog(L_LOAD_REC,k,ok|(h->print[k]==now?2u:0u),h->print[k],now,h->len[k]);
             if(!ok || h->print[k]!=now){rec_empty(k);file_dropped++;}
             else {rec_crc[k]=rec_sum(k);ovf_apply(k);}
@@ -1526,6 +1544,7 @@ static void load_project(u32 slot)
         base_slot=slot;base_seq=h->seq;file_loads++;
     }
     dlog(L_LOAD_END,slot,file_error,file_loads,file_dropped,base_slot);
+    load_print_ok=0;
     img_now=PROJECT_IMG;
     all_at(W_BASE);
     if(store==STORE_OURS && tab_write())file_error=5;

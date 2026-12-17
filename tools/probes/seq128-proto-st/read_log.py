@@ -87,6 +87,10 @@ def describe(tag, a, b, x, y, z):
         return f'drop file of slot {slot(a)}: store {b}, blocks {x}, base slot {slot(y)}'
     if tag == 12:
         return f'copy file slot {slot(a)} -> slot {slot(b)}: store {x}, base slot {slot(y)}'
+    if tag == 13:
+        if a:
+            return f'slot read into {x:08x}: prints taken (pattern 1 {y:08x}, pattern 9 {z:08x})'
+        return f'slot read into {x:08x}: NOT A PROJECT CONTAINER, no prints'
     return f'tag {tag}: {a} {b} {x:08x} {y:08x} {z:08x}'
 
 

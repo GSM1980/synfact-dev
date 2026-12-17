@@ -267,6 +267,12 @@ The stock image only ever holds steps 1..64:
   encode before event 41; the mirror's encodes into the working container
   do not count), not the working container, which is the stock mirror's of
   the project before (0.25).
+- a load takes the patterns' prints from the container the slot was read
+  into, before the project is decoded from it (`400c1e28`, a call of
+  `400ae070`), and checks the file against them (0.27). 0.25 took the
+  load's own encode of the decoded project to the working slot, in the same
+  buffer: an encode is not always the bytes it came from, and the log showed
+  it differ after loading the project a file was saved from;
 - a diagnostic log (0.26): the project events and what the save, the load
   and the project manager did with each slot's file, the last 128 entries,
   read only at `/seq128-log` (a RAM Data object in high RAM, BUF+3E000h).

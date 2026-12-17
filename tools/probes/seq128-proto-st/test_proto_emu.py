@@ -69,6 +69,7 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x40019e38: (0x4eb9, 0x400a, 0x80c0), 0x400085c8: (0x4eb9, 0x400a, 0xe3b0),
          0x40018292: (0x4eb9, 0x400a, 0xe3b0), 0x4001a794: (0x4eb9, 0x400a, 0xe3b0),
          0x4006ef60: (0x4eb9, 0x400a, 0xe3b0), 0x4006efb2: (0x4eb9, 0x400a, 0xe3b0),
+         0x400c1e28: (0x4eb9, 0x400a, 0xe070),
          0x400aeea2: (0x4eba, 0x921c, 0x486a, 0x5c00),
          0x400bd3fa: (0x223c, 0xf0f0, 0xf0f0), 0x400a81f4: (0x784e, 0xb882, 0x6d42),
          0x400400cc: (0x5182, 0x7003, 0xb082), 0x4002a43c: (0x588f, 0x4a80, 0x6700),
@@ -755,19 +756,21 @@ def store_tests(p, symbols):
     query(41, 3, 1); assert records() == saved
     p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, bytes([5]))
     query(40, 3, 1); query(41, 3, 1); assert records() == saved
-    # 0.25: a load checks the file against the container its own save to the
-    # working slot 128 wrote (the last encode, no event), not the working one
-    # (the mirror's, older); an encode into the mirror's does not count.
+    # 0.27: a load checks the file against the prints of the container the slot
+    # was read into (400c1e28, before the decode), not an encode made after
+    # it nor the working one (the mirror's, older).
     p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, b'\x66')   # the mirror: the project before
     p.u.mem_write(SLOTIMG, bytes(p.u.mem_read(PROJECT_IMG, 0x200 + 0x5c00 * 128)))
     p.u.mem_write(SLOTIMG, bytes.fromhex('beefbace'))
-    p.u.mem_write(SLOTIMG + 0x200 + 0x5c00 * 5, bytes([5]))       # the loaded project
-    p.call('seq128_project_check', SLOTIMG); p.call('seq128_project_check', PROJECT_IMG)
-    assert var('saved_image') == SLOTIMG
-    query(41, 3, 1); assert records() == saved and var('saved_image') == 0
-    query(41, 3, 1); assert sorted(records()) == [2]              # no load save: the working one
-    p.u.mem_write(SLOTIMG, b'\0\0\0\0')
+    p.u.mem_write(SLOTIMG + 0x200 + 0x5c00 * 5, bytes([5]))       # the slot's bytes
+    p.call('seq128_load_seen', SLOTIMG)
+    assert var('load_print_ok') == 1
+    p.u.mem_write(SLOTIMG + 0x200 + 0x5c00 * 5, b'\x55')         # an encode after the read
     p.call('seq128_project_check', SLOTIMG)
+    query(41, 3, 1); assert records() == saved and var('load_print_ok') == 0
+    query(41, 3, 1); assert sorted(records()) == [2]              # no read seen: the working one
+    p.u.mem_write(SLOTIMG, b'\0\0\0\0')
+    p.call('seq128_load_seen', SLOTIMG); assert var('load_print_ok') == 0
     query(41, 3, 1); assert sorted(records()) == [2]              # not a container: the working one
     p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, bytes([5]))
     query(41, 3, 1); assert records() == saved
@@ -1746,7 +1749,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.26: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.27: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

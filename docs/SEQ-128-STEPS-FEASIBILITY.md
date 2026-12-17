@@ -988,10 +988,14 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      proyecto anterior. La carga (`4001d6fe`) lee el slot y guarda el
      proyecto decodificado en la ranura de trabajo 128 (`4001a6e6`, sin
      evento); ahora la comprobación usa el contenedor de ese guardado.
-   - **Pendiente:** con la 0.25, cargar C y luego el proyecto guardado (B)
-     funciona, pero cargar antes el proyecto del que se guardó (A) y luego B
-     abre B a 64. La 0.26 añade un registro de eventos (`/seq128-log`,
-     `read_log.py`) para verlo en la unidad.
+   - **Cargar, quinta causa: corregido** (prototipo 0.27). Con la 0.25,
+     cargar el proyecto del que se guardó (A) y luego el guardado (B) abría
+     B a 64. El registro de la 0.26 en la unidad lo mostró: la 0.25 tomaba
+     la huella de una nueva codificación del proyecto ya decodificado, y esa
+     codificación no siempre da los mismos bytes que se leyeron (cambiaba
+     según el proyecto cargado antes). Ahora la huella se toma de los bytes
+     leídos del slot, justo antes de decodificarlos (`400c1e28`). La 0.26
+     añadió el registro de eventos (`/seq128-log`, `read_log.py`).
    - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos:
      hecho (core 2.19.0, host API 30, prototipo 0.22). El core avisa tras
      cada operación del gestor (42 {worker, resultado, captura}) y
