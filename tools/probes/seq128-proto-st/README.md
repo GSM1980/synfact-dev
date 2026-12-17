@@ -245,7 +245,16 @@ The stock image only ever holds steps 1..64:
   5..8 wrote its steps 65..128 as steps 1..64, and the file no longer
   matched: that pattern opened with 64 steps);
 - a pattern decode (a reload) swaps every track back first, so steps 65..128
-  stay in S.
+  stay in S;
+- the guards run in whatever task makes the stock call: a save's or a
+  load's worker, not only the UI. While one is inside (every track at steps
+  1..64), the UI changes no half: the PAGE keys, the tick and the scale menu
+  wait (0.23; before, the PAGE view could swap a track back to steps
+  65..128 in the middle of a save's encode, which then wrote steps 1..64
+  with the LFO3/ARP lanes of steps 65..128, and the file no longer matched).
+  Every change of the halves holds state-st's writer mutex, the lock
+  state-st's own calls into the stock already hold, so both are taken in
+  one order.
 
 ## Copy, paste and clear of whole patterns (0.16)
 

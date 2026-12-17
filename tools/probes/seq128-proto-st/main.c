@@ -336,6 +336,19 @@ static u32 half_total(u32 h)
     for(t=0;t<TRACKS;t++)n+=bits(half_lanes(t,h,0));
     return n;
 }
+/* The halves are changed by the UI task (the view's bank, the tick, the
+ * menu) and by whatever task runs a guarded stock call (a save's or a load's
+ * worker: seq128_enter / seq128_leave). A guard's call runs with every track
+ * at steps 1..64; the UI must not swap a track back while it runs (0.23: a
+ * save from pages 5..8 encoded steps 1..64 with the LFO3/ARP lanes of steps
+ * 65..128, swapped back mid-encode). Every change of the halves, and the
+ * tick, is made holding state-st's writer mutex (recursive, the stock's
+ * 40001980): one lock for both, taken in the same order everywhere, as
+ * state-st's own calls into the stock reach the guards holding it. While a
+ * task is inside a guard (entered), the UI changes no half. */
+extern void lfo3_writer_enter(void),lfo3_writer_leave(void);
+static void halves_lock(void){lfo3_writer_enter();}
+static void halves_unlock(void){lfo3_writer_leave();}
 static void swap(u32 t)
 {
     u8 *L=(u8 *)seq128_pattern;u32 a=seq128_live_half[t],b=a^1u;
@@ -652,7 +665,9 @@ static u32 active(void *model,u32 *t)  /* a 128 track is the active one */
 static u32 pages(u32 t){return (seq128_len[t]+15u)/16u;}
 static void show(void *model,u32 vp)
 {
-    if(vp/4u!=bank)bank_set(vp/4u);
+    halves_lock();
+    if(!entered && vp/4u!=bank)bank_set(vp/4u);
+    halves_unlock();
     fw_set_page(model,(int)(vp%4u));
 }
 
@@ -797,9 +812,18 @@ static void apply(void)
 static void wants(struct prec *e,u32 from,u32 to,u32 w){for(;from<to;from++)e->want[from]=(u8)w;}
 /* The scale menu's length: per-track mode, the active track's; pattern mode,
  * every track's, as the stock sets them all. */
+static int len_set(int value);
 int seq128_len_set(void *menu,int value)
 {
-    u32 t,u,a,b;struct prec *e;(void)menu;
+    int r;(void)menu;
+    halves_lock();
+    r=entered?(value>64?64:value):len_set(value);  /* another task inside a guard: no change */
+    halves_unlock();
+    return r;
+}
+static int len_set(int value)
+{
+    u32 t,u,a,b;struct prec *e;
     if(!mine(&t))return value;
     e=PREC(index_of(seq128_pattern));
     if(per_track(seq128_pattern)){a=t;b=t+1u;}
@@ -961,11 +985,11 @@ u32 seq128_update_done(u32 result,u32 m,u32 slot,u32 t)
 u32 seq128_decode_check(u32 p)
 {
     if(a_pattern(p))ovf_mark(index_of(p));         /* the block replaces the lanes */
-    if(seq128_pattern && p==seq128_pattern)bank_set(0);     /* steps 65..128 stay in S */
+    if(seq128_pattern && p==seq128_pattern){halves_lock();bank_set(0);halves_unlock();}  /* steps 65..128 stay in S */
     return 0;
 }
-void seq128_enter(void){if(!entered++){saved_bank=bank;bank_set(0);}}
-void seq128_leave(void){if(entered && !--entered)bank_set(saved_bank);}
+void seq128_enter(void){halves_lock();if(!entered++){saved_bank=bank;bank_set(0);}halves_unlock();}
+void seq128_leave(void){halves_lock();if(entered && !--entered)bank_set(saved_bank);halves_unlock();}
 
 /* ---- following the playing pattern ---- */
 /* The pattern ends: steps 65..128 back to its record. A counter past 64
@@ -1708,7 +1732,9 @@ u32 seq128_rec_step(u32 t,u32 s)
     if((int)s<0)return 0;
     if(rec_track(t)){
         if(s>127u)s=127u;
+        halves_lock();
         if(seq128_live_half[t]!=(s>=64u))swap(t);
+        halves_unlock();
         return s&63u;
     }
     return s>63u?63u:s;
@@ -1720,7 +1746,9 @@ void seq128_rec_follow(u32 t)
     u32 h;
     if(!live_rec() || t>=TRACKS || !seq128_len[t] || !rec_track(t))return;
     h=half_playing(t);
+    halves_lock();
     if(seq128_live_half[t]!=h)swap(t);
+    halves_unlock();
 }
 
 /* Every UI tick: the UI's sites in once; the playing pattern followed; S
@@ -1729,6 +1757,7 @@ void seq128_rec_follow(u32 t)
 static void follow(void)
 {
     void *model;u32 p,t;
+    if(entered)return;                  /* proto_tick holds the halves */
     if(!ui_in){
         if(tried)return;
         tried=1;
@@ -1752,16 +1781,21 @@ static void follow(void)
 static int proto_query(u32 query,u32 *args,void *result,u32 *value)
 {
     (void)result;(void)value;
-    if(query==40u && args && (args[1]&255u)){if(take()){save_project(args[0]);give();}else pending_save=args[0]+1u;}
-    else if(query==41u && args){if(take()){load_project(args[0]);give();}else pending_load=args[0]+1u;}
-    else if(query==27u && args && args[0]==(u32)PROJECT_IMG){if(take()){new_project();give();}else pending_new=1;}
-    else if(query==ST_PROJECT_EVENT && args)project_event(args);
+    if(!args || (query!=40u && query!=41u && query!=27u && query!=ST_PROJECT_EVENT))return 0;
+    halves_lock();                      /* only the project's, from a task (any query may come from elsewhere) */
+    if(query==40u && (args[1]&255u)){if(take()){save_project(args[0]);give();}else pending_save=args[0]+1u;}
+    else if(query==41u){if(take()){load_project(args[0]);give();}else pending_load=args[0]+1u;}
+    else if(query==27u && args[0]==(u32)PROJECT_IMG){if(take()){new_project();give();}else pending_new=1;}
+    else if(query==ST_PROJECT_EVENT)project_event(args);
+    halves_unlock();
     return 0;
 }
 
 static void proto_tick(void *ctrl)
 {
     u32 i;(void)ctrl;
+    halves_lock();
+    if(entered){halves_unlock();return;}    /* a save or a load inside a guard: next tick */
     if(take()){                         /* the transfer may hold the store: next tick */
         if(!restored)restore();
         if(due_any && ++due_quiet>=50u){due_quiet=0;gather();}
@@ -1774,6 +1808,7 @@ static void proto_tick(void *ctrl)
         give();
     }
     follow();
+    halves_unlock();
 }
 static int proto_initialize(const struct st_smz_api *api)
 {

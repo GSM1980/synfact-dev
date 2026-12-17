@@ -959,6 +959,18 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      pasos 65–128 como 1–64, y al cargar el fichero no coincidía y el patrón
      abría a 64 (prueba en la unidad, 2026-12-17). Ahora las cinco llamadas
      a `400ae3b0` corren con todas las pistas en sus pasos 1–64.
+   - **Guardar desde las páginas 5–8, segunda causa: corregido** (prototipo
+     0.23). El guardado corre en la tarea del gestor, no en la de la
+     interfaz. Mientras codificaba con las pistas en sus pasos 1–64, la
+     interfaz (la vista seguía en las páginas 5–8 detrás del menú) volvía a
+     cambiar la pista a sus pasos 65–128 a mitad de la codificación: los
+     pasos 1–64 se guardaban con los p-locks de LFO3/ARP de los pasos
+     65–128 (en el 2 y el 10 en vez del 66 y el 74), el fichero ya no
+     coincidía y la pista abría a 64 (prueba en la unidad, 2026-12-17).
+     Ahora, mientras una tarea está dentro de una llamada vigilada, la
+     interfaz no cambia ninguna mitad, y cada cambio de mitad se hace con el
+     mutex de escritura de state-st, el mismo que ya toman sus propias
+     llamadas al stock.
    - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos:
      hecho (core 2.19.0, host API 30, prototipo 0.22). El core avisa tras
      cada operación del gestor (42 {worker, resultado, captura}) y

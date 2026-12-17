@@ -115,6 +115,9 @@ def build(sgdk, work):
                                   'static int fx(unsigned m){int i;for(i=0;i<16;i++)if(fs[i].m==m)return i;'
                                   'for(i=0;i<16;i++)if(!fs[i].m){fs[i].m=m;return i;}return -1;}\n'
                                   'unsigned lfo3_owned_register(unsigned m){return fx(m)>=0;}\n'
+                                  # state-st's writer mutex (recursive): its depth, and the deepest seen
+                                  'unsigned fake_writer,fake_writer_max;void lfo3_writer_enter(void){if(++fake_writer>fake_writer_max)'
+                                  'fake_writer_max=fake_writer;}void lfo3_writer_leave(void){fake_writer--;}\n'
                                   'unsigned lfo3_owned_lanes_get(unsigned m,unsigned t,h *b){int i=fx(m),p,j;unsigned k;'
                                   'if(i<0||t>=13)return 0;k=fs[i].mask[t];if(b)for(p=0;p<16;p++)for(j=0;j<64;j++)'
                                   'b[p*64+j]=(k>>p)&1?fs[i].v[t][p][j]:0xffff;return k;}\n'
@@ -1599,6 +1602,19 @@ def main():
     assert p.call('seq128_page_jump', FAKE + 0x100, 7) == 0          # 100 steps: 7 pages, 0..6
     assert p.call('seq128_page_jump', FAKE + 0x100, 6) == 1 and p.var('bank') == 1 and f.page == 2
 
+    # 0.23: while a task is inside a guard (a save's worker), with every track at
+    # steps 1..64, the UI changes no half: the PAGE key, the tick and the menu wait.
+    # Each change of the halves holds state-st's writer mutex.
+    assert p.var('fake_writer') == 0 and p.var('fake_writer_max') >= 1
+    p.call('seq128_enter')
+    assert p.var('bank') == 0 and half(p, P, 0) == A[0] and p.var('fake_writer') == 0
+    assert p.call('seq128_page_jump', FAKE + 0x100, 5) == 1 and p.var('bank') == 0 and half(p, P, 0) == A[0]
+    p.call('proto_tick', 0); p.call('follow')
+    assert p.var('bank') == 0 and half(p, P, 0) == A[0]
+    p.call('seq128_leave')
+    assert p.var('bank') == 1 and half(p, P, 0) == B[0] and p.var('fake_writer') == 0
+    p.call('seq128_page_jump', FAKE + 0x100, 6)
+
     # PAGE through the site: page 7 of 7 goes to page 1; a stock track goes on as stock.
     p.w32(symbols['seq128_grid'], 0)
     out, _ = p.run(0x400404ae, {0x400404b8, 0x400404c6}, {UC_M68K_REG_A2: obj})
@@ -1690,7 +1706,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.22: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.23: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '
