@@ -927,6 +927,15 @@ def transfer_tests(p, symbols, disk, query, records, ent, boot, put, rnd):
     x = struct.unpack('>8I', read('/seq128/21'))
     assert x[0] == 0x53313258 and x[3] == 20 and x[5] == 2560 and x[7] == 1 + (x[6] + CHUNK - 1) // CHUNK and x[7] >= 3
     parts = [read('/seq128/21/%d' % i) for i in range(x[7])]
+    # 0.26: the event log at /seq128-log: the save just made, its records.
+    log = read('/seq128-log')
+    mg, ver, size, count = struct.unpack_from('>4I', log)
+    assert mg == 0x5331324c and ver == 1 and size == len(log) == 32 + 16 * 128 and count > 0
+    ents = [struct.unpack_from('>BBHIII', log, 32 + 16 * (i % 128)) for i in range(max(0, count - 128), count)]
+    assert ents[-1][:2] == (4, 20) and ents[-1][5] == 20                # the save's end: slot 20 its base
+    assert sorted(e[1] for e in ents[-5:-1] if e[0] == 3) == [1, 9, 30, 77]
+    assert any(e[0] == 1 and e[1] == 40 and e[3] == 20 for e in ents)  # the event itself
+    assert route('/seq128-logs') is None and route('/seq128-lo') is None
     assert len(parts[0]) == 2560 and sum(map(len, parts[1:])) == x[6] and var('file_exports') == 1
     assert struct.unpack('>8I', read('/seq128/5'))[7] == 0          # a slot with no file
     assert route('/seq128/21/%d' % x[7]) is False and route('/seq128/129') is None and route('/seq12/1') is None
@@ -1737,7 +1746,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.25: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.26: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

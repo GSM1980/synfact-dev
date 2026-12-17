@@ -267,6 +267,10 @@ The stock image only ever holds steps 1..64:
   encode before event 41; the mirror's encodes into the working container
   do not count), not the working container, which is the stock mirror's of
   the project before (0.25).
+- a diagnostic log (0.26): the project events and what the save, the load
+  and the project manager did with each slot's file, the last 128 entries,
+  read only at `/seq128-log` (a RAM Data object in high RAM, BUF+3E000h).
+  `read_log.py` reads and prints it from the unit.
 
 ## Copy, paste and clear of whole patterns (0.16)
 

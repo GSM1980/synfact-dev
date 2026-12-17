@@ -438,6 +438,27 @@ static const u8 *img_now=PROJECT_IMG;
  * one is the stock mirror's, of the project before (0.25: the load checked
  * the file against it, and dropped every pattern of a file saved since). */
 static u32 saved_image;
+/* ---- a log of the project events, read at /seq128-log (0.26, a
+ * diagnostic: tools/probes/seq128-proto-st/read_log.py) ----
+ * 128 entries in a ring: the events as they come, and what the save, the
+ * load and the project manager did with each slot's file. */
+#define LOG_MAGIC 0x5331324cu           /* "S12L" */
+#define LOG_N 128u
+struct lent {u8 tag,a;u16 b;u32 x,y,z;};
+struct dlog {u32 magic,version,size,count,mirror,spare[3];struct lent e[LOG_N];};
+/* In high RAM, as the core's Data objects must be: between the file
+ * header's buffer and the Transfer summary (BUF+3E000h, 2080 bytes). */
+#define dlog_buf (*(struct dlog *)(ST_HIGH_RAM_SEQ128_FILE+0x3e000u))
+static void dlog(u32 tag,u32 a,u32 b,u32 x,u32 y,u32 z)
+{
+    struct lent *e;
+    if(dlog_buf.magic!=LOG_MAGIC || dlog_buf.version!=1u || dlog_buf.size!=sizeof(struct dlog)){
+        dlog_buf.magic=LOG_MAGIC;dlog_buf.version=1;dlog_buf.size=sizeof(struct dlog);dlog_buf.count=0;dlog_buf.mirror=0;
+    }
+    e=&dlog_buf.e[dlog_buf.count%LOG_N];
+    e->tag=(u8)tag;e->a=(u8)a;e->b=(u16)b;e->x=x;e->y=y;e->z=z;dlog_buf.count++;
+}
+enum {L_QUERY=1,L_SAVE,L_SAVE_REC,L_SAVE_END,L_LOAD,L_LOAD_REC,L_LOAD_END,L_IMAGE,L_NEW,L_PENDING,L_DROP,L_COPY};
 #define ENCODED(k) (img_now+0x200u+0x5c00u*(k))
 #define ENCODED_SIZE 0x5c00u
 #define PARAMS(t) ((const u32 *)((t)==12u?0x40234118u:0x40234344u))
@@ -951,6 +972,8 @@ u32 seq128_matrix_check(u32 m){return seq128_pattern_check(m-LOCKS_AT);}
  * every track back to steps 1..64 for the time of it. */
 u32 seq128_project_check(u32 image)
 {
+    if(image==(u32)PROJECT_IMG){if(dlog_buf.magic==LOG_MAGIC)dlog_buf.mirror++;}
+    else dlog(L_IMAGE,0,0,image,image>=0x40000000u?*(const u32 *)image:0u,dlog_buf.mirror);
     if(image>=0x40000000u && image<0x48000000u-0x2e0200u && image!=(u32)PROJECT_IMG)saved_image=image;
     return seq128_pattern && swapped_any() ? 2 : 0;
 }
@@ -1422,10 +1445,12 @@ static void save_project(u32 slot)
 {
     if(saved_image)img_now=(const u8 *)saved_image;    /* the slot's own container (4001a6e6 just wrote it) */
     save_into(slot);
+    dlog(L_SAVE_END,slot,file_error,base_seq,file_saves,base_slot);
     img_now=PROJECT_IMG;saved_image=0;
 }
 static void save_into(u32 slot)
 {
+    dlog(L_SAVE,slot,store,(u32)img_now,saved_image,base_slot);
     struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;
     u32 k,i,n,m,upper=0,pos=0,fill=0,b=0;
     if(slot>=128u)return;
@@ -1440,6 +1465,7 @@ static void save_into(u32 slot)
         if(!used(k))continue;
         n=pack((const u8 *)PREC(k),PREC(k)->bytes,PACKED,0x10000u);
         h->print[k]=crc(ENCODED(k),ENCODED_SIZE);h->off[k]=pos;h->len[k]=n;h->rcrc[k]=rec_crc[k];h->count++;
+        dlog(L_SAVE_REC,k,0,h->print[k],n,pos);
         for(i=0;i<n;i+=m){
             m=n-i<CHUNK-fill?n-i:CHUNK-fill;
             copy(STAGE+fill,PACKED+i,m);fill+=m;
@@ -1485,15 +1511,21 @@ static void load_project(u32 slot)
     forget();
     base_slot=NONE32;base_seq=0;
     if(saved_image && *(const u32 *)saved_image==0xbeefbaceu)img_now=(const u8 *)saved_image;
+    dlog(L_LOAD,slot,store,(u32)img_now,saved_image,0);
     saved_image=0;
     if(store==STORE_OURS && slot<128u && file_head(slot)){
+        dlog(L_LOAD,slot,0x100u|store,h->seq,h->count,h->bytes);
         for(k=0;k<128;k++){
+            u32 now,ok;
             if(!h->len[k])continue;
-            if(!file_rec(slot,k) || h->print[k]!=crc(ENCODED(k),ENCODED_SIZE)){rec_empty(k);file_dropped++;}
+            ok=file_rec(slot,k)?1u:0u;now=crc(ENCODED(k),ENCODED_SIZE);
+            dlog(L_LOAD_REC,k,ok|(h->print[k]==now?2u:0u),h->print[k],now,h->len[k]);
+            if(!ok || h->print[k]!=now){rec_empty(k);file_dropped++;}
             else {rec_crc[k]=rec_sum(k);ovf_apply(k);}
         }
         base_slot=slot;base_seq=h->seq;file_loads++;
     }
+    dlog(L_LOAD_END,slot,file_error,file_loads,file_dropped,base_slot);
     img_now=PROJECT_IMG;
     all_at(W_BASE);
     if(store==STORE_OURS && tab_write())file_error=5;
@@ -1512,6 +1544,7 @@ static u16 sblk[MAX_BLOCKS];
 static void drop_file(u32 slot)
 {
     struct cat *c=(struct cat *)CATBUF;
+    dlog(L_DROP,slot,store,slot<128u?c->ent[slot].blocks:0u,base_slot,0);
     if(store!=STORE_OURS || slot>=128u || !c->ent[slot].blocks)return;
     busy++;
     if(slot==base_slot)detach_base();
@@ -1522,6 +1555,7 @@ static void drop_file(u32 slot)
 static void copy_file(u32 src,u32 dst)
 {
     struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;u32 n,i,m;
+    dlog(L_COPY,src,dst,store,base_slot,0);
     if(store!=STORE_OURS || dst>=128u || src==dst)return;
     if(src>=128u || !file_head(src)){drop_file(dst);return;}
     n=c->ent[src].blocks;
@@ -1559,6 +1593,7 @@ static void project_event(const u32 *ev)
 }
 static void new_project(void)
 {
+    dlog(L_NEW,0,store,base_slot,0,0);
     busy++;
     forget();
     base_slot=NONE32;base_seq=0;all_at(W_NONE);
@@ -1582,6 +1617,7 @@ static void new_project(void)
 #define XMAGIC 0x53313258u              /* "S12X" */
 #define ID_INFO 0x53100000u
 #define ID_OUT 0x53110000u
+#define ID_LOG 0x53130000u
 #define ID_IN 0x53120000u
 struct xinfo {u32 magic,version,size,slot,seq,head,data,parts;};
 static u32 take(void){u32 sr=seq128_lock(),ok=!held;held=1;seq128_unlock(sr);return ok;}
@@ -1616,6 +1652,8 @@ static int x_route(const char *path,struct st_data_object *o)
 {
     struct xinfo *x=(struct xinfo *)XINFO;const struct fhead *h=(const struct fhead *)HEADBUF;
     u32 slot,part,in=0,i,have;
+    {const char *a=path,*b="/seq128-log";while(*b && *a==*b){a++;b++;}
+     if(!*a && !*b){o->kind=ST_DATA_RAM;o->address=(u32)&dlog_buf;o->bytes=sizeof dlog_buf;o->id=ID_LOG;return 1;}}
     if(!slot_part(path,"/seq128/",&slot,&part) && !(in=slot_part(path,"/seq128-in/",&slot,&part)))return 0;
     if(store!=STORE_OURS || !take())return 1;   /* claimed, nothing: refused */
     have=file_head(slot);
@@ -1810,6 +1848,8 @@ static int proto_query(u32 query,u32 *args,void *result,u32 *value)
 {
     (void)result;(void)value;
     if(!args || (query!=40u && query!=41u && query!=27u && query!=ST_PROJECT_EVENT))return 0;
+    if(query!=27u || args[0]==(u32)PROJECT_IMG)
+        dlog(L_QUERY,query,(u32)held|((u32)entered<<8),args[0],query==27u?0u:args[1],query==ST_PROJECT_EVENT?args[2]:0u);
     halves_lock();                      /* only the project's, from a task (any query may come from elsewhere) */
     if(query==40u && (args[1]&255u)){if(take()){save_project(args[0]);give();}else pending_save=args[0]+1u;}
     else if(query==41u){if(take()){load_project(args[0]);give();}else pending_load=args[0]+1u;}
@@ -1829,9 +1869,9 @@ static void proto_tick(void *ctrl)
         if(due_any && ++due_quiet>=50u){due_quiet=0;gather();}
         scan_tick();
         drain();
-        if(pending_save && store!=STORE_SCAN){i=pending_save-1u;pending_save=0;save_project(i);}
-        if(pending_new){pending_new=0;new_project();}
-        if(pending_load){i=pending_load-1u;pending_load=0;load_project(i);}
+        if(pending_save && store!=STORE_SCAN){i=pending_save-1u;pending_save=0;dlog(L_PENDING,1,0,i,0,0);save_project(i);}
+        if(pending_new){pending_new=0;dlog(L_PENDING,2,0,0,0,0);new_project();}
+        if(pending_load){i=pending_load-1u;pending_load=0;dlog(L_PENDING,3,0,i,0,0);load_project(i);}
         if(store==STORE_OURS)manager_pending();
         give();
     }
