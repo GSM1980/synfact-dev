@@ -1,10 +1,15 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.6.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.7.
+
+## 1.3.7 (2026-12-17)
+
+- Add isolated effects to the Audio Recorder (`d5a4390`, 2026-12-17)
 
 ## 1.3.6 (2026-12-16)
 
 - Align the Chorus routing triangle base with its sides (`4c2b394`, 2026-12-16)
+- Changelog: Chorus 1.3.6 (`9aa5ca3`, 2026-12-16)
 
 ## 1.3.5 (2026-12-16)
 

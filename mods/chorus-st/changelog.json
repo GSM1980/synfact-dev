@@ -1,8 +1,19 @@
 {
   "id": "chorus-st",
   "title": "Chorus",
-  "latest": "1.3.6",
+  "latest": "1.3.7",
   "entries": [
+    {
+      "version": "1.3.7",
+      "date": "2026-12-17",
+      "commits": [
+        {
+          "sha": "d5a4390",
+          "date": "2026-12-17",
+          "subject": "Add isolated effects to the Audio Recorder"
+        }
+      ]
+    },
     {
       "version": "1.3.6",
       "date": "2026-12-16",
@@ -11,6 +22,11 @@
           "sha": "4c2b394",
           "date": "2026-12-16",
           "subject": "Align the Chorus routing triangle base with its sides"
+        },
+        {
+          "sha": "9aa5ca3",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.6"
         }
       ]
     },
