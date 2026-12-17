@@ -431,7 +431,13 @@ static volatile u32 flux=NONE32;        /* the record being written: the power-o
  * then may be older: a length or a lane the save wrote was not in it, so
  * the file's print did not match the slot at the next load (64 steps). */
 static const u8 *img_now=PROJECT_IMG;
-static u32 saved_image;                 /* the last container 400ae3b0 encoded into */
+/* The last container 400ae3b0 encoded into, the mirror's own (PROJECT_IMG)
+ * aside. A load (4001d6fe) reads the slot, then saves the project it decoded
+ * to the working slot 128 (4001a6e6, no event: the core sends 40 for slots
+ * 0..127) before event 41: that container is the loaded project. The working
+ * one is the stock mirror's, of the project before (0.25: the load checked
+ * the file against it, and dropped every pattern of a file saved since). */
+static u32 saved_image;
 #define ENCODED(k) (img_now+0x200u+0x5c00u*(k))
 #define ENCODED_SIZE 0x5c00u
 #define PARAMS(t) ((const u32 *)((t)==12u?0x40234118u:0x40234344u))
@@ -945,7 +951,7 @@ u32 seq128_matrix_check(u32 m){return seq128_pattern_check(m-LOCKS_AT);}
  * every track back to steps 1..64 for the time of it. */
 u32 seq128_project_check(u32 image)
 {
-    saved_image=image>=0x40000000u && image<0x48000000u-0x2e0200u ? image : 0u;
+    if(image>=0x40000000u && image<0x48000000u-0x2e0200u && image!=(u32)PROJECT_IMG)saved_image=image;
     return seq128_pattern && swapped_any() ? 2 : 0;
 }
 static u32 lanes_b(void)                /* the playing pattern's lanes of steps 65..128 */
@@ -1478,6 +1484,8 @@ static void load_project(u32 slot)
     busy++;
     forget();
     base_slot=NONE32;base_seq=0;
+    if(saved_image && *(const u32 *)saved_image==0xbeefbaceu)img_now=(const u8 *)saved_image;
+    saved_image=0;
     if(store==STORE_OURS && slot<128u && file_head(slot)){
         for(k=0;k<128;k++){
             if(!h->len[k])continue;
@@ -1486,6 +1494,7 @@ static void load_project(u32 slot)
         }
         base_slot=slot;base_seq=h->seq;file_loads++;
     }
+    img_now=PROJECT_IMG;
     all_at(W_BASE);
     if(store==STORE_OURS && tab_write())file_error=5;
     busy--;

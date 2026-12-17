@@ -755,6 +755,22 @@ def store_tests(p, symbols):
     query(41, 3, 1); assert records() == saved
     p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, bytes([5]))
     query(40, 3, 1); query(41, 3, 1); assert records() == saved
+    # 0.25: a load checks the file against the container its own save to the
+    # working slot 128 wrote (the last encode, no event), not the working one
+    # (the mirror's, older); an encode into the mirror's does not count.
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, b'\x66')   # the mirror: the project before
+    p.u.mem_write(SLOTIMG, bytes(p.u.mem_read(PROJECT_IMG, 0x200 + 0x5c00 * 128)))
+    p.u.mem_write(SLOTIMG, bytes.fromhex('beefbace'))
+    p.u.mem_write(SLOTIMG + 0x200 + 0x5c00 * 5, bytes([5]))       # the loaded project
+    p.call('seq128_project_check', SLOTIMG); p.call('seq128_project_check', PROJECT_IMG)
+    assert var('saved_image') == SLOTIMG
+    query(41, 3, 1); assert records() == saved and var('saved_image') == 0
+    query(41, 3, 1); assert sorted(records()) == [2]              # no load save: the working one
+    p.u.mem_write(SLOTIMG, b'\0\0\0\0')
+    p.call('seq128_project_check', SLOTIMG)
+    query(41, 3, 1); assert sorted(records()) == [2]              # not a container: the working one
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, bytes([5]))
+    query(41, 3, 1); assert records() == saved
     # A file whose header is not whole: nothing from it.
     h = BLK(ent(3)[0]); good = disk.data[h]
     disk.data[h] = bytes([good[0] ^ 1]) + good[1:]
@@ -1721,7 +1737,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.24: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.25: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

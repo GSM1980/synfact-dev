@@ -981,6 +981,13 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      fichero existía, pero sus huellas no coincidían con los patrones
      guardados (2026-12-17). Ahora la huella sale del contenedor que se ha
      guardado.
+   - **Cargar, cuarta causa: corregido** (prototipo 0.25). La segunda
+     exportación (0.24) confirmó que el guardado ya era correcto: las
+     huellas coincidían con los patrones del slot. La carga las comparaba con
+     el contenedor de trabajo, que es el del espejo del stock y aún tenía el
+     proyecto anterior. La carga (`4001d6fe`) lee el slot y guarda el
+     proyecto decodificado en la ranura de trabajo 128 (`4001a6e6`, sin
+     evento); ahora la comprobación usa el contenedor de ese guardado.
    - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos:
      hecho (core 2.19.0, host API 30, prototipo 0.22). El core avisa tras
      cada operación del gestor (42 {worker, resultado, captura}) y

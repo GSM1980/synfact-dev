@@ -261,7 +261,12 @@ The stock image only ever holds steps 1..64:
   1..64, and the stock block a record's lanes are checked against, are read
   from the container the save wrote (0.24; before, from the working one: a
   length or a lane the save wrote was not there, and at the next load the
-  file did not match, so the pattern opened with 64 steps).
+  file did not match, so the pattern opened with 64 steps). A load
+  (`4001d6fe`) checks the file against the container its own save of the
+  decoded project to the working slot 128 wrote (`4001a6e6`, the last
+  encode before event 41; the mirror's encodes into the working container
+  do not count), not the working container, which is the stock mirror's of
+  the project before (0.25).
 
 ## Copy, paste and clear of whole patterns (0.16)
 
