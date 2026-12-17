@@ -236,8 +236,14 @@ The stock image only ever holds steps 1..64:
   1..64;
 - a lock lane update of a swapped track is skipped: its locks live only in
   RAM;
-- a compress or a pattern encode (a save) runs with every track swapped back,
-  then swapped again;
+- a compress or a pattern encode runs with every track swapped back, then
+  swapped again;
+- so does a whole project's encode into its image (`400ae3b0`, from
+  `400085c8`, `40018292`, `4001a794`, `4006ef60` and `4006efb2`): every save,
+  of a slot or the working one, encodes the 128 patterns there through a
+  pc-relative call of its own (0.21; before, a save with a track on pages
+  5..8 wrote its steps 65..128 as steps 1..64, and the file no longer
+  matched: that pattern opened with 64 steps);
 - a pattern decode (a reload) swaps every track back first, so steps 65..128
   stay in S.
 
@@ -295,10 +301,11 @@ as a pattern of its own, so S's store holds the lanes of the second halves:
 
 - **Needs core 2.17** (host API 28) for the project file; on an older core
   only the working copy works, and it belongs to the unit, not the project.
-- **Project copy/paste and clear** in the project manager do not take the
-  file: a pasted project opens with 64 steps (its patterns' steps 1..64 are
-  not the ones the file at that slot was saved with, or there is none), and
-  a cleared slot's file stays until the slot is saved again. Elektron
+- **Project copy/paste, clear and delete** in the project manager do not
+  take the file (the core sends no notification for them): a pasted project
+  opens with 64 steps (its patterns' steps 1..64 are not the ones the file
+  at that slot was saved with, or there is none), and a cleared or deleted
+  slot's file stays, taking its blocks, until the slot is saved again. Elektron
   Transfer's `.stprj` carries steps 1..64 only; Synfact's web Transfer
   carries the file too (step 6).
 - **First boot after 0.9:** 0.9's working copy is not read; pages 5..8 of

@@ -99,7 +99,7 @@ u32 seq128_copy_call(u32,int),seq128_paste_call(u32,u32,u32),seq128_clear_call(u
 extern void seq128_advance(void),seq128_pick(void),seq128_shown(void),seq128_page_key(void),seq128_page_trig(void),
     seq128_led_view(void),seq128_led_play(void),seq128_len_get_entry(void),seq128_len_set_entry(void),
     seq128_mirror_entry(void),seq128_update_call(void),seq128_compress_call(void),
-    seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),
+    seq128_encode_call(void),seq128_decode_call(void),seq128_decode_pc(void),seq128_project_call(void),
     seq128_len_page_entry(void),seq128_len_text(void),seq128_powerdown_stub(void),seq128_keep(void),
     seq128_sync(void),seq128_master_len(void),seq128_cycle_len(void);
 extern u32 seq128_lock(void);
@@ -125,7 +125,7 @@ static u32 ui_in,seq_in,tried,bank,saved_bank,entered,swaps;
 enum {JMP,CALL};
 #define SEQ_SITES 5u
 #define SEQ_CONTEXTS 5u
-#define SITES 49u
+#define SITES 54u
 static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);} sites[SITES]={
     {0x4008d178u,JMP,3,{0x1232u,0x1800u,0x660cu},seq128_advance},
     {0x4008b954u,JMP,3,{0x1028u,0x0458u,0x670cu},seq128_native_a},
@@ -173,6 +173,11 @@ static const struct site {u32 at;u8 kind,words;u16 stock[4];void (*stub)(void);}
     {0x400b0c30u,CALL,3,{0x4eb9u,0x400au,0x8264u},seq128_encode_call},
     {0x400b0e72u,CALL,3,{0x4eb9u,0x400au,0x8264u},seq128_encode_call},
     {0x40019e38u,CALL,3,{0x4eb9u,0x400au,0x80c0u},seq128_decode_call},
+    {0x400085c8u,CALL,3,{0x4eb9u,0x400au,0xe3b0u},seq128_project_call},
+    {0x40018292u,CALL,3,{0x4eb9u,0x400au,0xe3b0u},seq128_project_call},
+    {0x4001a794u,CALL,3,{0x4eb9u,0x400au,0xe3b0u},seq128_project_call},
+    {0x4006ef60u,CALL,3,{0x4eb9u,0x400au,0xe3b0u},seq128_project_call},
+    {0x4006efb2u,CALL,3,{0x4eb9u,0x400au,0xe3b0u},seq128_project_call},
     {0x400aeea2u,JMP,4,{0x4ebau,0x921cu,0x486au,0x5c00u},seq128_decode_pc},
     {0x400bd3fau,JMP,3,{0x223cu,0xf0f0u,0xf0f0u},seq128_powerdown_stub},
     {0x400a81f4u,JMP,3,{0x784eu,0xb882u,0x6d42u},seq128_keep}};
@@ -903,6 +908,9 @@ u32 seq128_pattern_check(u32 p)
     return seq128_pattern && p==seq128_pattern && swapped_any() ? 2 : 0;
 }
 u32 seq128_matrix_check(u32 m){return seq128_pattern_check(m-LOCKS_AT);}
+/* The whole project into its image (a save, 400ae3b0): with a track swapped,
+ * every track back to steps 1..64 for the time of it. */
+u32 seq128_project_check(u32 image){(void)image;return seq128_pattern && swapped_any() ? 2 : 0;}
 static u32 lanes_b(void)                /* the playing pattern's lanes of steps 65..128 */
 {
     const u8 *L;u32 t,c,n=0,has=PREC(index_of(seq128_pattern))->has;

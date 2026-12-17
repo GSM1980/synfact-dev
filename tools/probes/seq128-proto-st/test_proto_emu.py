@@ -66,7 +66,10 @@ SITES = {0x4008d178: (0x1232, 0x1800, 0x660c), 0x4008cf78: (0x2f05, 0x42a7, 0x73
          0x4001788a: (0x4eb9, 0x400a, 0x8192), 0x400154c4: (0x4eb9, 0x400a, 0x8264),
          0x400161b2: (0x4eb9, 0x400a, 0x8264), 0x4001a3f6: (0x4eb9, 0x400a, 0x8264),
          0x400b0c30: (0x4eb9, 0x400a, 0x8264), 0x400b0e72: (0x4eb9, 0x400a, 0x8264),
-         0x40019e38: (0x4eb9, 0x400a, 0x80c0), 0x400aeea2: (0x4eba, 0x921c, 0x486a, 0x5c00),
+         0x40019e38: (0x4eb9, 0x400a, 0x80c0), 0x400085c8: (0x4eb9, 0x400a, 0xe3b0),
+         0x40018292: (0x4eb9, 0x400a, 0xe3b0), 0x4001a794: (0x4eb9, 0x400a, 0xe3b0),
+         0x4006ef60: (0x4eb9, 0x400a, 0xe3b0), 0x4006efb2: (0x4eb9, 0x400a, 0xe3b0),
+         0x400aeea2: (0x4eba, 0x921c, 0x486a, 0x5c00),
          0x400bd3fa: (0x223c, 0xf0f0, 0xf0f0), 0x400a81f4: (0x784e, 0xb882, 0x6d42),
          0x400400cc: (0x5182, 0x7003, 0xb082), 0x4002a43c: (0x588f, 0x4a80, 0x6700),
          0x4002a3a6: (0x4a28, 0x0458, 0x56c0), 0x400400e2: (0x4eb9, 0x4001, 0x635a),
@@ -478,7 +481,7 @@ class Fake:
         h[0x40022a10] = lambda: (self.pages_set.append(arg(1)), setattr(self, 'page', arg(1)), p.ret(0))
         h[0x4000828a] = lambda: (self.leds.append((arg(0), arg(1), arg(2) & 0xff, arg(3))), p.ret(0))
         for name, at in (('update', 0x400a82f4), ('compress', 0x400a8192), ('encode', 0x400a8264),
-                         ('decode', 0x400a80c0)):
+                         ('decode', 0x400a80c0), ('project', 0x400ae3b0)):
             h[at] = (lambda n: lambda: self.callee(n))(name)
 
     def callee(self, name):
@@ -1466,9 +1469,11 @@ def main():
     assert p.call('seq128_compress_call', 0, P + LOCKS, 0) == 1
     assert p.call('seq128_encode_call', 0, P, 0) == 1
     assert p.call('seq128_encode_call', 0, Q, 0) == 1           # another pattern: as is
-    for name, live, first in f.calls[:3]:
+    # A save (the whole project into its image) too: it encodes every pattern.
+    assert p.call('seq128_project_call', 0x40653514, 0x40a39b18, 0, 0xffffffff, 0) == 1
+    for name, live, first in f.calls[:3] + f.calls[4:5]:
         assert live == bytes(13) and first == A[0][:0x40], name
-    assert f.calls[3][1] == bytes([1, 1] + [0] * 11)
+    assert f.calls[3][1] == bytes([1, 1] + [0] * 11) and f.calls[4][0] == 'project'
     assert half(p, P, 0) == B[0] and p.var('bank') == 1 and var8('seq128_live_half', 1) == 1
 
     # LEDs: on pages 5..8 the PAGE key is lit; while the other half plays it blinks
@@ -1618,7 +1623,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.20: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.21: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

@@ -951,6 +951,17 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      (`4008ab08`), su resincronización (`4008b352`) y la reanudación desde
      una posición (`4008cb90`); solo afectan a un salto directo a mitad de
      patrón y a un MIDI continue.
+   - **Guardar con una pista en las páginas 5–8: corregido** (prototipo
+     0.21). Cada guardado (de una ranura o del proyecto de trabajo) codifica
+     los 128 patrones desde la RAM con `400ae3b0`, que llama al codificador
+     de patrones por una llamada relativa propia, sin pasar por las llamadas
+     que vigilaba el prototipo. Con una pista intercambiada guardaba sus
+     pasos 65–128 como 1–64, y al cargar el fichero no coincidía y el patrón
+     abría a 64 (prueba en la unidad, 2026-12-17). Ahora las cinco llamadas
+     a `400ae3b0` corren con todas las pistas en sus pasos 1–64.
+   - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos no
+     toca su fichero: el core no avisa de esas operaciones. Pendiente:
+     evento del core y borrado o copia del fichero.
    - **Texto `LENGTH` del menú de escala: hecho** (prototipo 0.20). El
      stock pinta `%d/%d` con la fuente grande (6 × 10) centrado en x = 18, y
      mide cada carácter con su celda fija más un píxel (`400f9518`): con tres
