@@ -740,6 +740,21 @@ def store_tests(p, symbols):
     query(41, 3, 1)
     assert sorted(records()) == [2] and records()[2] == saved[2] and var('file_dropped') == 1
     p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, bytes([5]))
+    # 0.24: a slot's save encodes into the manager's container, not the working
+    # one (older until 4001a82e encodes it after the save): the prints are the
+    # saved container's, which the working one equals at the next load.
+    SLOTIMG = 0x47000000                                     # a free part of the emulated RAM
+    query(41, 3, 1); assert records() == saved
+    p.u.mem_write(SLOTIMG, bytes(p.u.mem_read(PROJECT_IMG, 0x200 + 0x5c00 * 128)))
+    p.u.mem_write(SLOTIMG + 0x200 + 0x5c00 * 5, b'\x77')         # the save wrote a change
+    p.call('seq128_project_check', SLOTIMG)
+    query(40, 3, 1)
+    assert var('saved_image') == 0
+    query(41, 3, 1); assert sorted(records()) == [2]          # the working one is still older
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, b'\x77')   # as the load leaves it
+    query(41, 3, 1); assert records() == saved
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, bytes([5]))
+    query(40, 3, 1); query(41, 3, 1); assert records() == saved
     # A file whose header is not whole: nothing from it.
     h = BLK(ent(3)[0]); good = disk.data[h]
     disk.data[h] = bytes([good[0] ^ 1]) + good[1:]
@@ -1706,7 +1721,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.23: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.24: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

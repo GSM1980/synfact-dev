@@ -424,7 +424,15 @@ static volatile u32 flux=NONE32;        /* the record being written: the power-o
  * a record keeps are the flagged ones the block does not hold. */
 #define BLOCK_AT 0x31efu
 #define PROJECT_IMG ((const u8 *)0x40653514u)   /* the working project container */
-#define ENCODED(k) (PROJECT_IMG+0x200u+0x5c00u*(k))
+/* The encoded patterns a check reads: the working project's container, or
+ * during a slot's save the container that save wrote (0.24). A slot's save
+ * encodes the project into a container of the manager's (400c1a40), not the
+ * working one, which is encoded again only after it (4001a82e) and until
+ * then may be older: a length or a lane the save wrote was not in it, so
+ * the file's print did not match the slot at the next load (64 steps). */
+static const u8 *img_now=PROJECT_IMG;
+static u32 saved_image;                 /* the last container 400ae3b0 encoded into */
+#define ENCODED(k) (img_now+0x200u+0x5c00u*(k))
 #define ENCODED_SIZE 0x5c00u
 #define PARAMS(t) ((const u32 *)((t)==12u?0x40234118u:0x40234344u))
 extern u32 lfo3_lane_limit,lfo3_native_keep;       /* state-st 1.1 */
@@ -935,7 +943,11 @@ u32 seq128_pattern_check(u32 p)
 u32 seq128_matrix_check(u32 m){return seq128_pattern_check(m-LOCKS_AT);}
 /* The whole project into its image (a save, 400ae3b0): with a track swapped,
  * every track back to steps 1..64 for the time of it. */
-u32 seq128_project_check(u32 image){(void)image;return seq128_pattern && swapped_any() ? 2 : 0;}
+u32 seq128_project_check(u32 image)
+{
+    saved_image=image>=0x40000000u && image<0x48000000u-0x2e0200u ? image : 0u;
+    return seq128_pattern && swapped_any() ? 2 : 0;
+}
 static u32 lanes_b(void)                /* the playing pattern's lanes of steps 65..128 */
 {
     const u8 *L;u32 t,c,n=0,has=PREC(index_of(seq128_pattern))->has;
@@ -1399,7 +1411,14 @@ static u32 file_rec_to(u32 k,u8 *to_rec)   /* pattern k's record from the file i
     return o>=REC_HEAD && o==r->bytes && rec_valid(r) && crc(to_rec,o)==h->rcrc[k];
 }
 static u32 file_rec(u32 slot,u32 k){(void)slot;return file_rec_to(k,(u8 *)PREC(k));}
+static void save_into(u32 slot);
 static void save_project(u32 slot)
+{
+    if(saved_image)img_now=(const u8 *)saved_image;    /* the slot's own container (4001a6e6 just wrote it) */
+    save_into(slot);
+    img_now=PROJECT_IMG;saved_image=0;
+}
+static void save_into(u32 slot)
 {
     struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;
     u32 k,i,n,m,upper=0,pos=0,fill=0,b=0;

@@ -254,7 +254,14 @@ The stock image only ever holds steps 1..64:
   with the LFO3/ARP lanes of steps 65..128, and the file no longer matched).
   Every change of the halves holds state-st's writer mutex, the lock
   state-st's own calls into the stock already hold, so both are taken in
-  one order.
+  one order;
+- a slot's save encodes the project into a container of the manager's
+  (`400c1a40`), not the working one, which is encoded again only after the
+  save (`4001a82e`) and until then may be older. The file's prints of steps
+  1..64, and the stock block a record's lanes are checked against, are read
+  from the container the save wrote (0.24; before, from the working one: a
+  length or a lane the save wrote was not there, and at the next load the
+  file did not match, so the pattern opened with 64 steps).
 
 ## Copy, paste and clear of whole patterns (0.16)
 

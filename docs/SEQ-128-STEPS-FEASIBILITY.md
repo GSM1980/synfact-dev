@@ -971,6 +971,16 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      interfaz no cambia ninguna mitad, y cada cambio de mitad se hace con el
      mutex de escritura de state-st, el mismo que ya toman sus propias
      llamadas al stock.
+   - **Guardar, tercera causa: corregido** (prototipo 0.24). El guardado en
+     una ranura codifica el proyecto en un contenedor del gestor
+     (`400c1a40`), no en el de trabajo, que solo se vuelve a codificar
+     después (`4001a82e`). La huella de los pasos 1–64 del fichero se
+     calculaba con el de trabajo, más antiguo (por ejemplo, sin la longitud
+     nueva de la pista): al cargar no coincidía y la pista abría a 64,
+     también con guardado normal. La exportación del slot 2 lo confirmó: el
+     fichero existía, pero sus huellas no coincidían con los patrones
+     guardados (2026-12-17). Ahora la huella sale del contenedor que se ha
+     guardado.
    - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos:
      hecho (core 2.19.0, host API 30, prototipo 0.22). El core avisa tras
      cada operación del gestor (42 {worker, resultado, captura}) y
