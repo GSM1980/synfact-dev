@@ -37,6 +37,7 @@
  * pattern has a track past 64.
  */
 #include <syntakt/modules.h>
+#include <syntakt/project.h>
 #include <syntakt/host.h>
 #include <syntakt/high-ram.h>
 typedef unsigned int u32;typedef unsigned short u16;typedef unsigned char u8;
@@ -1154,7 +1155,8 @@ struct fhead {u32 magic,version,seq,slot,bytes,count,size;u32 print[128],off[128
 enum {STORE_UNKNOWN,STORE_SCAN,STORE_OURS,STORE_NO};
 static const struct st_machine_host_api *host;
 u32 store,scan_at,old_ours,restored,wrote,wseq,base_slot=NONE32,base_seq,pending_save,busy;  /* read by the tests */
-u32 pending_load,pending_new,held,file_imports,file_exports;
+u32 pending_load,pending_new,held,file_imports,file_exports,file_drops,file_copies;
+u32 pending_paste,pending_paste_src,pending_drop[4];
 static u8 where[128];
 static u32 crc_of[128],crc_tab[256];
 u32 file_saves,file_loads,file_dropped,file_error,drained;
@@ -1445,6 +1447,64 @@ static void load_project(u32 slot)
     if(store==STORE_OURS && tab_write())file_error=5;
     busy--;
 }
+/* The project manager (core 2.19, host API 30: 42 {worker, result,
+ * capture}, read by syntakt/project.h): a cleared or deleted slot's file
+ * goes; a paste copies the last copied slot's file to the target, or drops
+ * the target's when the source has none. A slot the working table names as its base hands its records to
+ * the working copy first, as an import does. */
+static void detach_base(void);
+static u32 take(void);
+static void give(void);
+static u32 part_size(u32 i,const struct fhead *h);
+static u16 sblk[MAX_BLOCKS];
+static void drop_file(u32 slot)
+{
+    struct cat *c=(struct cat *)CATBUF;
+    if(store!=STORE_OURS || slot>=128u || !c->ent[slot].blocks)return;
+    busy++;
+    if(slot==base_slot)detach_base();
+    c->ent[slot].start=0;c->ent[slot].blocks=0;c->ent[slot].seq=0;c->ent[slot].bytes=0;
+    if(cat_write())file_error=3;else file_drops++;
+    busy--;
+}
+static void copy_file(u32 src,u32 dst)
+{
+    struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;u32 n,i,m;
+    if(store!=STORE_OURS || dst>=128u || src==dst)return;
+    if(src>=128u || !file_head(src)){drop_file(dst);return;}
+    n=c->ent[src].blocks;
+    for(i=0;i<n;i++)sblk[i]=fblk[i];
+    if(!alloc(n)){file_error=1;drop_file(dst);return;}  /* full: the target opens with 64 steps */
+    busy++;
+    for(i=1;i<n;i++){
+        m=(part_size(i,h)+511u)&~511u;
+        if(card_read(BLK(sblk[i]),m,STAGE) || card_write(BLK(fblk[i]),m,STAGE)){file_error=2;busy--;return;}
+    }
+    h->slot=dst;h->seq=c->seq+1u;h->crc=sum(h,&h->crc);
+    if(card_write(BLK(fblk[0]),BYTES(struct fhead),HEADBUF)){file_error=2;busy--;return;}
+    if(dst==base_slot)detach_base();
+    for(i=0;i+1u<n;i++)c->next[fblk[i]]=fblk[i+1u];
+    c->next[fblk[n-1u]]=END_OF_FILE;
+    c->ent[dst].start=fblk[0];c->ent[dst].blocks=(u16)n;c->ent[dst].seq=h->seq;c->ent[dst].bytes=h->bytes;
+    if(cat_write())file_error=3;else file_copies++;
+    busy--;
+}
+static void manager_pending(void)
+{
+    u32 i;
+    if(pending_paste){i=pending_paste-1u;pending_paste=0;copy_file(pending_paste_src,i);}
+    for(i=0;i<128u;i++)if((pending_drop[i>>5]>>(i&31u))&1u){pending_drop[i>>5]&=~(1u<<(i&31u));drop_file(i);}
+}
+static u32 copied=NONE32,ev_slots[128];
+static void project_event(const u32 *ev)
+{
+    u32 n=st_project_slots(ev,ev_slots,128),i,s;
+    if(!n)return;
+    if(ev[0]==ST_PROJECT_COPY){copied=ev_slots[0];return;}
+    if(ev[0]==ST_PROJECT_PASTE){pending_paste_src=copied;pending_paste=ev_slots[0]+1u;}
+    else for(i=0;i<n;i++){s=ev_slots[i];pending_drop[s>>5]|=1u<<(s&31u);}
+    if(take()){if(store==STORE_OURS)manager_pending();give();}
+}
 static void new_project(void)
 {
     busy++;
@@ -1695,6 +1755,7 @@ static int proto_query(u32 query,u32 *args,void *result,u32 *value)
     if(query==40u && args && (args[1]&255u)){if(take()){save_project(args[0]);give();}else pending_save=args[0]+1u;}
     else if(query==41u && args){if(take()){load_project(args[0]);give();}else pending_load=args[0]+1u;}
     else if(query==27u && args && args[0]==(u32)PROJECT_IMG){if(take()){new_project();give();}else pending_new=1;}
+    else if(query==ST_PROJECT_EVENT && args)project_event(args);
     return 0;
 }
 
@@ -1709,6 +1770,7 @@ static void proto_tick(void *ctrl)
         if(pending_save && store!=STORE_SCAN){i=pending_save-1u;pending_save=0;save_project(i);}
         if(pending_new){pending_new=0;new_project();}
         if(pending_load){i=pending_load-1u;pending_load=0;load_project(i);}
+        if(store==STORE_OURS)manager_pending();
         give();
     }
     follow();

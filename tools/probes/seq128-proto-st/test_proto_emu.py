@@ -127,15 +127,23 @@ def build(sgdk, work):
                                   'void fw_info_copy(void *d,const void *s){unsigned char *a=d;const unsigned char *b=s;'
                                   'int i;for(i=0;i<124;i++)a[i]=b[i];}\n'
                                   'void fw_string_ctor(void *s,const char *t,void *a){(void)a;*(const char **)s=t;}\n'
-                                  'void fw_string_assign(void *s,const char *t){*(const char **)s=t;}\n')
+                                  'void fw_string_assign(void *s,const char *t){*(const char **)s=t;}\n'
+                                  # core 2.19's project manager notifications, logged
+                                  'unsigned core_events[32][4],core_event_n;volatile unsigned core_project_depth;\n'
+                                  'int core_parameter_provider(unsigned q,unsigned *a,void *r,unsigned *v){(void)r;(void)v;'
+                                  'if(core_event_n<32){core_events[core_event_n][0]=q;core_events[core_event_n][1]=a[0];'
+                                  'core_events[core_event_n][2]=a[1];core_events[core_event_n][3]=a[2];core_event_n++;}'
+                                  'return 0;}\n')
     run([tool('gcc')] + flags + ['-c', work / 'state.c', '-o', work / 'state.o'])
     core = ROOT / 'mods/core-st'                     # core 2.18's Data objects, as the core builds them
     run([tool('gcc')] + flags + ['-I', core, '-c', core / 'data-objects.c', '-o', work / 'data.o'])
     run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', core / 'data-objects.s', '-o', work / 'data_s.o'])
-    (work / 'p.ld').write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) . = ALIGN(4); '
+    run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', core / 'project-operations.s', '-o', work / 'events.o'])
+    (work / 'p.ld').write_text('SECTIONS { .image 0x%x : { *(.text*) *(.run*) *(.rodata*) *(.data*) . = ALIGN(4); '
                                '*(.bss*) *(COMMON) . = ALIGN(16); } /DISCARD/ : { *(.comment) } }\n' % LOAD)
     run([tool('ld'), '--no-warn-rwx-segments', '-T', work / 'p.ld', '-o', work / 'p.elf', work / 'main.o', work / 'sites.o',
-         work / 'steps.o', work / 'steps_s.o', work / 'state.o', work / 'data.o', work / 'data_s.o'])
+         work / 'steps.o', work / 'steps_s.o', work / 'state.o', work / 'data.o', work / 'data_s.o',
+         work / 'events.o'])
     run([tool('objcopy'), '-O', 'binary', '-j', '.image', work / 'p.elf', work / 'p.bin'])
     undefined = [s for s in run([tool('nm'), '-u', work / 'p.elf']).split() if s != 'U']
     assert undefined == [], undefined
@@ -767,7 +775,66 @@ def store_tests(p, symbols):
     disk.writes.clear(); query(40, 11, 1)
     assert not disk.writes and var('file_error') == 1 and bytes(p.u.mem_read(CATBUF, CAT_SIZE)) == before
     p.u.mem_write(USABLE, b'\xff' * ((NBLK + 7) // 8))
+    manager_tests(p, symbols, disk, query, records, ent, boot)
     transfer_tests(p, symbols, disk, query, records, ent, boot, put, rnd)
+
+
+def manager_tests(p, symbols, disk, query, records, ent, boot):
+    """Core 2.19: the project manager's workers told to modules (42 {worker, result, capture}), and the
+    module's copy and drop of a slot's file."""
+    var = p.var
+    CAP, BOX, VEC, SL = FAKE + 0x31000, FAKE + 0x31010, FAKE + 0x31020, FAKE + 0x31040
+    COPY, PASTE, CLEAR, CLEAR_MANY, DELETE_MANY = 0x4005a788, 0x4005a7aa, 0x4005a7d0, 0x4005a828, 0x4005a8a2
+    # The core: each worker as is, then 42 with its result and capture.
+    result = [1]
+    for at in (COPY, PASTE, CLEAR, CLEAR_MANY, DELETE_MANY, 0x4005ba50):
+        p.hooks[at] = lambda: p.ret(result[0])
+    p.w32(0x43bd83bc, 0)                                # not playing
+    log = lambda: [tuple(p.r32(symbols['core_events'] + 16 * i + 4 * j) for j in range(4))
+                   for i in range(p.r32(symbols['core_event_n']))]
+    p.w32(symbols['core_event_n'], 0)
+    assert p.call('core_project_copy', CAP) == 1
+    result[0] = 0; assert p.call('core_project_paste', CAP) == 0
+    assert log() == [(42, COPY, 1, CAP), (42, PASTE, 0, CAP)] and p.r32(symbols['core_project_depth']) == 0
+    # The module reads the slots (syntakt/project.h): copy 12, paste into 30.
+    p.w32(CAP, BOX); p.w32(BOX, 12)
+    saved = records()
+    assert ent(12)[1] and not ent(30)[1]
+    query(42, COPY, 1, CAP); p.w32(BOX, 30)
+    query(42, PASTE, 0, CAP); assert not ent(30)[1]       # a failed paste: nothing
+    query(42, PASTE, 1, CAP)
+    assert ent(30)[1] == ent(12)[1] and ent(30)[0] != ent(12)[0] and var('file_copies') == 1
+    query(27, PROJECT_IMG); query(41, 30, 1)
+    assert records() == saved and var('base_slot') == 30
+    boot(); assert records() == saved
+    # A clear drops the file; the working project's base hands its records over.
+    query(42, CLEAR, 1, CAP)
+    assert ent(30)[1] == 0 and var('file_drops') == 1 and var('base_slot') == 0xffffffff
+    assert records() == saved
+    boot(); assert records() == saved and ent(30)[1] == 0
+    query(41, 30, 1); assert records() == {}
+    # A selection: every slot of it; a slot past 127 is not one.
+    query(40, 5, 1); query(40, 7, 1); query(40, 9, 1)
+    p.w32(BOX, VEC); p.w32(VEC, SL); p.w32(VEC + 4, SL + 12)
+    for i, s in enumerate((5, 200, 7)):
+        p.w32(SL + 4 * i, s)
+    query(42, DELETE_MANY, 1, CAP)
+    assert ent(5)[1] == 0 and ent(7)[1] == 0 and ent(9)[1] and var('file_drops') == 3
+    p.w32(SL, 9); query(42, CLEAR_MANY, 1, CAP); assert ent(9)[1] == 0
+    query(42, 0x4005ba50, 1, CAP); query(42, COPY, 1, 0x12345)  # another worker, a capture that does not hold
+    # A paste from a slot with no file: the target's goes.
+    p.w32(CAP, BOX); p.w32(BOX, 31); query(42, COPY, 1, CAP)
+    p.w32(BOX, 12); query(42, PASTE, 1, CAP); assert ent(12)[1] == 0
+    # While the transfer holds the store: done at the next tick, the paste first
+    # (the clipboard holds the copied slot as it was then).
+    query(40, 12, 1); assert ent(12)[1]
+    query(42, COPY, 1, CAP)
+    p.w32(symbols['held'], 1)
+    p.w32(BOX, VEC); p.w32(SL, 12); p.w32(VEC + 4, SL + 4); query(42, DELETE_MANY, 1, CAP)
+    p.w32(BOX, 33); query(42, PASTE, 1, CAP)
+    assert ent(12)[1] and not ent(33)[1]
+    p.w32(symbols['held'], 0); p.call('proto_tick', 0)
+    assert ent(12)[1] == 0 and ent(33)[1] and var('file_copies') == 2
 
 
 def transfer_tests(p, symbols, disk, query, records, ent, boot, put, rnd):
@@ -1623,7 +1690,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.21: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.22: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

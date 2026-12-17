@@ -301,11 +301,23 @@ as a pattern of its own, so S's store holds the lanes of the second halves:
 
 - **Needs core 2.17** (host API 28) for the project file; on an older core
   only the working copy works, and it belongs to the unit, not the project.
-- **Project copy/paste, clear and delete** in the project manager do not
-  take the file (the core sends no notification for them): a pasted project
-  opens with 64 steps (its patterns' steps 1..64 are not the ones the file
-  at that slot was saved with, or there is none), and a cleared or deleted
-  slot's file stays, taking its blocks, until the slot is saved again. Elektron
+- **The project manager** (core 2.19, host API 30, 0.22): a paste copies
+  the last copied slot's file to the target (new blocks, the header's slot
+  and sequence rewritten), or drops the target's when the source has none;
+  a clear or a delete drops the slot's file, freeing its blocks. A slot the
+  working table names as its base hands its records to the working copy
+  first. On core 2.18 or older nothing happens: a pasted project opens with
+  64 steps and a cleared or deleted slot's file stays until the slot is
+  saved again. The clipboard holds the copied project as it was; the file
+  copied at the paste is the slot's then (a save over the source between
+  the copy and the paste gives the newer file, which then does not match:
+  that pattern opens with 64 steps).
+- **The web's own project operations** (Elektron Transfer's or Synfact's
+  delete, move, copy, swap, and an upload of a `.stprj` without the
+  module's part) go through the stock's Data handlers, which the core does
+  not follow: the slot's file stays as it was. A file whose patterns do not
+  match the slot's opens with 64 steps; it frees its blocks when the slot
+  is saved, pasted over, cleared or deleted on the unit. Elektron
   Transfer's `.stprj` carries steps 1..64 only; Synfact's web Transfer
   carries the file too (step 6).
 - **First boot after 0.9:** 0.9's working copy is not read; pages 5..8 of

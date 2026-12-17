@@ -10,6 +10,20 @@ stock clipboard vector and applies it in the UI task. ID 39 is COMP,
 labels through PAGE_LAYOUT and distinguish copied data. The visible TRIG
 page vector still uses its existing IDs for navigation and randomize.
 
+## Syntakt core 2.19: project manager notifications
+
+Host API 30 adds no field. After every project manager worker (new, rename,
+copy, paste, clear, clear many, delete many, save, load) the core sends
+notification 42 `{worker, result, capture}` (task-only, return ignored): the
+worker's address, its result (low byte nonzero on success) and its capture,
+still the caller's. [`syntakt/project.h`](../elekloader/sdk/include/syntakt/project.h)
+names the workers (`ST_PROJECT_COPY`, `_PASTE`, `_CLEAR`, `_CLEAR_MANY`,
+`_DELETE_MANY`) and `st_project_slots` reads the slots one took. A module
+that keeps data per project slot (40 and 41, core 2.17) copies or drops it
+there; a paste pastes the last copy. The core only forwards
+(`mods/core-st/project-operations.s`): MAIN's decompression margin is 4,097
+bytes with it, one over the build's floor.
+
 ## Syntakt core 2.18: a module's own Data objects
 
 Host API 29 appends `host->data_provider_set` at offset 140

@@ -69,6 +69,7 @@ and `memcpy` calls, which the freestanding core does not have).
 - Files: `sample-pool.c`, `hzfs.c`, `files.c`, `smz.c`, `storage.c`,
   `machine-boot.c`, `high-storage.c`, `boot-preimages.c`, `preferences.c`,
   `factory-erase.c` (2.10: the factory erase, a storage transaction),
+  `data-objects.c` (2.18),
   `modules.c` (2.12.3, bind, startup and native interest changes),
   and `pitch.c` (2.13: the pitch subscriber registry and task controls).
   `preferences.c` is a storage transaction; its public encoder/task entry

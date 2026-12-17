@@ -959,9 +959,15 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      pasos 65–128 como 1–64, y al cargar el fichero no coincidía y el patrón
      abría a 64 (prueba en la unidad, 2026-12-17). Ahora las cinco llamadas
      a `400ae3b0` corren con todas las pistas en sus pasos 1–64.
-   - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos no
-     toca su fichero: el core no avisa de esas operaciones. Pendiente:
-     evento del core y borrado o copia del fichero.
+   - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos:
+     hecho (core 2.19.0, host API 30, prototipo 0.22). El core avisa tras
+     cada operación del gestor (42 {worker, resultado, captura}) y
+     `syntakt/project.h` lee las ranuras; pegar copia el fichero de la
+     ranura copiada, limpiar y borrar lo quitan. El core solo reenvía: el
+     margen de descompresión de MAIN queda en 4.097 bytes (el mínimo es
+     4.096). Las operaciones de proyecto de la web (borrar, mover, copiar,
+     intercambiar) pasan por el protocolo de datos del stock y aún no
+     tocan el fichero.
    - **Texto `LENGTH` del menú de escala: hecho** (prototipo 0.20). El
      stock pinta `%d/%d` con la fuente grande (6 × 10) centrado en x = 18, y
      mide cada carácter con su celda fija más un píxel (`400f9518`): con tres

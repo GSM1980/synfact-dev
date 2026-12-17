@@ -97,6 +97,10 @@ struct st_machine_host_api {
      * is the native result's low byte, nonzero on success) and 41 after a
      * successful project load {slot, 1}, once the core's own record and
      * pool are in place. 27 (NEW PROJECT) is unchanged. Task-only, like the others.
+     * Host API 30 (core 2.19) adds no field: 42 after every project manager
+     * worker (new, rename, copy, paste, clear, clear many, delete many, save,
+     * load) {worker, result, capture}; syntakt/project.h names the workers
+     * and reads the slots they took. Task-only.
      * Host API 14 (core 1.4): 24 also comes for the Kit model's setter
      * (40013516, same arguments). Query 31, page randomize: args[0] is any
      * ID on the page (stock or module); nonzero = the native randomize draws

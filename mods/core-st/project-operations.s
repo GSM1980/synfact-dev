@@ -34,6 +34,16 @@ core_project_call:
 1:      addq.l #1,core_project_depth
         move.l 8(%sp),-(%sp)
         jsr (%a2)
+        move.l %d0,-(%sp)               | core 2.19 (host API 30): notification
+        move.l %a2,-(%sp)               | 42 {worker, result, capture} for the
+        move.l %sp,%a0                  | modules (syntakt/project.h)
+        clr.l -(%sp)
+        clr.l -(%sp)
+        move.l %a0,-(%sp)
+        pea 42.w
+        jsr core_parameter_provider
+        lea 20(%sp),%sp
+        move.l (%sp)+,%d0
         addq.l #4,%sp
         subq.l #1,core_project_depth
         movea.l (%sp)+,%a2

@@ -1,4 +1,15 @@
-# Syntakt core 2.18.0
+# Syntakt core 2.19.0
+
+**Project manager notifications (host API 30).** After every project
+manager worker (new, rename, copy, paste, clear, clear many, delete many,
+save, load) the core sends notification 42 `{worker, result, capture}`;
+[syntakt/project.h](../../elekloader/sdk/include/syntakt/project.h) names the
+workers and reads the slots one took. A module that keeps data per project
+slot copies it on a paste and drops it on a clear or a delete (the 128-step
+tracks' project files). The core only forwards, from the workers' wrapper
+(`project-operations.s`): MAIN's decompression margin is 4,097 bytes.
+
+Core 2.18.0:
 
 **Modules' own Data objects (host API 29).** A module registers a provider
 (`data_provider_set`, [syntakt/data.h](../../elekloader/sdk/include/syntakt/data.h))
