@@ -1,4 +1,16 @@
-# Syntakt core 2.17.0
+# Syntakt core 2.17.1
+
+The MAIN interrupt uses a compact oscillator control path for tracks 9-11.
+It combines waveform switch writes, calibration selection and the 32-value
+fixed-point ramp in the original code space.
+
+The USB MIDI plan uses the existing SRAM copy of the cymbal renderer on
+track 12 and preserves active callbacks through USB reclaim. Two more MAIN
+render paths use the last 44 bytes of the same SRAM window to resume the
+analog preparation in SRAM. See
+[MAIN analog voice control](../../docs/ANALOG-MAIN-CONTROL.md).
+
+## Core 2.17.0
 
 Host API 29 gives modules what they need to keep data per project: project
 save and load notifications, their own Data objects, and the project

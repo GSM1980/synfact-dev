@@ -7,9 +7,10 @@ measurement reflects what actually ships, not stock alone.
 
 It was built to answer whether a better I-cache lock set (one that covers the
 mods' per-block code, not just stock) could recover more than the device's
-1-2 points. The answer is still no: the 8 KB I-cache against a ~22 KB
-working set caps locking at ~16-19% coverage, and the current lock set is
-already the best one. An earlier version of this page also said the mods are
+1-2 points. Those Core 2.12.1 profiles showed no additional gain. The
+[0.2.1 lock tables](../../mods/icache-lock-st/README.md#full-bank-profiles-021)
+were later retuned by replaying the accesses in each USB SRAM state on
+Core 2.16.5. An earlier version of this page also said the mods are
 not a cache-miss source. That was wrong, an artifact of the profiler: XPROF
 only accounted code that runs through the emulator's block compiler, and the
 core (0x46...) and the bank (DDR) run outside its code window, one instruction

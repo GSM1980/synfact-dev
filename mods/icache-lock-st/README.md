@@ -1,4 +1,4 @@
-# I-cache lock (`icache-lock-st`) 0.2.0
+# I-cache lock (`icache-lock-st`) 0.2.1
 
 Locks half of MAIN's 8 KiB instruction cache and preloads hot stock audio code
 to reduce instruction fetches from DDR. It runs from the UI tick and has no
@@ -80,6 +80,25 @@ core leaves the pointer out and the module keeps `lines.c`.
 In the emulator's cache model, default project playing and lent: MAIN 51.8 %
 with `lines.c`, 49.0 % with `lines_lent.c`; the AUDIO plan lent, 58.0 % with
 `lines.c`, 56.0 % with `lines_lent_audio.c`.
+
+## Full-bank profiles (0.2.1)
+
+The three lock lists were retuned on Core 2.16.5 with the full bank of nine
+machines and 23 modules. The profiler recorded instruction line references
+by cache set. For each set, the replay tried pairs of hot stock lines and
+counted misses in the remaining two ways. It chose pairs that reduced the
+total without increasing the modeled misses in any of four training scenes.
+The scenes were idle, three digital tracks, tracks 9-11 and track 12.
+Each table has 256 stock lines and keeps the existing refill routine.
+
+Two additional scenes played all four analog tracks and ten mixed tracks.
+Against the same core with the 0.2.0 lists, modeled MAIN savings were
+2.16 to 3.54 percentage points across the six USB MIDI scenes, 1.26 to
+2.22 with the USB AUDIO/MIDI loan, and 0.90 to 1.15 in Overbridge. The mixed
+scene saved 2.16, 1.29 and 0.90 points respectively. A firmware A/B run
+matched the 24-bit codec output across all eight channels for track 12 and
+the mixed scene in each USB mode. The CPU figures measure the cache model
+and need a hardware comparison.
 
 ## Regenerating `lines.c`
 

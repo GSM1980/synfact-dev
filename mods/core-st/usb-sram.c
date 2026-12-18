@@ -47,6 +47,10 @@ typedef unsigned char u8;
 #define USB_DRIVER (*(const volatile u32 *)0x405d44a4u)
 #define USB_AUDIO_MIDI 5u
 #define USB_OVERBRIDGE 6u
+#define CYMBAL_RENDER_SLOT 0x402a1f04u
+#define CYMBAL_RENDER_DDR 0x4009b73cu
+#define ANALOG_RENDER_CACHE 0x43bdd7f8u
+#define ANALOG_RENDER_VOICES 4u
 #define SETTLE_TICKS 200u      /* let the bank's modules patch stock code first */
 #define QUIET_TICKS 50u       /* same driver, no reclaim, this long before lending */
 #define COPY_STEP 512u
@@ -148,6 +152,17 @@ static void add_site(u32 at)
     site_was[nsites] = was;
     site_set[nsites++] = 0;
 }
+/* MAIN's level-5 renderer reads the stock table at 400a4ef0 and caches
+ * four callbacks at 43bdd7f8. It reuses them between triggers. Remap the
+ * live callbacks along with the table while all interrupts are masked. */
+static __attribute__((noinline)) void remap_cymbal_cache(u32 from, u32 to)
+{
+    u32 i;
+    for (i = 0; i < ANALOG_RENDER_VOICES; i++) {
+        volatile u32 *slot = (volatile u32 *)ANALOG_RENDER_CACHE + i;
+        if (*slot == from) *slot = to;
+    }
+}
 /* Plan P's stock call sites and the core operands into its pieces, as they
  * are now (nothing lent: every operand holds its DDR target). */
 static void find_sites(void)
@@ -156,6 +171,7 @@ static void find_sites(void)
     const u32 *r;
     nsites = 0;
     for (i = 0; i < P->nroots; i++) add_site(P->roots[i]);
+    if (rd32(CYMBAL_RENDER_SLOT) == CYMBAL_RENDER_DDR) add_site(CYMBAL_RENDER_SLOT);
     for (i = 0; i < COUNT(core_refs); i++)
         for (r = core_refs[i]; *r; r++) add_site(*r);
     core_usb_sram_status.sites = nsites;
@@ -164,8 +180,14 @@ static void give_back(void)
 {
     u32 i;
     for (i = 0; i < nsites; i++) {
-        if (site_set[i] && rd32(site_at[i]) == sram_of(site_was[i]))
-            core_usb_sram_store(site_at[i], site_was[i]);
+        u32 at, was, from;
+        if (!site_set[i]) continue;
+        at = site_at[i];
+        was = site_was[i];
+        from = sram_of(was);
+        if (rd32(at) == from) core_usb_sram_store(at, was);
+        /* A voice can still hold our callback after another writer changes the table. */
+        if (at == CYMBAL_RENDER_SLOT) remap_cymbal_cache(from, was);
         site_set[i] = 0;
     }
     core_usb_sram_sync();
@@ -226,7 +248,7 @@ static u32 edges_stock(void)
 }
 static u32 lend(u32 m)
 {
-    u32 p, off, n, sr, i, bytes = 0, nraw = 0;
+    u32 p, off, n, sr, i, to, bytes = 0, nraw = 0;
     P = &plans[m - 1];
     lending = m;
     find_sites();
@@ -262,7 +284,9 @@ static u32 lend(u32 m)
     if (claimed || mode() != m) { core_usb_sram_sr(sr); return 0; }
     for (i = 0; i < nsites; i++) {
         if (rd32(site_at[i]) != site_was[i]) continue;   /* changed since the scan */
-        core_usb_sram_store(site_at[i], sram_of(site_was[i]));
+        to = sram_of(site_was[i]);
+        core_usb_sram_store(site_at[i], to);
+        if (site_at[i] == CYMBAL_RENDER_SLOT) remap_cymbal_cache(CYMBAL_RENDER_DDR, to);
         site_set[i] = 1;
     }
     core_usb_sram_sync();

@@ -144,7 +144,10 @@ def verify(folder):
     assert read(0x4008fd38,6)==jump('core_output_dac_main',0x4eb9)
     assert read(0x4008fe08,6)==jump('core_output_stems',0x4ef9)
     assert read(0x400a4a7e,6)==jump('core_output_smooth',0x4eb9)
-    assert len(manifest['sites'])==155 and len(manifest['collections'])==21
+    assert len(manifest['sites'])==157 and len(manifest['collections'])==21
+    assert address('core_analog_switches')==0x4009f240
+    assert read(0x4009f19a,6)==jump('core_analog_calibration')
+    assert read(0x4009f93e,10)==jump('core_analog_ramp')+bytes.fromhex('4e714e71')
     assert read(0x40083026,8)==jump('core_pool_sender_done',0x4eb9)+bytes.fromhex('4e71')
     # 2.16.0: after each kick the sender prepares the next page, then waits as before.
     assert read(0x4008302e,6)==jump('core_pool_kick',0x4ef9)
@@ -159,7 +162,7 @@ def verify(folder):
         bytes.fromhex('700423c041bb32b04e75'))
     assert read(address('core_pool_blob'),12)==(
         jump('core_pool_prepare',0x4eb9)+bytes.fromhex('4ef940082e9c'))
-    assert len({s['addr'] for s in manifest['sites']})==155
+    assert len({s['addr'] for s in manifest['sites']})==157
     # 2.15.0: the OVERBRIDGE and USB AUDIO/MIDI starts' clears give the USB
     # SRAM lender's window back first.
     assert read(0x40003960,6)==jump('core_usb_reclaim_ob',0x4eb9)

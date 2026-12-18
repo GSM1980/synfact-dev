@@ -1,6 +1,6 @@
 {
   "id": "core",
-  "version": "2.17.0",
+  "version": "2.17.1",
   "license": "GPL-2.0-or-later",
   "title": "core",
   "category": "Framework",
@@ -74,6 +74,13 @@
     "usb-sram.c",
     "usb-sram.s"
   ],
+  "fixed": [
+    {
+      "source": "analog-control.s",
+      "addr": "0x4009f240",
+      "stock_sha256": "a66f0f09a059d74dc00afcf2eee35900069a8d25a8431bb7e81da95dea0415fd"
+    }
+  ],
   "defsym": {
     "DRAWALL": "0x40100992",
     "KEYDISP": "0x4000839e",
@@ -90,6 +97,8 @@
     "ST_CONTEXT_EVENTS": "1"
   },
   "sites": [
+    {"addr":"0x4009f19a","stock":"4280242f001c","op":"jmp","target":"core_analog_calibration"},
+    {"addr":"0x4009f93e","stock":"22422044d1fc80004250","op":"jmp","target":"core_analog_ramp"},
     {"addr":"0x400a443a","stock":"41f9800046b8","op":"jmp","target":"core_note_pitch_a0"},
     {"addr":"0x400a44e4","stock":"43f9800046b8","op":"jmp","target":"core_note_pitch_a1"},
     {"addr":"0x40024550","stock":"114100a32d40fff8","op":"jmp","target":"core_meta_velocity_to_volume"},

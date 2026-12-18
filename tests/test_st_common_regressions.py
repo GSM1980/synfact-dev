@@ -396,6 +396,11 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
         run('machine frame tail (Unicorn)',[unicorn_python,'-B','tests/test_st_machine_frame_tail_emu.py',out])
         # Core 2.12.3: idle native bridges unlinked and linked again at run time.
         run('idle native bridges (Unicorn)',[unicorn_python,'-B','tests/test_st_native_hooks_emu.py',out])
+        if 'core:core_analog_switches' in json.loads((out/'verification.json').read_text())['symbols']:
+            if os.environ.get('SYNTAKT_STOCK'):
+                run('analog voice control vs. stock (Unicorn)',[unicorn_python,'-B',
+                    'tests/test_st_analog_control_emu.py',os.environ['SYNTAKT_STOCK'],out])
+            else:skipped.append('analog voice control comparison: set SYNTAKT_STOCK')
         if 72 in json.loads((out/'synfact-machines.smz4.json').read_text())['machines']:
             if os.environ.get('SYNTAKT_STOCK'):
                 run('SP WAVETBL SYN pages (Unicorn)',[unicorn_python,'-B','tests/test_wavetable_st_page_emu.py',
