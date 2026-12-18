@@ -7,8 +7,8 @@ answered by Python, and checks: the UI's sites go in at the first tick over
 stock bytes only, the sequencer's only while the playing pattern has a track
 past 64; every stock instruction a sequencer site covers gives what the
 stock gives while no track is past 64; the scale menu's length goes past 64
-only in per-track mode with a master length of INF or a multiple of 128, and
-hands the stock 64; such a track counts to its length and each step goes to
+in per-track mode independently of master length, and hands the stock 64;
+such a track counts to its length and each step goes to
 the trig preparation with the image of its half and step & 63, after
 Playhead's order over the whole length; PAGE,
 PAGE+TRIG and the LEDs; a bank change swaps the halves exactly and back; the
@@ -1489,6 +1489,57 @@ def sites_ok(p, ats):
                0x400c5e6c: 0x4001ad70}.get(at, 0x4001f7c0) for at in ats)
 
 
+def per_track_master_tests(p, symbols, f):
+    """Finite M.LEN never caps track length or disables the saved second half."""
+    import random
+    k = 61
+    image = PATTERNS + k * SIZE
+    p.u.mem_write(image, bytes(SIZE))
+    p.w8(image + 0x21379, 1)
+    p.w16(image + 0x21374, 128)
+    rnd = random.Random(129)
+    for t in range(13):
+        fill_half(p, image, t, rnd)
+        p.u.mem_write(image + LOCKS + LOCKS_SIZE * t + 0x2400, bytes(71))
+        p.w16(image + TRACK * t + 0x3c9, 64)
+        p.w8(image + TRACK * t + 0x458, 0)
+    f.pattern = image; f.page = 0
+    p.w32(NOW, image)
+    p.call('follow')
+    for t in (0, 12):
+        f.track = t
+        for master in (64, 96, 127, 128, 129, 255, 256, 257, 1024, 2, 16, 1, 0xffff):
+            p.w16(image + 0x21374, master)
+            p.call('follow')
+            for length in (65, 80, 96, 128):
+                assert p.call('seq128_len_set', 0, length) == 64, (t, master, length)
+                assert p.r8(symbols['st_steps_len'] + t) == length, (t, master, length)
+                assert p.r8(REC(k) + 6 + t) == length
+                assert p.call(0x400d30f0, 0) == length
+                assert p.call('seq128_len_page', 64, 1) == 80
+                assert p.call('seq128_loop_keys') == 7
+                assert advance(p, image, t, 64, 64) == (64, False)
+                assert advance(p, image, t, length, length) == (0, True)
+                assert trig(p, 0x4008cf78, 0x4008cf86, t, image, 64) == (SHADOW, 0)
+                # Master/cycle hooks retain the exact native value, finite or INF.
+                for site, stop, reg in ((0x4008d564, 0x4008d570, UC_M68K_REG_D0),
+                                        (0x4008d2c6, 0x4008d2d0, UC_M68K_REG_D2)):
+                    out, _ = p.run(site, {stop}, {UC_M68K_REG_A2: image, reg: 0x12345678})
+                    assert out[reg] & 0xffff == master
+                assert p.r16(image + 0x21374) == master
+            # Changing M.LEN while pages 5..8 are open preserves the edits and length.
+            assert p.call('seq128_page_jump', FAKE + 0x100, 4) == 1
+            second = half(p, image, t)
+            p.w16(image + 0x21374, 129 if master != 129 else 64)
+            p.call('follow')
+            assert p.call(0x400d30f0, 0) == 128 and half(p, image, t) == second
+            assert p.call('seq128_page_jump', FAKE + 0x100, 0) == 1
+        assert p.call('seq128_len_set', 0, 64) == 64
+    assert not p.var('seq_in')
+    p.call('pattern_leave')
+    print('PASS: per-track audio/FX lengths 65..128 independent of M.LEN, including 128 -> 129; native master/cycle retained')
+
+
 def main():
     import random
     ap = argparse.ArgumentParser()
@@ -1537,13 +1588,11 @@ def main():
         fill_half(p, P, t, rnd)
     A = {t: half(p, P, t) for t in (0, 1, 2)}
 
-    # The scale menu: past 64 only in per-track mode with a master length of INF
-    # or a multiple of 128, and only with the sequencer's sites free.
+    # The scale menu: pattern mode starts from stock length 64; per-track
+    # lengths do not depend on M.LEN. The sequencer sites must still be free.
     f.track = 0
     pattern(p, per_track=0); p.call('follow')          # pattern mode: from the stock's 64 only
     assert p.call('seq128_len_set', 0, 80) == 64 and not has(2, 0) and not p.var('seq_in')
-    pattern(p, master=96); p.call('follow')
-    assert p.call('seq128_len_set', 0, 80) == 80 and not has(2, 0)
     pattern(p, master=256); p.call('follow')
     p.code(0x4008cf78, 0x4e71)                         # a step site not stock: the service refuses
     assert p.call('seq128_len_set', 0, 80) == 80 and var8('st_steps_len', 0) == 0 and want(2, 0) == 0
@@ -1859,7 +1908,8 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128 steps (seq128-st) 1.0.0: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    per_track_master_tests(p, symbols, f)
+    print('PASS: 128 steps (seq128-st) 1.0.1: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

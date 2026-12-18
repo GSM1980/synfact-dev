@@ -10,6 +10,12 @@ Without the module, or before a track goes past 64, everything is the
 stock's. Every track of all 128 patterns, the FX track too (13 tracks), may
 be 128 steps long.
 
+Version **1.0.1** permits track lengths 65..128 in per-track scale mode
+with any **M.LEN**, including 64, 96 and 129. Changing M.LEN keeps the
+chosen track lengths and edits on pages 5..8. M.LEN retains the stock
+master reset/change behavior; a finite value can restart a long track
+before it reaches its end. No core update is required.
+
 - **Pages 5..8** with the stock editor: PAGE, PAGE + TRIG 1..8, the page
   LEDs (page 5 lights like page 1; the PAGE key's LED white while steps
   65..128 play, red in grid recording on pages 5..8).

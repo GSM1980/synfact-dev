@@ -1,6 +1,11 @@
 # Changelog: 128 steps
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.0.0.
+Generated from git history by `tools/changelog.py`. Latest version: 1.0.1.
+
+## 1.0.1 (2026-12-18)
+
+- Allow track lengths up to 128 in per-track scale mode with any M.LEN; keep long-track edits active when the master length changes.
+- Preserve the native master reset/change behavior.
 
 ## 1.0.0 (2026-12-18)
 

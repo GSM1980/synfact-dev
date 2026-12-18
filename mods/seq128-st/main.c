@@ -24,8 +24,8 @@
  * steps 1..64, with their locks, are the start) and keeps it: back to 64 or
  * less, then past 64 again, finds its steps 65..128 as they were.
  *
- * The scale menu goes on past 64 in per-track mode with a master length of
- * INF or a multiple of 128; its PAGE steps 16..128 and it reads length/128.
+ * The scale menu goes on past 64 in per-track mode independently of master
+ * length; its PAGE steps 16..128 and it reads length/128.
  * PAGE steps through the pages a track has, PAGE+TRIG 1..8 jumps to one. In
  * grid recording the PAGE key's LED is lit red on pages 5..8 and blinks
  * while the other half plays, and the playhead shows only in the half shown;
@@ -682,13 +682,13 @@ static u32 edited(void **model,u32 *t)
 }
 static u32 per_track(u32 p){return ((const u8 *)p)[0x21379];}
 static int s16(const u8 *p){return (short)((u16)p[0]<<8|p[1]);}
-/* Per-track mode with a master length of INF or a multiple of 128, or
- * pattern mode with the stock's length at 64 (the length past 64 is the
+/* Per-track length is independent of the native master reset/change length.
+ * Pattern mode uses the stock length at 64 (the length past 64 is the
  * module's, the stock keeps 64). */
 static u32 can(u32 p)
 {
     int master=s16((const u8 *)p+0x21374);
-    return per_track(p) ? master<=1 || !(master%128) : master==64;
+    return per_track(p) || master==64;
 }
 /* The length track t plays past 64: per-track mode, its own; pattern mode,
  * the pattern's, which every track has (as the stock sets them all), none
