@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.8.1.
 ## 0.8.1 (2026-12-15)
 
 - Performance FX 0.8.1: the arrow whose set plays lights red; pressed again, it lets the set go (`1abc247`, 2026-12-15)
+- Changelogs: Performance FX 0.8.1 (`c7a79a3`, 2026-12-15)
 
 ## 0.8.0 (2026-12-15)
 

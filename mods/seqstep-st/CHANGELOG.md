@@ -1,0 +1,13 @@
+# Changelog: Sequencer step service
+
+Generated from git history by `tools/changelog.py`. Latest version: 1.0.0.
+
+## 1.0.0 (2026-12-16)
+
+- 128 steps (seq128-st) 1.0.0: the prototype becomes a mod (`cb4a730`, 2026-12-18)
+- Step service seqstep-st: Playhead and 128-step tracks share the sequencer sites (`69ea9a9`, 2026-12-16)
+- Step service: keep Playhead's d0 in the mid-pattern trig (`c91afed`, 2026-12-16)
+- 128-step prototype 0.11: the FX track too (13 tracks) (`8c02646`, 2026-12-16)
+- Step service: the FX track in the three bounds 0.11 left at 12 (`957fd3b`, 2026-12-16)
+- 128-step prototype 0.14: the Page Loop over 8 pages (`1ed8af5`, 2026-12-16)
+- 128-step prototype 0.15: live recording into the playing half (`e6ec7b5`, 2026-12-16)

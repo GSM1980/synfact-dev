@@ -11,6 +11,11 @@
           "sha": "1abc247",
           "date": "2026-12-15",
           "subject": "Performance FX 0.8.1: the arrow whose set plays lights red; pressed again, it lets the set go"
+        },
+        {
+          "sha": "c7a79a3",
+          "date": "2026-12-15",
+          "subject": "Changelogs: Performance FX 0.8.1"
         }
       ]
     },

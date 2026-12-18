@@ -1,0 +1,49 @@
+{
+  "id": "seqstep-st",
+  "title": "Sequencer step service",
+  "latest": "1.0.0",
+  "entries": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "cb4a730",
+          "date": "2026-12-18",
+          "subject": "128 steps (seq128-st) 1.0.0: the prototype becomes a mod"
+        },
+        {
+          "sha": "69ea9a9",
+          "date": "2026-12-16",
+          "subject": "Step service seqstep-st: Playhead and 128-step tracks share the sequencer sites"
+        },
+        {
+          "sha": "c91afed",
+          "date": "2026-12-16",
+          "subject": "Step service: keep Playhead's d0 in the mid-pattern trig"
+        },
+        {
+          "sha": "8c02646",
+          "date": "2026-12-16",
+          "subject": "128-step prototype 0.11: the FX track too (13 tracks)"
+        },
+        {
+          "sha": "957fd3b",
+          "date": "2026-12-16",
+          "subject": "Step service: the FX track in the three bounds 0.11 left at 12"
+        },
+        {
+          "sha": "1ed8af5",
+          "date": "2026-12-16",
+          "subject": "128-step prototype 0.14: the Page Loop over 8 pages"
+        },
+        {
+          "sha": "e6ec7b5",
+          "date": "2026-12-16",
+          "subject": "128-step prototype 0.15: live recording into the playing half"
+        }
+      ]
+    }
+  ],
+  "slug": "seqstep-st"
+}

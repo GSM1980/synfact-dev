@@ -1,6 +1,18 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.16.0.
+Generated from git history by `tools/changelog.py`. Latest version: 2.19.0.
+
+## 2.19.0 (2026-12-17)
+
+- Core 2.19.0 project manager notification; 128-step prototype 0.22 copies and drops project files (`7188227`, 2026-12-17)
+
+## 2.18.0 (2026-12-16)
+
+- Core 2.18.0 module Data objects; 128-step prototype 0.13 Transfer paths (`0109630`, 2026-12-16)
+
+## 2.17.0 (2026-12-16)
+
+- Core 2.17.0 project save/load notifications; 128-step prototype 0.10 project file (`d965114`, 2026-12-16)
 
 ## 2.16.0 (2026-12-15)
 
@@ -9,6 +21,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.16.0.
 - Core 2.16.0: the SMZ4 bank is validated once, in RAM (`821cd4a`, 2026-12-15)
 - Changelogs: core 2.16.0 bank load (`b91844d`, 2026-12-15)
 - Core 2.16.0: boot sender timing in /mod-status words 29..31 (`db82d2e`, 2026-12-15)
+- Changelogs: core 2.16.0 (`b23d870`, 2026-12-15)
 
 ## 2.15.1 (2026-12-15)
 
