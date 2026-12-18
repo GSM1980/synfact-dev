@@ -512,6 +512,41 @@ static T step_voices(T step,T *notes)
     }
     drain();return mask;
 }
+/* 1.11.3: a 128-step track's other half is played from another image of the
+ * pattern (seq128-st's shadow), which the module names; the step lanes come
+ * from it, the track's defaults from the pattern. Without the module (or for
+ * an image it does not name) the master plays alone, as before. */
+#define HALF ((B *)0x44100000u)
+static T half_image_answer;
+u32 seq128_half_image(u32 t,u32 image,u32 pattern)
+{
+    return half_image_answer && t<4 && image==(T)HALF && pattern==(T)SEQ;
+}
+static void half_images(void)
+{
+    T e[20],time,i;
+    reset();assert(poly_record_write(0,1,4));SEQ[0x3c6]=SEQ[0x3c7]=SEQ[0x3c8]=64;
+    memset(HALF,0,0x499);memset(HALF+0x2c0,255,0x100);
+    HALF[0x2c0+0x40+2]=67;HALF[0x2c0+0x80+2]=71;   /* step 2 of the other half: 60, 63, 67 */
+    half_image_answer=0;
+    memset(e,0,sizeof e);e[0]=1;
+    assert(poly_trig(0,HALF,(T)KIT,2,e,&time)==e && poly_sequence_enqueue(e,time) && queued==1);drain();
+    half_image_answer=1;
+    memset(e,0,sizeof e);e[0]=1;
+    assert(poly_trig(0,HALF,(T)KIT,2,e,&time)==e && poly_sequence_enqueue(e,time) && queued==3);
+    for(i=0;i<3;i++)assert(queue[i][6]==(i==0?60u:i==1?63u:67u));drain();
+    /* The pattern's own lanes are not the other half's. */
+    memset(e,0,sizeof e);e[0]=1;
+    assert(poly_trig(0,SEQ,(T)KIT,2,e,&time)==e && poly_sequence_enqueue(e,time) && queued==1);drain();
+    /* A SLAVE's own trig from the image stays silent, as from the pattern. */
+    memset(e,0,sizeof e);e[0]=1;e[1]=1;
+    assert(!poly_trig(1,HALF,(T)KIT,2,e,&time) && !e[1]);
+    /* First step after STOP inside the other half: the static chord. */
+    assert(poly_trig(0,HALF,(T)KIT,2,(T *)PREP_EVENT(0),&time));
+    assert(PREP_EVENT(1)[1] && PREP_EVENT(1)[6]==63 && PREP_EVENT(2)[1] && PREP_EVENT(2)[6]==67 && !PREP_EVENT(3)[1]);
+    half_image_answer=0;
+    printf("PASS: a 128-step track's other half plays its chords from its image, defaults from the pattern\n");
+}
 static void sequence_voices(void)
 {
     T v,step,notes[4],time;
@@ -1004,7 +1039,7 @@ static void analog(void)
     SEQ[8*0x499+0x3c5]=80;SEQ[8*0x499+0x3c6]=68;SEQ[8*0x499+0x3c7]=69;
     assert(poly_trig(8,SEQ,(T)KIT,0,event,&time) && poly_sequence_enqueue(event,time));
     assert(queued==2 && queue[0][6]==80 && queue[1][6]==84);drain();
-    assert(poly_chord_note(SEQ,8,0,2,80)==-1);
+    assert(poly_chord_note(SEQ,SEQ,8,0,2,80)==-1);
     {T e[20]={1,1,8,2,0,0,80};poly_test_origin=0;native_immediate(e);assert(queued==2 && queue[1][6]==84);drain();}
     /* Analog TYPE never subscribes to digital per-track dispatch bits. */
     poly_native_interest();assert(!(poly_interest&0xff000000u));
@@ -1064,7 +1099,7 @@ int main(void)
      ui.host=&services;assert(poly_initialize(&api));ui.version=7;assert(!poly_initialize(&api));
      h.version=8;h.native_interest=interest_mock;h.native_page_view=page_view_mock;
      ui.host=&h;assert(!poly_initialize(&api));}
-    play_codec();unison_codec();play_modes();copy_on_change();topology();groups_and_notes();sequence_voices();mixed_voice_allocation();suppressed_live_releases();ui();recording_and_publication();inactive_native();native_interest_changes();analog();analog_event_sounds();digital_event_sounds();
+    play_codec();unison_codec();play_modes();copy_on_change();topology();groups_and_notes();sequence_voices();half_images();mixed_voice_allocation();suppressed_live_releases();ui();recording_and_publication();inactive_native();native_interest_changes();analog();analog_event_sounds();digital_event_sounds();
     puts("PASS: analog event/Sound/UI regressions and 110592 mixed topology/mode/record cases; 108 POLY topologies, 2/3/4 voices, live/chord/sequence paths, stealing/off, rollback, CRC persistence, MIDI suspension, page/controls/slave guards, native interest by group state");
     return 0;
 }

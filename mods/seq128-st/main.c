@@ -286,6 +286,14 @@ static void shared_copy(u8 *d,const u8 *s,u32 t)   /* track t's settings, as the
     copy(d+HEADER_AT,s+HEADER_AT,PATTERN_SIZE-HEADER_AT);
 }
 static void route(u32 t,u32 h,const u8 *img){seq128_route[2*t+h]=(u32)img;}   /* one store */
+/* For POLY (1.11.3, a weak reference): is image one of track t's halves of
+ * pattern, as the sequencer is handed them? Its trigs then read their step
+ * lanes from image. Any task, the sequencer's interrupt too: reads only. */
+u32 seq128_half_image(u32 t,u32 image,u32 pattern)
+{
+    return t<TRACKS && image && pattern==(u32)seq128_pattern &&
+        (seq128_route[2*t]==image || seq128_route[2*t+1u]==image);
+}
 
 /* Exchange the halves of track t between the live pattern and S. At every
  * moment each half the sequencer can be sent to is whole: half a goes to T

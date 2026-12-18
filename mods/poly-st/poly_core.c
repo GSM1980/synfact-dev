@@ -260,7 +260,8 @@ void poly_preview(u32 *event)
      * took its high byte, i.e. step 0 for any held step. */
     step=*(volatile u32 *)0x402d5aacu;
     if(event[1]==1 && poly_seq_config.states[track]>=3 && step<64) {
-        count=poly_prepare(event,(const volatile u8 *)poly_seq_config.sequence,step,
+        count=poly_prepare(event,(const volatile u8 *)poly_seq_config.sequence,
+            (const volatile u8 *)poly_seq_config.sequence,step,
                            poly_seq_config.states[track]-1u,batch);
         if(count && poly_submit(batch,count,0,1)) {
             for(i=0;i<4;i++)preview_notes[track][i]=128;
@@ -743,7 +744,8 @@ static u32 poly_live_chord(u32 *event,u32 track,u32 voices)
         step=*(volatile u32 *)0x402d5aacu;
         for(i=1;i<4;i++)chord_notes[track][i]=128;
         for(i=1;i<voices;i++) {
-            note=poly_chord_note((const volatile u8 *)poly_seq_config.sequence,track,step,i,root);
+            note=poly_chord_note((const volatile u8 *)poly_seq_config.sequence,
+                (const volatile u8 *)poly_seq_config.sequence,track,step,i,root);
             if(note<0)continue;
             chord_notes[track][i]=(u8)note;
         }
