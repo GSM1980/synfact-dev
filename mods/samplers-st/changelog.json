@@ -8,6 +8,11 @@
       "date": "2026-12-07",
       "commits": [
         {
+          "sha": "1854cf0",
+          "date": "2026-12-18",
+          "subject": "Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1"
+        },
+        {
           "sha": "c199260",
           "date": "2026-12-15",
           "subject": "Samplers 1.6.3: WERP and SLICE find each point once, the search in assembly, the loop crossfade in runs; control 6 keeps the stock drive dry"

@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.19.0.
 
 ## 2.19.0 (2026-12-17)
 
+- Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
 - Core 2.19.0 project manager notification; 128-step prototype 0.22 copies and drops project files (`7188227`, 2026-12-17)
 
 ## 2.18.0 (2026-12-16)

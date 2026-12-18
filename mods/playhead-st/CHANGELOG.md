@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.4.0.
 
 ## 1.4.0 (2026-12-16)
 
+- Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
 - Step service seqstep-st: Playhead and 128-step tracks share the sequencer sites (`69ea9a9`, 2026-12-16)
 
 ## 1.3.2 (2026-12-15)

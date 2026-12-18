@@ -11,6 +11,16 @@
           "sha": "ec64bd9",
           "date": "2026-12-18",
           "subject": "POLY 1.11.3: a recorded chord lands on the stock recorder's step"
+        },
+        {
+          "sha": "1854cf0",
+          "date": "2026-12-18",
+          "subject": "Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1"
+        },
+        {
+          "sha": "e00bf1a",
+          "date": "2026-12-18",
+          "subject": "POLY 1.11.3 + seq128-st 1.0.0: chords play in a 128-step track's other half"
         }
       ]
     },
