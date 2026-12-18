@@ -59,3 +59,24 @@ test('SMZ resolves every reference to a weak symbol to the definition the link k
  assert.equal(strong.symbols.get('registry'),28)             // the strong one, in the second .bss
  assert.equal(w.getUint32(0),32);assert.equal(w.getUint32(4),32)
 })
+
+
+test('merged named-string addends remain relative to the folded label, including past its terminator',()=>{
+ const bytes=(s:string)=>new TextEncoder().encode(s)
+ const root=bytes('PRE A4: \0FILLER\0'), labels=bytes('A4: \0ON\0')
+ const first:SmzObject={sections:[{name:'.rodata.str1.1',align:1,size:root.length,data:root,flags:0x32}],symbols:[],relocations:[]}
+ const second:SmzObject={sections:[{name:'.text',align:4,size:8,data:new Uint8Array(8)},
+   {name:'.rodata.str1.1',align:1,size:labels.length,data:labels,flags:0x32}],
+   symbols:[{name:'.LC4',value:0,size:0,bind:0,section:1},{name:'',value:0,size:0,bind:0,section:1}],
+   relocations:[{section:0,offset:0,type:1,symbol:0,addend:6},{section:0,offset:4,type:1,symbol:1,addend:6}]}
+ for(const [base,audio] of [[0,false],[0x4204f920,true]] as const){
+  const linked=linkSmzImage([first,second],base,0,audio),view=new DataView(linked.image.buffer)
+  // GNU semantics: folded A4 label is root + 4; +6 is deliberately past it.
+  assert.equal(view.getUint32(0),base+8+4+6)
+  // The section-relative +6 instead names the N in the second input's ON.
+  assert.equal(view.getUint32(4),base+8+root.length+1)
+  assert.notEqual(view.getUint32(0),view.getUint32(4))
+ }
+ const invalid=structuredClone(second);invalid.relocations[1].addend=labels.length
+ assert.throws(()=>linkSmzImage([first,invalid],0),/Invalid SMZ string reference/)
+})

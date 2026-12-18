@@ -129,9 +129,12 @@ export function linkSmzImage(objects:SmzObject[], base:number, directoryBytes=0,
     if(target===undefined){if(sym.bind===2){target=0;local=false}else throw Error('Unresolved SMZ symbol '+sym.name)}
     let value=target+r.addend
     const strmap=stringMaps[oi].get(sym.section)
-    if(strmap){const item=strmap.get(sym.value+r.addend),where=item&&stringOffsets.get(item.key)
+    // Section-symbol addends select an input string. For a named symbol,
+    // GNU ld first folds the symbol's string, then applies the addend. A
+    // compiler may use label + buffer limit beyond the string's terminator.
+    if(strmap){const item=strmap.get(sym.value+(sym.name?0:r.addend)),where=item&&stringOffsets.get(item.key)
       if(!item||where===undefined)throw Error('Invalid SMZ string reference')
-      value=base+where+item.delta}
+      value=base+where+item.delta+(sym.name?r.addend:0)}
     if(r.type===4||r.type===5)value-=base+at
     if(r.type===5){if(value< -32768||value>32767)throw Error('SMZ PC16 relocation out of range');view.setInt16(at,value)}
     else if(r.type===4){if(value< -2147483648||value>2147483647)throw Error('SMZ PC32 relocation out of range');view.setInt32(at,value)}
