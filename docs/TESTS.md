@@ -541,6 +541,31 @@ This uses the same `SGDK_BIN`, `ELEKLOADER_CROSS` and `GCC_EXEC_PREFIX` as bank
 builds, and needs no stock firmware. A baseline with the new modes is required
 for a nine-mode comparison.
 
+### Performance Macros
+
+```bash
+gcc -m32 -O2 -I elekloader/sdk/include -I mods/macros-st tests/test_st_macros.c -o out/check/macros-test
+out/check/macros-test [out/check/macros]       # optional: the two pages as .pbm
+gcc -m32 -O2 -I elekloader/sdk/include -I mods/macros-st tests/test_st_macros_input.c -o out/check/macros-input
+out/check/macros-input                         # 32-bit Linux: maps the firmware words it reads
+python tools/check_st_macros_firmware.py --stock "$SYNTAKT_STOCK"   # Unicorn: setter slots, ranges
+```
+
+`test_st_macros.c` covers the PMC2 record (round trip, PMC1 records, slot
+bounds, the neighbouring bytes, failed/short codecs, damaged records and
+names, copies through the side table, the deferred mirror re-encode, the
+state-st guard) and renders every page. `test_st_macros_input.c` drives the module's KEY/ENC/TICK/DRAW
+subscriptions with test doubles for the native calls: the FUNC + FX double
+tap of FX (key 7) and the close of the routing view,
+every page's keys and knobs (PERFORMANCE, SETUP, CONFIGURE, MODULATION
+SETUP, RENAME), LEVEL preview, bipolar switching without a jump, names,
+offsets from the base with clamping and return, the base after an outside
+edit, pattern changes, the mute line's redraw and page keys, track mutes on the trig keys (FUNC
+marks applied on release, 14..16 and the other pages inert) and the LED view
+(pushed only over the MainScreen and without FUNC held; the LED colours). No firmware executes;
+the native setter, close and label calls are the unit's to confirm
+([README](../mods/macros-st/README.md#what-still-needs-a-unit)).
+
 ### Recorder MAIN LR stereo capture
 
 `tests/test_st_recorder_capture_cfbench.py --reference-bank BANK_1_2 --bank BANK_1_3

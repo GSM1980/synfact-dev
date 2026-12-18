@@ -1,0 +1,13 @@
+{
+  "id": "macros-st",
+  "version": "0.3.0",
+  "title": "Performance Macros",
+  "description": "Eight performance macros on a page of their own (hold FUNC, tap FX twice). Each macro moves up to four LFO-destination parameters on any audio track, with its own depth; FUNC + an encoder push sets it up. Positions and destinations are saved with each pattern.",
+  "category": "performance",
+  "author": "synfact-dev fork",
+  "device": "syntakt",
+  "os": "1.42",
+  "license": "GPL-2.0-or-later",
+  "sources": ["main.c", "persist.c", "ui.c", "leds.c"],
+  "smz_module": {"descriptor": "macros_module"}
+}

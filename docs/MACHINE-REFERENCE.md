@@ -673,6 +673,19 @@ The next pair is at `0x43bd8438` and `0x43bd8444`. Live Kits are at
 `0x41ad6134 + k × 0x1618`, k < 128. An encoded Kit slot (0x1600 bytes) uses
 [0, 0x14d2) natively, LFO3 [0x14e0, 0x15d0), COMP [0x15d0, 0x15e0), and
 Playhead [0x15e0, 0x15f8).
+macros-st takes [0x14e0, 0x1594) in banks without the state-st service
+(LFO3's trailer) and leaves the slot alone when the bank lists it
+([macros-st](../mods/macros-st/README.md#saving)).
+
+Track mutes (OS 1.42): the project settings are application + 0x30
+(`40018458`); their data (settings vtable +0x28) holds the mute mask at +0x24
+and the solo mask at +0x28, bit t for track t (12 = FX). `40020342(settings,
+t)` reads a mute (t ≤ 12) and `40020386(settings, t, muted)` sets it and sends
+`ProjectSettingsTrackMuteChangedInfo` (vtable `401c5904`) through the
+settings' notify (vtable +0x10); the MIDI mute CC takes that path
+(`4008a2c6`). On a pattern load `400a33fe` copies the two masks to the
+sequencer's `80003048`/`8000304c` (livemute-st's `mute.h` reads those).
+macros-st uses the setter for its trig-key mutes.
 On OS 1.42 a native edit of a kit ends in `KitActive::kitChanged`
 (`0x40172414`, vtable `0x401c3694` +0x5c; KitActive at application `+0x130`,
 kits at its +0x10), which re-encodes the Kit into its mirror slots: what survives a

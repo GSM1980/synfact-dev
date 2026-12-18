@@ -46,6 +46,7 @@ bank that can change without reinstalling the firmware:
 | [System info](mods/system-info-smz-st) | CPU and memory pages |
 | [Sample Manager](mods/sample-manager-st) | the sample pool and library, in folders |
 | [Kit bank](mods/kitload-st) | draft: the 128 kits of a chosen project (SETTINGS > KIT BANK, off by default) in RELOAD FROM PROJ, load and save; long press SETTINGS opens it |
+| [Performance Macros](mods/macros-st) | this fork: the Analog Four MKII's PERFORMANCE mode (hold FUNC, tap FX twice): eight named macros, four LFO-destination targets each, bipolar or not, saved per pattern. Built alone in its bank: it shares a Kit-slot range with LFO3 |
 
 ## Build it
 
