@@ -286,6 +286,13 @@ Samplers 1.6.2: `tests/test_st_cursor_publish.c` (the regressions'
 record through that directory at both service places (`4404ff50`, and
 `42100750` before core 2.2), ignores a record left at the old fixed address,
 and publishes nothing without the directory, the record or a matching table.
+Samplers 1.6.3: `tests/test_st_sampler_update_emu.py` (Unicorn and the m68k
+compiler; without them SKIPPED, exit 2) runs the four update entry points for
+three blocks each, with a fresh row and a stand-in for the stock update. The
+row's word `1a` (control 6, the native drive's mix) must be 0 afterwards and no
+other word changed, the track's eight controls must be the row's as found, and
+the stock update must be handed the row as found. `--audio <folder>` builds
+another copy of the AUDIO sources: the 1.6.2 ones fail the first check.
 High RAM (Recorder 1.4.3): `tests/test_units.py`
 (`test_high_ram_windows_stay_in_the_retired_blob`, no firmware) checks that
 `<syntakt/high-ram.h>`'s windows stay in the retired blob and clear of the
@@ -318,7 +325,11 @@ SP WAVETBL (`mods/wavetable-st`): `tests/test_wavetable_st.py --cc <clang>
 `engine.c` for the host with `tests/wavetable_st_host.c` and requires the same
 samples and state as `tests/wavetable_st_reference.py` over 12 random
 scenarios of 400 blocks, plus the pitch and level tables, `tables.h` equal to
-`tools/gen_tables.py`, the descriptor and ANIM timing.
+`tools/gen_tables.py`, the descriptor and ANIM timing. It also builds `audio.c`
+with `tests/wavetable_st_audio_host.c`, the firmware boundaries substituted:
+after four updates on fresh rows, row word `1a` (A.POS, the native drive's
+mix) is 0 and every other word as found, while osc 1 and the stock update got
+A.POS; it fails on 0.1.0.
 `tests/test_wavetable_st_cfbench.py --cfbench <cfbench>` counts one track's
 block on analog-emu's ColdFire (instructions only). Core 2.8's tempo alias:
 `test_st_parameters.c` (every index 8..23, publication on a tempo change
@@ -654,6 +665,20 @@ python tests/test_st_digimono.py --cc "$LLVM_MINGW_BIN/i686-w64-mingw32-clang.ex
 ```
 
 Its upstream source hashes are also verified. No firmware input is needed.
+SY MnM 0.9.2: the stock update must have been handed control 6 in `params[0x1a]`
+before the update writes 0 there. A stored TYPE past the last must load, label and
+name as SAW; `test_st_digimono_picker.c` compares `dm_clamp_type` with the
+picker's own rule. The TYPE checks fail on 0.9.1.
+SY MnM 0.9.2 / MD KIT 0.4.2: the subtype list's encoders take `STP_ENC_STEPS` (8)
+raw steps a row. `test_st_digimono_picker.c` requires 8 single steps for one TYPE
+and fewer to leave the cursor; `md_st_picker_check.c` (step 5 of
+`tests/test_md_st.py`, host only) also checks that no redraw is asked before the
+row, that one event counts its whole distance, that a reversal and opening the
+list drop the partial row, and that an extreme event ends at the first or last
+row. Both fail on the one-row-per-event list of SY MnM 0.9.1 / MD KIT 0.4.1.
+`test_st_digimono_picker_emu.py` follows the same rule on the linked picker. The
+host tests double the native event delta (`400f6866`); the emulation test has no
+stand-in for it. Not checked on a unit: the feel of 8 steps a row.
 The runner also compiles `test_st_digimono_pages.c` with the real core registry,
 page resolver and Digi Mono UI. It checks all fifteen engine types, repeated TYPE
 switches, two views, every dial/edit ID and page-action layout, TUNE and LEVEL.

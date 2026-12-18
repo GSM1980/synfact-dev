@@ -149,9 +149,13 @@ is drawn after it opens (128 reads of 512 bytes).
 
 ## Open questions
 
-- **Where KIT BANK is kept.** A module has no settings store of its own, so
-  0.2.3 uses the project's name (`KITBANK`) instead of a stored setting. A
-  core place for small module settings would let a chosen number persist too.
+- **Where KIT BANK is kept.** On core 2.9 (host API 20) a manual choice, OFF
+  included, is stored through the core's preferences service
+  (`bank_preferences` in `main.c`) and read at power-on. The module never
+  clears it: after the first change by hand the name `KITBANK` is not looked
+  at again, and the KIT BANK row has no way back to it. Cores before 2.9
+  (host API 18 and 19) have no store: a manual choice lasts until power-off
+  there, and the name is the only setting that survives it.
 - **The slot cache at power-on.** Whether the OS fills the project
   manager's slot cache for every slot at boot was not established statically;
   the module completes it once, so either way works.

@@ -32,8 +32,12 @@ GPL-3.0-only, consistent with its combined clean-room generators.
 1. Double-tap SYN to open the native machine selector.
 2. Highlight **SY MnM** and press **YES**. The native selector remains
    open underneath a list headed **CHOOSE A TYPE**.
-3. Any encoder moves one item per event; UP/DOWN move one item and
-   FUNC+UP/DOWN move seven. The list clamps at both ends.
+3. Any encoder moves one item per `STP_ENC_STEPS` (8) raw encoder steps: the
+   event's signed step count, without acceleration and whether or not the
+   encoder is pressed. One event counts its whole distance, and reversing the
+   turn or opening the list drops the partial item. UP/DOWN move one item and
+   FUNC+UP/DOWN move seven. The list clamps at both ends. The 8 is not checked
+   on a unit: it is the one number to tune there.
 4. **YES** confirms the machine natively, then the SYN page applies only the
    chosen hidden TYPE through `ui->edit`. **NO** returns to the machine list;
    its release is consumed, and another NO reaches the native selector.
@@ -107,6 +111,8 @@ Optional definitions extend it without changing a machine that leaves them out:
 - `STP_LOAD(view, type)`: the machine's own values for the subtype just chosen, set with
   `stp_api->edit` when the choice is first applied and again whenever late native defaults
   made the retry set the subtype again. MD KIT 0.3 loads each voice's knobs (`md-load.h`).
+- `STP_ENC_STEPS`: the raw encoder steps one row of the list takes (default 8, both machines
+  use it). Define it before the include to give a machine's list another speed.
 
 MD KIT (type 70) uses the helper for its thirty voices since its branch merged this
 one, through the same **SUBTYPE SELECTOR** module. Its TYPE is a configuration
@@ -128,8 +134,10 @@ modulation after clearing the marker.
 The OS 1.42 boundaries come from MD's prototype and the existing sample/core
 UI: value getter `40039160`, view machine `40030622`, track `4001ff74`, selector
 predicate `400c3340`, held trigs `400c3582`, live recording `400c3062` (until
-SY MnM 0.8.1 / MD KIT 0.2: `400c2dd6` and `400c3582`, swapped meanings), and native
-rectangle fill `400f7fb6`. SYN view classes/geometry match the current core:
+SY MnM 0.8.1 / MD KIT 0.2: `400c2dd6` and `400c3582`, swapped meanings), native
+rectangle fill `400f7fb6`, and an encoder event's step count `400f6866` (called with
+multipliers 1 and 1 it returns `ev+16` unscaled, as the samplers read it in `input.c`).
+SYN view classes/geometry match the current core:
 tag `+88 = 14`, page vector `+7c` begins with 6, model `+6c`, track model `+74`.
 Only recognized native parameter views are interpreted this way. Pointers are
 borrowed from the currently drawn SYN/selector context; the helper neither
@@ -143,6 +151,13 @@ native service doubles. It exercises all fifteen choices, scrolling limits, YES/
 and release behavior, foreign machines, track/model changes, trig/recording
 guards, late defaults, expiration, unchanged knob values and wrapping ticks.
 The real core page test verifies the hidden TYPE and clamping of old SYN 2.
+
+`md_st_picker_check.c` (step 5 of `tests/test_md_st.py`) drives MD KIT's list
+the same way, with the native event delta as a double that accepts only
+multipliers 1 and 1. It checks that `STP_ENC_STEPS` single steps move one row and
+fewer do not, that no redraw is asked before the row, that one event counts its
+whole distance, that a reversal and opening the list drop the partial row, and
+that an extreme event ends at the first or last row.
 
 `test_st_digimono_picker_emu.py` executes the linked bank's initialization,
 selector, edits, timing and glyph paths in ColdFire, with actual OS 1.42 Bitmap
