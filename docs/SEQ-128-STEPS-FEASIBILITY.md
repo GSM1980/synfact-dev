@@ -996,6 +996,13 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      según el proyecto cargado antes). Ahora la huella se toma de los bytes
      leídos del slot, justo antes de decodificarlos (`400c1e28`). La 0.26
      añadió el registro de eventos (`/seq128-log`, `read_log.py`).
+   - **Transfer, importación: corregido en la web** (sitio, rama
+     `feat/seq128-transfer`). El proyecto stock pasa por Transfer idéntico
+     byte a byte (las huellas leídas en la unidad son las del fichero
+     exportado). La importación del fichero extra fallaba siempre: la web
+     recalculaba el CRC de la cabecera con el de los objetos Data (semilla
+     0), y el módulo comprueba el CRC-32 estándar. El registro de la 0.28 lo
+     mostró (cabecera inválida, CRC desviado en `c25a1da3`).
    - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos:
      hecho (core 2.19.0, host API 30, prototipo 0.22). El core avisa tras
      cada operación del gestor (42 {worker, resultado, captura}) y
