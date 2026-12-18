@@ -1009,6 +1009,16 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      5–8, guardar y cargar proyecto, gestor de proyectos, modo patrón,
      cambio de patrón y canción, Transfer (exportar e importar) y MAIN sin
      consumo extra en System info.
+   - **POLY 1.11.3:** la grabación de acordes usa el paso que escribe el
+     grabador del stock (bucle de 8 páginas y paso real de las pistas
+     largas).
+   - **0.29, proyectos movidos sin aviso:** mover, copiar e intercambiar
+     desde el Transfer de la web no pasa por los workers del gestor de
+     proyectos, así que el core no avisa. Al cargar, una ranura sin fichero
+     propio que coincida adopta el fichero más reciente cuyas huellas sean
+     las del proyecto cargado (copia si es de otra ranura, el propio si es
+     huérfano); su fichero propio de otro proyecto pasa a huérfano. Catálogo
+     versión 3 (huérfanos y firmas), que se actualiza solo desde la 2.
    - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos:
      hecho (core 2.19.0, host API 30, prototipo 0.22). El core avisa tras
      cada operación del gestor (42 {worker, resultado, captura}) y

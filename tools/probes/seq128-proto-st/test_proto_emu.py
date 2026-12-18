@@ -90,7 +90,11 @@ BUF = 0x45e40000
 STAGE, CATBUF, TABBUF, HEADBUF = BUF, BUF + 0x20000, BUF + 0x28000, BUF + 0x30000
 USABLE = CATBUF + 16 + 12 * 128
 NEXT = USABLE + (NBLK + 7) // 8
-CAT_SIZE = 16 + 12 * 128 + (NBLK + 7) // 8 + 2 * NBLK + 4
+ORPH = 64
+ORPHS = NEXT + 2 * NBLK                    # catalog version 3: the orphans, then each file's signature
+SIGS = ORPHS + 12 * ORPH
+CAT_SIZE = SIGS - CATBUF + 8 * (128 + ORPH) + 4
+CAT2_SIZE = 16 + 12 * 128 + (NBLK + 7) // 8 + 2 * NBLK + 4
 IO = API + 0x200                 # the core's storage io: read, write, sectors
 READ, SECTORS, WRITE = API + 0x300, API + 0x310, API + 0x320
 PROJECT_IMG = 0x40653514
@@ -734,8 +738,10 @@ def store_tests(p, symbols):
     query(27, PROJECT_IMG + 4)                         # another project object: not the working one
     query(41, 3, 1)
     assert records() == saved and var('base_slot') == 3 and var('file_loads') == 1
-    query(41, 9, 1)
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 2, b'\x99')   # another project (0.29: the same one
+    query(41, 9, 1)                                            # finds its file in slot 3, moved_tests)
     assert records() == {} and var('base_slot') == 0xffffffff
+    p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 2, bytes([2]))
     # A pattern whose steps 1..64 are not the ones it was saved with opens with 64 steps.
     p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * 5, b'\xee')
     query(41, 3, 1)
@@ -745,6 +751,7 @@ def store_tests(p, symbols):
     # one (older until 4001a82e encodes it after the save): the prints are the
     # saved container's, which the working one equals at the next load.
     SLOTIMG = 0x47000000                                     # a free part of the emulated RAM
+    p.call('drop_file', 7); p.w32(symbols['file_drops'], 0)   # slot 7 holds the same project (moved_tests)
     query(41, 3, 1); assert records() == saved
     p.u.mem_write(SLOTIMG, bytes(p.u.mem_read(PROJECT_IMG, 0x200 + 0x5c00 * 128)))
     p.u.mem_write(SLOTIMG + 0x200 + 0x5c00 * 5, b'\x77')         # the save wrote a change
@@ -813,6 +820,7 @@ def store_tests(p, symbols):
     assert not disk.writes and var('file_error') == 1 and bytes(p.u.mem_read(CATBUF, CAT_SIZE)) == before
     p.u.mem_write(USABLE, b'\xff' * ((NBLK + 7) // 8))
     manager_tests(p, symbols, disk, query, records, ent, boot)
+    moved_tests(p, symbols, disk, query, records, ent, boot, put, rnd)
     transfer_tests(p, symbols, disk, query, records, ent, boot, put, rnd)
 
 
@@ -849,7 +857,10 @@ def manager_tests(p, symbols, disk, query, records, ent, boot):
     assert ent(30)[1] == 0 and var('file_drops') == 1 and var('base_slot') == 0xffffffff
     assert records() == saved
     boot(); assert records() == saved and ent(30)[1] == 0
+    cleared = bytes(p.u.mem_read(PROJECT_IMG + 0x200, 0x5c00 * 128))
+    p.u.mem_write(PROJECT_IMG + 0x200, bytes(0x5c00 * 128))  # a cleared slot loads an empty project
     query(41, 30, 1); assert records() == {}
+    p.u.mem_write(PROJECT_IMG + 0x200, cleared)
     # A selection: every slot of it; a slot past 127 is not one.
     query(40, 5, 1); query(40, 7, 1); query(40, 9, 1)
     p.w32(BOX, VEC); p.w32(VEC, SL); p.w32(VEC + 4, SL + 12)
@@ -872,6 +883,105 @@ def manager_tests(p, symbols, disk, query, records, ent, boot):
     assert ent(12)[1] and not ent(33)[1]
     p.w32(symbols['held'], 0); p.call('proto_tick', 0)
     assert ent(12)[1] == 0 and ent(33)[1] and var('file_copies') == 2
+
+
+def moved_tests(p, symbols, disk, query, records, ent, boot, put, rnd):
+    """0.29: a project moved, copied or swapped where the core does not tell (Transfer's own operations on
+    the unit's storage) finds its file by its prints; a slot's own file another project's takes the place
+    of is kept as an orphan; catalog version 2 becomes version 3."""
+    var = p.var
+    orph = lambda j: struct.unpack('>HHII', bytes(p.u.mem_read(ORPHS + 12 * j, 12)))
+    sig = lambda i: (p.r32(SIGS + 8 * i), p.r8(SIGS + 8 * i + 4))
+    orphans = lambda: [j for j in range(ORPH) if orph(j)[1]]
+
+    def img(tag):                                       # the loaded project: each pattern's steps 1..64
+        for k in range(128):
+            p.u.mem_write(PROJECT_IMG + 0x200 + 0x5c00 * k, bytes([k ^ tag]) * 64)
+
+    def project(tag, recs, slot):                       # a project with these records, saved into slot
+        img(tag); query(27, PROJECT_IMG)
+        for k, r in recs.items():
+            put(k, r)
+        query(40, slot, 1)
+        assert records() == recs and ent(slot)[1]
+
+    def load(tag, slot):
+        img(tag); query(27, PROJECT_IMG); query(41, slot, 1)
+        return records()
+
+    for sl in range(40, 60):
+        p.call('drop_file', sl)
+    for j in range(ORPH):
+        assert not orph(j)[1]
+    X = {2: mkrec(rnd, [2]), 5: mkrec(rnd, [3, 1])}
+    Y = {3: mkrec(rnd, [1, 2])}
+    project(0, X, 50); project(0x40, Y, 51)
+    assert sig(50)[1] == 2 and sig(51)[1] == 3
+    # Moved to an empty slot: a copy of the file it left; that slot keeps its own.
+    copies = var('file_copies')
+    assert load(0, 52) == X and ent(52)[1] and ent(50)[1] and var('file_copies') == copies + 1
+    assert ent(52)[0] != ent(50)[0] and sig(52) == sig(50) and var('base_slot') == 52
+    # Swapped: each slot's own file is the other project's. The first load keeps its own as an orphan.
+    assert load(0x40, 50) == Y and orphans() == [0] and ent(50)[1]
+    assert load(0, 51) == X and len(orphans()) == 2
+    boot(); assert load(0x40, 50) == Y and load(0, 51) == X and len(orphans()) == 2   # it stays so
+    # Only an orphan holds it: the orphan becomes the slot's, as it is (no copy).
+    for sl in (50, 51, 52):
+        p.call('drop_file', sl)
+    copies = var('file_copies'); before = orphans()
+    o = [j for j in before if sig(128 + j)[1] == 3][0]
+    blocks = orph(o)[:2]
+    assert load(0x40, 53) == Y and ent(53)[:2] == blocks and o not in orphans() and var('file_copies') == copies + 1
+    assert load(0x40, 53) == Y and p.call('file_head', 53) == 1
+    # Another project: nothing matches, nothing moves.
+    n = len(orphans()); assert load(0x11, 54) == {} and not ent(54)[1] and len(orphans()) == n
+    # A slot's own file of its project wins over any other.
+    project(0x40, {3: mkrec(rnd, [2])}, 55)
+    mine = records(); assert load(0x40, 55) == mine
+    # All orphans taken: the oldest goes for the newest.
+    keep = bytes(p.u.mem_read(CATBUF, CAT_SIZE))
+    for j in range(ORPH):
+        p.u.mem_write(ORPHS + 12 * j, struct.pack('>HHII', 0, 1, 1000 + j, 0))
+    p.w32(ORPHS + 12 * 7 + 4, 10)                       # the oldest
+    e55 = ent(55); p.call('orphan', 55)
+    assert orph(7) == e55 and not ent(55)[1] and orph(8)[2] == 1008
+    p.u.mem_write(CATBUF, keep)
+    # Short of room: the oldest orphans go before a save fails.
+    assert orphans()
+    p.u.mem_write(FAKE + 0x20000, bytes(p.u.mem_read(USABLE, (NBLK + 7) // 8)))
+    taken = set()
+    for i in list(range(128)) + [128 + j for j in range(ORPH)]:
+        e = ent(i) if i < 128 else orph(i - 128)
+        b = e[0]
+        for _ in range(e[1]):
+            taken.add(b); b = p.r16(NEXT + 2 * b)
+    free = bytearray((NBLK + 7) // 8)
+    for b in taken:
+        free[b // 8] |= 1 << (b % 8)
+    p.u.mem_write(USABLE, bytes(free))                  # no block free but the files'
+    n = len(orphans()); p.w32(symbols['file_error'], 0)
+    project(0x40, {3: mkrec(rnd, [3])}, 56)
+    assert len(orphans()) < n and var('file_error') == 0
+    p.u.mem_write(USABLE, bytes(p.u.mem_read(FAKE + 0x20000, (NBLK + 7) // 8)))
+    # Version 2's catalog (0.11..0.28): read once, then version 3 with each slot's signature.
+    sigs = {i: sig(i) for i in range(128) if ent(i)[1]}
+    v2 = bytearray(p.u.mem_read(CATBUF, CAT2_SIZE))
+    struct.pack_into('>I', v2, 4, 2); struct.pack_into('>I', v2, 12, CAT2_SIZE)
+    struct.pack_into('>I', v2, CAT2_SIZE - 4, 0)
+    p.u.mem_write(FAKE + 0x20000, bytes(v2)); struct.pack_into('>I', v2, CAT2_SIZE - 4,
+                                                             p.call('crc', FAKE + 0x20000, CAT2_SIZE - 4))
+    p.u.mem_write(FAKE + 0x20000, bytes(v2))
+    assert p.call('cat2_ok', FAKE + 0x20000) == 1 and p.call('cat_ok', FAKE + 0x20000) == 0
+    pad = bytes(v2) + bytes(-len(v2) % 512)
+    for c in (0, 1):
+        for i in range(0, len(pad), 512):
+            disk.data[CAT_AT(c) + i] = pad[i:i + 512]
+        for i in range(len(pad), 0x8000, 512):
+            disk.data.pop(CAT_AT(c) + i, None)
+    disk.writes.clear(); boot()
+    assert var('store') == 2 and p.r32(CATBUF + 4) == 3 and disk.writes[:1] in ([CAT_AT(0)], [CAT_AT(1)])
+    assert {i: sig(i) for i in range(128) if ent(i)[1]} == sigs and not orphans()
+    assert load(0x40, 56)
 
 
 def transfer_tests(p, symbols, disk, query, records, ent, boot, put, rnd):
@@ -1749,7 +1859,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.28: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128-step prototype 0.29: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

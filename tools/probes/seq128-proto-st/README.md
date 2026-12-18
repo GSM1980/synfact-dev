@@ -343,6 +343,21 @@ as a pattern of its own, so S's store holds the lanes of the second halves:
   copied at the paste is the slot's then (a save over the source between
   the copy and the paste gives the newer file, which then does not match:
   that pattern opens with 64 steps).
+- **A project moved where nothing tells** (0.29): Transfer's own move, copy
+  and swap work on the unit's storage, past the project manager's workers,
+  so no event comes. At a load, a slot with no file of its own whose every
+  pattern is the loaded project's takes the newest file that is: another
+  slot's is copied (that slot may still hold the project: a copy), an
+  orphan's becomes the slot's. The slot's own file, when it is another
+  project's (a swap, a project moved over it), is kept as an orphan first.
+  Each file's signature in the catalog (its first pattern and that
+  pattern's print) keeps the search in RAM: a header is read only for a
+  file whose signature is the loaded project's. Up to 64 orphans; the
+  oldest goes when they are all taken or when a save is short of room. A
+  slot a project left keeps its file until it is saved, cleared or deleted
+  on the unit: it never applies to another project (the prints).
+  Catalog version 3 (0.29) adds the orphans and the signatures to version
+  2; a version 2 catalog is read once and written as version 3.
 - **The web's own project operations** (Elektron Transfer's or Synfact's
   delete, move, copy, swap, and an upload of a `.stprj` without the
   module's part) go through the stock's Data handlers, which the core does
@@ -369,8 +384,6 @@ as a pattern of its own, so S's store holds the lanes of the second halves:
   65..128 while they fit in about 91 KB; a target past that opens with 64
   steps after the undo (its steps 1..64 come back). A second undo (the
   stock's redo, if it allows one) leaves steps 65..128 as they are.
-- **POLY's chord recording** reads the stock Page Loop table: on a track
-  past 64 with an 8-page loop it records at the step in order.
 - **Needs state-st 1.1** in the bank (`lfo3_lane_limit`, `lfo3_native_keep`):
   the full test bank has it (LFO3, ARP, Playhead).
 - **Pattern reload** (a decode from the image) brings steps 1..64 back with

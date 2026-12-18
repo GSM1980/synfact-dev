@@ -468,7 +468,7 @@ static void dlog(u32 tag,u32 a,u32 b,u32 x,u32 y,u32 z)
     e=&dlog_buf.e[dlog_buf.count%LOG_N];
     e->tag=(u8)tag;e->a=(u8)a;e->b=(u16)b;e->x=x;e->y=y;e->z=z;dlog_buf.count++;
 }
-enum {L_QUERY=1,L_SAVE,L_SAVE_REC,L_SAVE_END,L_LOAD,L_LOAD_REC,L_LOAD_END,L_IMAGE,L_NEW,L_PENDING,L_DROP,L_COPY,L_READ,L_IN_ROUTE,L_IN_WRITTEN,L_IN_COMMIT};
+enum {L_QUERY=1,L_SAVE,L_SAVE_REC,L_SAVE_END,L_LOAD,L_LOAD_REC,L_LOAD_END,L_IMAGE,L_NEW,L_PENDING,L_DROP,L_COPY,L_READ,L_IN_ROUTE,L_IN_WRITTEN,L_IN_COMMIT,L_ADOPT,L_ORPHAN};
 #define ENCODED(k) (img_now+0x200u+0x5c00u*(k))
 #define ENCODED_SIZE 0x5c00u
 #define PARAMS(t) ((const u32 *)((t)==12u?0x40234118u:0x40234344u))
@@ -1231,7 +1231,15 @@ u32 seq128_undo_call(u32 app,u32 sel,u32 op)
 enum {W_NONE,W_BASE,W_WORK0,W_WORK1};
 struct wtab {u32 magic,version,seq,size,base_slot,base_seq;u8 where[128];u32 crc_of[128];u32 crc;};
 struct cent {u16 start,blocks;u32 seq,bytes;};
-struct cat {u32 magic,version,seq,size;struct cent ent[128];u8 usable[(NBLK+7u)/8u];u16 next[NBLK];u32 crc;};
+/* Catalog version 3: version 2's slots, free blocks and chains, then files
+ * no slot names (orph: a slot's own file another project's file took the
+ * place of, kept for the slot that project went to) and each file's
+ * signature (sig[slot], sig[128 + j]: its first pattern's print). */
+#define ORPH 64u
+struct sig {u32 print;u8 k,pad[3];};
+struct cat {u32 magic,version,seq,size;struct cent ent[128];u8 usable[(NBLK+7u)/8u];u16 next[NBLK];
+            struct cent orph[ORPH];struct sig sig[128u+ORPH];u32 crc;};
+struct cat2 {u32 magic,version,seq,size;struct cent ent[128];u8 usable[(NBLK+7u)/8u];u16 next[NBLK];u32 crc;};
 #define END_OF_FILE 0xffffu
 #define MAX_BLOCKS 160u                 /* a file: the header and 4.3 MB of records at most */
 struct fhead {u32 magic,version,seq,slot,bytes,count,size;u32 print[128],off[128],len[128],rcrc[128];u32 crc;};
@@ -1304,21 +1312,33 @@ static u32 tab_ok(const u8 *p)
     for(k=0;k<128;k++)if(w->where[k]>W_WORK1)return 0;
     return 1;
 }
-static u32 cat_ok(const u8 *p)
+/* Each file a chain of its own, `blocks` long. */
+static u32 chains_ok(const struct cent *e,u32 n,const u16 *next,u8 *seen)
 {
-    const struct cat *c=(const struct cat *)p;u32 k;
-    u32 i,b;u8 seen[(NBLK+7u)/8u];
-    if(c->magic!=CAT_MAGIC || c->version!=2u || c->size!=sizeof *c || sum(c,&c->crc)!=c->crc)return 0;
-    for(i=0;i<sizeof seen;i++)seen[i]=0;
-    for(k=0;k<128;k++){                 /* each file a chain of its own, `blocks` long */
-        if(c->ent[k].blocks>MAX_BLOCKS)return 0;
-        for(i=0,b=c->ent[k].start;i<c->ent[k].blocks;i++,b=c->next[b]){
+    u32 k,i,b;
+    for(k=0;k<n;k++){
+        if(e[k].blocks>MAX_BLOCKS)return 0;
+        for(i=0,b=e[k].start;i<e[k].blocks;i++,b=next[b]){
             if(b>=NBLK || (seen[b>>3]>>(b&7u))&1u)return 0;
             seen[b>>3]|=(u8)(1u<<(b&7u));
-            if(i+1u==c->ent[k].blocks && c->next[b]!=END_OF_FILE)return 0;
+            if(i+1u==e[k].blocks && next[b]!=END_OF_FILE)return 0;
         }
     }
     return 1;
+}
+static u32 cat_ok(const u8 *p)
+{
+    const struct cat *c=(const struct cat *)p;u32 i;u8 seen[(NBLK+7u)/8u];
+    if(c->magic!=CAT_MAGIC || c->version!=3u || c->size!=sizeof *c || sum(c,&c->crc)!=c->crc)return 0;
+    for(i=0;i<sizeof seen;i++)seen[i]=0;
+    return chains_ok(c->ent,128,c->next,seen) && chains_ok(c->orph,ORPH,c->next,seen);
+}
+static u32 cat2_ok(const u8 *p)          /* 0.11..0.28's catalog, read once to become version 3 */
+{
+    const struct cat2 *c=(const struct cat2 *)p;u32 i;u8 seen[(NBLK+7u)/8u];
+    if(c->magic!=CAT_MAGIC || c->version!=2u || c->size!=sizeof *c || sum(c,&c->crc)!=c->crc)return 0;
+    for(i=0;i<sizeof seen;i++)seen[i]=0;
+    return chains_ok(c->ent,128,c->next,seen);
 }
 /* The newer valid record of two into `into`; 2 if neither. */
 static u32 pick(u32 a0,u32 a1,u32 n,u32 (*ok)(const u8 *),u8 *into)
@@ -1420,29 +1440,53 @@ static u16 fblk[MAX_BLOCKS];            /* the file being read or written, block
  * parts come, free in the catalog until the header part commits them. */
 struct import {u32 open,done,slot;u16 blk[MAX_BLOCKS];u32 len[MAX_BLOCKS];} imp;
 #define NO_BLOCK 0xffffu
-static u32 chain(u32 slot)              /* slot's file into fblk; its length */
+static u32 chain_of(const struct cent *e)   /* a file's blocks into fblk; its length */
 {
-    const struct cat *c=(const struct cat *)CATBUF;u32 i,b=c->ent[slot].start;
-    for(i=0;i<c->ent[slot].blocks;i++){fblk[i]=(u16)b;b=c->next[b];}
-    return c->ent[slot].blocks;
+    const struct cat *c=(const struct cat *)CATBUF;u32 i,b=e->start;
+    for(i=0;i<e->blocks;i++){fblk[i]=(u16)b;b=c->next[b];}
+    return e->blocks;
 }
+static u32 chain(u32 slot){return chain_of(&((const struct cat *)CATBUF)->ent[slot]);}
+static u32 orph_oldest(void)            /* the orphan saved longest ago; ORPH if none */
+{
+    const struct cat *c=(const struct cat *)CATBUF;u32 j,o=ORPH;
+    for(j=0;j<ORPH;j++)if(c->orph[j].blocks && (o==ORPH || (int)(c->orph[j].seq-c->orph[o].seq)<0))o=j;
+    return o;
+}
+static void ent_clear(struct cent *e,struct sig *g){e->start=0;e->blocks=0;e->seq=0;e->bytes=0;g->print=0;g->k=0xffu;}
 static u32 alloc(u32 need)              /* `need` free blocks into fblk; 0 if there are not as many */
 {
-    const struct cat *c=(const struct cat *)CATBUF;u8 *taken=STAGE;u32 k,i,b,n=0;
+    struct cat *c=(struct cat *)CATBUF;u8 *taken=STAGE;u32 k,i,b,n,j;
     if(need>MAX_BLOCKS)return 0;
-    for(i=0;i<(NBLK+7u)/8u;i++)taken[i]=(u8)~c->usable[i];
-    for(k=0;k<128;k++)for(i=0,b=c->ent[k].start;i<c->ent[k].blocks;i++,b=c->next[b])taken[b>>3]|=(u8)(1u<<(b&7u));
-    if(imp.open)for(i=0;i<MAX_BLOCKS;i++)if(imp.blk[i]!=NO_BLOCK)taken[imp.blk[i]>>3]|=(u8)(1u<<(imp.blk[i]&7u));
-    for(b=0;b<NBLK && n<need;b++)if(!((taken[b>>3]>>(b&7u))&1u))fblk[n++]=(u16)b;
-    return n==need;
+    for(;;){                            /* short of room: the oldest orphans go first */
+        for(i=0;i<(NBLK+7u)/8u;i++)taken[i]=(u8)~c->usable[i];
+        for(k=0;k<128u+ORPH;k++){
+            const struct cent *e=k<128u?&c->ent[k]:&c->orph[k-128u];
+            for(i=0,b=e->start;i<e->blocks;i++,b=c->next[b])taken[b>>3]|=(u8)(1u<<(b&7u));
+        }
+        if(imp.open)for(i=0;i<MAX_BLOCKS;i++)if(imp.blk[i]!=NO_BLOCK)taken[imp.blk[i]>>3]|=(u8)(1u<<(imp.blk[i]&7u));
+        for(n=0,b=0;b<NBLK && n<need;b++)if(!((taken[b>>3]>>(b&7u))&1u))fblk[n++]=(u16)b;
+        if(n==need)return 1;
+        if((j=orph_oldest())==ORPH)return 0;
+        dlog(L_ORPHAN,2,j,c->orph[j].seq,c->orph[j].blocks,0);
+        ent_clear(&c->orph[j],&c->sig[128u+j]);
+    }
 }
-static u32 file_head(u32 slot)
+/* A file's signature: its first pattern and that pattern's print. */
+static void sig_of(struct sig *g,const struct fhead *h)
 {
-    const struct cent *e=&((const struct cat *)CATBUF)->ent[slot];const struct fhead *h=(const struct fhead *)HEADBUF;
-    if(!e->blocks || !chain(slot) || card_read(BLK(fblk[0]),BYTES(struct fhead),HEADBUF))return 0;
-    return h->magic==FILE_MAGIC && h->version==2u && h->size==sizeof *h && h->slot==slot && h->seq==e->seq &&
-           h->bytes==e->bytes && h->bytes<=CHUNK*(e->blocks-1u) && sum(h,&h->crc)==h->crc;
+    u32 k;
+    g->k=0xffu;g->print=0;
+    for(k=0;k<128;k++)if(h->len[k]){g->k=(u8)k;g->print=h->print[k];return;}
 }
+static u32 head_of(const struct cent *e,u32 slot)   /* e's header into HEADBUF, its chain in fblk; slot NONE32: any slot */
+{
+    const struct fhead *h=(const struct fhead *)HEADBUF;
+    if(!e->blocks || !chain_of(e) || card_read(BLK(fblk[0]),BYTES(struct fhead),HEADBUF))return 0;
+    return h->magic==FILE_MAGIC && h->version==2u && h->size==sizeof *h && (slot==NONE32 || h->slot==slot) &&
+           h->seq==e->seq && h->bytes==e->bytes && h->bytes<=CHUNK*(e->blocks-1u) && sum(h,&h->crc)==h->crc;
+}
+static u32 file_head(u32 slot){return head_of(&((const struct cat *)CATBUF)->ent[slot],slot);}
 static u32 file_rec_to(u32 k,u8 *to_rec)   /* pattern k's record from the file in HEADBUF, into to_rec */
 {
     const struct fhead *h=(const struct fhead *)HEADBUF;const struct prec *r=(const struct prec *)to_rec;
@@ -1503,6 +1547,7 @@ static void save_into(u32 slot)
     for(i=0;i<b;i++)c->next[fblk[i]]=fblk[i+1u];
     c->next[fblk[b]]=END_OF_FILE;
     c->ent[slot].start=fblk[0];c->ent[slot].blocks=(u16)(1u+b);c->ent[slot].seq=h->seq;c->ent[slot].bytes=pos;
+    sig_of(&c->sig[slot],h);
     if(cat_write()){file_error=3;busy--;return;}
     base_slot=slot;base_seq=h->seq;
     all_at(W_BASE);
@@ -1523,15 +1568,74 @@ static void forget(void)
     seq128_unlock(sr);
     table_clear();
 }
+static void copy_file(u32 src,u32 dst);
+/* The loaded project's print of pattern k (from the slot's bytes, 0.27). */
+static u32 now_print(u32 k){return load_print_ok?load_print[k]:crc(ENCODED(k),ENCODED_SIZE);}
+/* The file in HEADBUF has patterns, and each one's print is the loaded project's. */
+static u32 head_matches(void)
+{
+    const struct fhead *h=(const struct fhead *)HEADBUF;u32 k,any=0;
+    for(k=0;k<128;k++)if(h->len[k]){any=1;if(h->print[k]!=now_print(k))return 0;}
+    return any;
+}
+/* A project the core does not tell of moving (Transfer's move, copy and swap
+ * on the unit's own storage): its file is under the slot it came from. The
+ * newest file, of another slot or an orphan, whose every pattern is the
+ * loaded project's: 0..127 a slot, 128 + j an orphan; NONE32 if none. */
+static u32 find_file(u32 slot)
+{
+    const struct cat *c=(const struct cat *)CATBUF;u32 i,best=NONE32,bseq=0;
+    for(i=0;i<128u+ORPH;i++){
+        const struct cent *e=i<128u?&c->ent[i]:&c->orph[i-128u];
+        const struct sig *g=&c->sig[i];
+        if(i==slot || !e->blocks || g->k>=128u || g->print!=now_print(g->k))continue;
+        if(best!=NONE32 && (int)(e->seq-bseq)<=0)continue;
+        if(!head_of(e,i<128u?i:NONE32) || !head_matches())continue;
+        best=i;bseq=e->seq;
+    }
+    return best;
+}
+/* The slot's own file, not its project's, becomes an orphan (the oldest
+ * orphan goes when they are all taken). */
+static void orphan(u32 slot)
+{
+    struct cat *c=(struct cat *)CATBUF;u32 j;
+    for(j=0;j<ORPH && c->orph[j].blocks;j++);
+    if(j==ORPH){j=orph_oldest();dlog(L_ORPHAN,2,j,c->orph[j].seq,c->orph[j].blocks,0);}
+    c->orph[j]=c->ent[slot];c->sig[128u+j]=c->sig[slot];
+    ent_clear(&c->ent[slot],&c->sig[slot]);
+    dlog(L_ORPHAN,1,slot,j,c->orph[j].seq,c->orph[j].blocks);
+}
+/* File `from` (find_file's) becomes slot's: an orphan moves to it, another
+ * slot's file is copied (that slot may still hold the project). 1 done. */
+static u32 adopt(u32 from,u32 slot)
+{
+    struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;u32 j;
+    dlog(L_ADOPT,slot,from<128u?0u:1u,from<128u?from:from-128u,0,0);
+    if(c->ent[slot].blocks)orphan(slot);
+    if(from<128u){copy_file(from,slot);return file_head(slot);}
+    j=from-128u;
+    if(!head_of(&c->orph[j],NONE32))return 0;
+    h->slot=slot;h->seq=c->seq+1u;h->crc=sum(h,&h->crc);
+    if(card_write(BLK(fblk[0]),BYTES(struct fhead),HEADBUF)){file_error=2;return 0;}
+    c->ent[slot]=c->orph[j];c->ent[slot].seq=h->seq;c->sig[slot]=c->sig[128u+j];
+    ent_clear(&c->orph[j],&c->sig[128u+j]);
+    if(cat_write()){file_error=3;return 0;}
+    file_copies++;
+    return file_head(slot);
+}
 static void load_project(u32 slot)
 {
-    const struct fhead *h=(const struct fhead *)HEADBUF;u32 k;
+    const struct fhead *h=(const struct fhead *)HEADBUF;u32 k,own,from;
     busy++;
     forget();
     base_slot=NONE32;base_seq=0;
     dlog(L_LOAD,slot,store,(u32)img_now,saved_image,load_print_ok);
     saved_image=0;
-    if(store==STORE_OURS && slot<128u && file_head(slot)){
+    own=store==STORE_OURS && slot<128u && file_head(slot);
+    if(store==STORE_OURS && slot<128u && !(own && head_matches()) && (from=find_file(slot))!=NONE32)
+        own=adopt(from,slot);
+    if(own){
         dlog(L_LOAD,slot,0x100u|store,h->seq,h->count,h->bytes);
         for(k=0;k<128;k++){
             u32 now,ok;
@@ -1567,7 +1671,7 @@ static void drop_file(u32 slot)
     if(store!=STORE_OURS || slot>=128u || !c->ent[slot].blocks)return;
     busy++;
     if(slot==base_slot)detach_base();
-    c->ent[slot].start=0;c->ent[slot].blocks=0;c->ent[slot].seq=0;c->ent[slot].bytes=0;
+    ent_clear(&c->ent[slot],&c->sig[slot]);
     if(cat_write())file_error=3;else file_drops++;
     busy--;
 }
@@ -1591,6 +1695,7 @@ static void copy_file(u32 src,u32 dst)
     for(i=0;i+1u<n;i++)c->next[fblk[i]]=fblk[i+1u];
     c->next[fblk[n-1u]]=END_OF_FILE;
     c->ent[dst].start=fblk[0];c->ent[dst].blocks=(u16)n;c->ent[dst].seq=h->seq;c->ent[dst].bytes=h->bytes;
+    sig_of(&c->sig[dst],h);
     if(cat_write())file_error=3;else file_copies++;
     busy--;
 }
@@ -1728,6 +1833,7 @@ static int import_commit(void)
     c->next[fblk[n]]=END_OF_FILE;
     c->ent[imp.slot].start=fblk[0];c->ent[imp.slot].blocks=(u16)(1u+n);
     c->ent[imp.slot].seq=h->seq;c->ent[imp.slot].bytes=h->bytes;
+    sig_of(&c->sig[imp.slot],h);
     if(cat_write()){file_error=3;dlog(L_IN_COMMIT,7,0,0,0,0);return 0;}
     imp.open=0;imp.done=1;file_imports++;
     dlog(L_IN_COMMIT,0,imp.slot,h->seq,h->count,h->bytes);
@@ -1749,6 +1855,18 @@ static int x_written(unsigned int id,unsigned int bytes)
 static const struct st_data_provider x_provider={x_route,x_written};
 
 /* ---- boot ---- */
+/* Version 2's catalog (0.11..0.28) becomes version 3: no orphans, each
+ * slot's signature from its file's header. 1 done. */
+static u32 cat_upgrade(void)
+{
+    struct cat *c=(struct cat *)CATBUF;const struct fhead *h=(const struct fhead *)HEADBUF;u32 k;
+    if(pick(CAT_AT(0),CAT_AT(1),BYTES(struct cat2),cat2_ok,CATBUF)==2)return 0;
+    for(k=0;k<ORPH;k++)ent_clear(&c->orph[k],&c->sig[128u+k]);
+    for(k=0;k<128;k++){c->sig[k].k=0xffu;c->sig[k].print=0;if(file_head(k))sig_of(&c->sig[k],h);}
+    c->version=3;c->size=sizeof *c;
+    dlog(L_ORPHAN,9,0,c->seq,0,0);
+    return !cat_write();
+}
 /* First tick: the catalog, the newer valid working table, and each record
  * where it says. No catalog: the scan first. */
 static void restore(void)
@@ -1756,7 +1874,7 @@ static void restore(void)
     const struct wtab *w=(const struct wtab *)TABBUF;struct cat *c=(struct cat *)CATBUF;u32 k,i,ok,have;
     restored=1;
     if(!host || !host->storage){store=STORE_NO;return;}
-    if(pick(CAT_AT(0),CAT_AT(1),BYTES(struct cat),cat_ok,CATBUF)==2){
+    if(pick(CAT_AT(0),CAT_AT(1),BYTES(struct cat),cat_ok,CATBUF)==2 && !cat_upgrade()){
         for(i=0;i<2;i++)if(!card_read(TABLE_AT(i),512,STAGE) && ((const u32 *)STAGE)[0]==TAB_MAGIC)old_ours=1;
         for(i=0;i<sizeof *c;i++)CATBUF[i]=0;
         store=STORE_SCAN;scan_at=STORE;
@@ -1793,7 +1911,8 @@ static void scan_tick(void)
     }
     scan_at+=2u*CHUNK;
     if(scan_at<STORE_END)return;
-    c->magic=CAT_MAGIC;c->version=2;c->seq=0;c->size=sizeof *c;
+    c->magic=CAT_MAGIC;c->version=3;c->seq=0;c->size=sizeof *c;
+    for(i=0;i<128u+ORPH;i++)c->sig[i].k=0xffu;
     if(cat_write()){store=STORE_NO;return;}
     store=STORE_OURS;wseq=0;
     all_at(W_NONE);

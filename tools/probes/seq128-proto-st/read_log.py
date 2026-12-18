@@ -105,6 +105,17 @@ def describe(tag, a, b, x, y, z):
                4: 'too many parts', 5: 'a part missing or of the wrong length', 6: 'a record invalid',
                7: 'catalog write failed'}.get(a, a)
         return f'import commit: {why} ({b} {x:08x} {y:08x} {z:08x})'
+    if tag == 17:
+        if b:
+            return f'adopt: slot {slot(a)} takes orphan {x}\'s file (its project, moved or swapped)'
+        return f'adopt: slot {slot(a)} takes a copy of slot {slot(x)}\'s file (its project, moved or copied)'
+    if tag == 18:
+        if a == 1:
+            return f'orphan: slot {slot(b)}\'s own file kept as orphan {x} (seq {y}, {z} blocks)'
+        if a == 2:
+            return f'orphan {b} dropped (seq {x}, {y} blocks): room'
+        if a == 9:
+            return f'catalog upgraded to version 3 (seq {x})'
     return f'tag {tag}: {a} {b} {x:08x} {y:08x} {z:08x}'
 
 
