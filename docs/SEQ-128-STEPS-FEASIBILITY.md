@@ -1019,6 +1019,11 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      las del proyecto cargado (copia si es de otra ranura, el propio si es
      huérfano); su fichero propio de otro proyecto pasa a huérfano. Catálogo
      versión 3 (huérfanos y firmas), que se actualiza solo desde la 2.
+   - **seq128-st 1.0.0 en la unidad** (banco 1.0.0-b2, core 2.19.0): la
+     conversión del catálogo, mover/copiar/intercambiar desde la web, los
+     acordes de POLY grabados con el bucle de 8 páginas y reproducidos en las
+     dos mitades (e00bf1a: POLY lee la imagen de la mitad que suena, por una
+     referencia débil, sin efecto sin el mod) y el repaso general: todo OK.
    - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos:
      hecho (core 2.19.0, host API 30, prototipo 0.22). El core avisa tras
      cada operación del gestor (42 {worker, resultado, captura}) y
