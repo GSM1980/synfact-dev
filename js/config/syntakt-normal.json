@@ -42,6 +42,11 @@
       "kind": "module"
     },
     {
+      "id": "perffx-st",
+      "path": "mods/perffx-st",
+      "kind": "module"
+    },
+    {
       "id": "playhead-st",
       "path": "mods/playhead-st",
       "kind": "module",
@@ -104,6 +109,11 @@
     {
       "id": "livemute-st",
       "path": "mods/livemute-st",
+      "kind": "module"
+    },
+    {
+      "id": "microtune-st",
+      "path": "mods/microtune-st",
       "kind": "module"
     },
     {
