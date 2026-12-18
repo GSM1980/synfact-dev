@@ -299,8 +299,13 @@ void core_pool_prepare(void)
     /* Preserve the native AUDIO byte layout, including an empty length for
      * missing/invalid slots. Validate BEFORE planning or writing any PCM. */
     for(i=0;i<64;i++){
+        u32 lba=(i+8)<<10;
+        int result=fw_mmc_read(lba,512,boot->read);
+        /* Retry an I/O failure before fixing this slot's length for the session. */
+        for(u32 retry=0;result && retry<2;retry++)
+            result=fw_mmc_read(lba,512,boot->read);
         frames=0;
-        if(!fw_mmc_read((i+8)<<10,512,boot->read) && rd(boot->read)==0x53414d50u){
+        if(!result && rd(boot->read)==0x53414d50u){
             n=rd(boot->read+8);if(n<=240000u)frames=n;
         }
         pos+=4;state->stock_frames[i]=frames;state->stock_pointer[i]=STOCK_AUDIO+pos;pos+=2*frames;
@@ -612,9 +617,9 @@ void core_pool_after_load(u32 index,u32 ok)
         else {core_pool_read(head,entries);core_pool_write(PROJECT,entries);}
     }
     core_pool_sync();
-    {u32 a[2]={index,ok&255u};core_parameter_provider(41,a,0,0);}   /* host API 28 */
+    {u32 a[2]={index,ok&255u};core_parameter_provider(41,a,0,0);}   /* host API 29 */
 }
-/* Host API 28: after the native save of the working project to a slot. */
+/* Host API 29: after the native save of the working project to a slot. */
 void core_project_saved(u32 slot,u32 result)
 {u32 a[2]={slot,result&255u};if(slot<128)core_parameter_provider(40,a,0,0);}
 CORE_HOT u32 core_pool_sample_source(u32 slot,const u8 **pcm,u32 *frames)

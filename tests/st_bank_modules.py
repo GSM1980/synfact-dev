@@ -90,7 +90,7 @@ def check_bank_modules(report, raw, allowed):
     if has_state:
         assert modules.count('state_service_module')==1
         assert any(Path(p).as_posix().endswith('/mods/state-st/mod.json') for p in report['source_sha256'])
-        for consumer in ('lfo3_module','arp_module','playhead_module'):
+        for consumer in ('lfo3_module','arp_module','playhead_module','seq128_module'):
             if consumer in modules:assert modules.index('state_service_module')<modules.index(consumer)
         modules=[m for m in modules if m!='state_service_module']
     # seqstep-st (Playhead 1.4): the sequencer's step sites, once, before its
@@ -99,6 +99,7 @@ def check_bank_modules(report, raw, allowed):
         assert modules.count('seqstep_service_module')==1
         assert any(Path(p).as_posix().endswith('/mods/seqstep-st/mod.json') for p in report['source_sha256'])
         if 'playhead_module' in modules:assert modules.index('seqstep_service_module')<modules.index('playhead_module')
+        if 'seq128_module' in modules:assert modules.index('seqstep_service_module')<modules.index('seq128_module')
         modules=[m for m in modules if m!='seqstep_service_module']
     expected=[list(names) for names in allowed]
     expected += [['sp_sampler_input_module',*names] for names in allowed]
@@ -132,6 +133,8 @@ def check_bank_modules(report, raw, allowed):
     expected += [names+['livemute_module'] for names in list(expected)]
     expected += [names+['playhead_module'] for names in list(expected)]
     expected += [names+['microtune_module'] for names in list(expected)]
+    # seq128-st (core 2.17): after Microtune, before the MAIN optimization modules.
+    expected += [names+['seq128_module'] for names in list(expected)]
     expected += [names+['br_module'] for names in list(expected)]
     # mix-fast-st and icache-lock-st (experimental, no UI): before modulation skip.
     expected += [names+['mix_fast_module'] for names in list(expected)]

@@ -1,5 +1,13 @@
 # How to adapt your mod to the Syntakt
 
+## Syntakt core 2.16.1: FX mixer context
+
+Host API 28 passes two optional arguments to `ST_EV_DELAY_IN`, a borrowed
+`const struct st_fx_mixer *` and the native send-mute mask. Existing no-argument
+subscribers continue to run. The two ADC stereo pairs and the callback's
+read-only mixer record are documented in
+[`syntakt/mix.h`](../elekloader/sdk/include/syntakt/mix.h).
+
 ## Syntakt core 2.15.1: module page clipboard
 
 The internal `state-st` service owns the native page clipboard and undo
@@ -10,21 +18,20 @@ stock clipboard vector and applies it in the UI task. ID 39 is COMP,
 labels through PAGE_LAYOUT and distinguish copied data. The visible TRIG
 page vector still uses its existing IDs for navigation and randomize.
 
-## Syntakt core 2.19: project manager notifications
+## Syntakt core 2.17: project manager notifications
 
-Host API 30 adds no field. After every project manager worker (new, rename,
+Host API 29 (with the two sections below). After every project manager worker (new, rename,
 copy, paste, clear, clear many, delete many, save, load) the core sends
 notification 42 `{worker, result, capture}` (task-only, return ignored): the
 worker's address, its result (low byte nonzero on success) and its capture,
 still the caller's. [`syntakt/project.h`](../elekloader/sdk/include/syntakt/project.h)
 names the workers (`ST_PROJECT_COPY`, `_PASTE`, `_CLEAR`, `_CLEAR_MANY`,
 `_DELETE_MANY`) and `st_project_slots` reads the slots one took. A module
-that keeps data per project slot (40 and 41, core 2.17) copies or drops it
+that keeps data per project slot (40 and 41, below) copies or drops it
 there; a paste pastes the last copy. The core only forwards
-(`mods/core-st/project-operations.s`): MAIN's decompression margin is 4,097
-bytes with it, one over the build's floor.
+(`mods/core-st/project-operations.s`).
 
-## Syntakt core 2.18: a module's own Data objects
+## Syntakt core 2.17: a module's own Data objects
 
 Host API 29 appends `host->data_provider_set` at offset 140
 (`syntakt/data.h`). A module that keeps data of its own and wants it to

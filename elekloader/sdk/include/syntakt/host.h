@@ -92,15 +92,15 @@ struct st_machine_host_api {
      * Digitone chorus send (no stock labels or formatter). Query 30: a dial
      * no machine claims, args = struct st_machine_dial; nonzero = drawn.
      * Query 17 also gives an unclaimed ID's direct value text.
-     * Host API 28 (core 2.17) adds no field: notifications 40 after the
+     * Host API 29 (core 2.17): notifications 40 after the
      * native save of the working project to a slot {slot, result} (result
      * is the native result's low byte, nonzero on success) and 41 after a
      * successful project load {slot, 1}, once the core's own record and
-     * pool are in place. 27 (NEW PROJECT) is unchanged. Task-only, like the others.
-     * Host API 30 (core 2.19) adds no field: 42 after every project manager
-     * worker (new, rename, copy, paste, clear, clear many, delete many, save,
-     * load) {worker, result, capture}; syntakt/project.h names the workers
-     * and reads the slots they took. Task-only.
+     * pool are in place. 27 (NEW PROJECT) is unchanged. Task-only, like the
+     * others. The same API sends 42 after every project manager worker (new,
+     * rename, copy, paste, clear, clear many, delete many, save, load)
+     * {worker, result, capture}; syntakt/project.h names the workers and
+     * reads the slots they took. Task-only.
      * Host API 14 (core 1.4): 24 also comes for the Kit model's setter
      * (40013516, same arguments). Query 31, page randomize: args[0] is any
      * ID on the page (stock or module); nonzero = the native randomize draws
@@ -206,7 +206,7 @@ struct st_machine_host_api {
      * USB AUDIO/MIDI plan. Read-only; it changes from the UI tick and the USB
      * interrupt. ICACHE LOCK picks its lines. */
     const volatile unsigned int *usb_sram_lent;
-    /* API 29 (core 2.18): a module's own Data objects (syntakt/data.h).
+    /* API 29 (core 2.17): a module's own Data objects (syntakt/data.h).
      * Register once, from init; up to four providers. 1 = registered. */
     int (*data_provider_set)(const struct st_data_provider *);
 };

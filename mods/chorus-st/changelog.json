@@ -1,8 +1,146 @@
 {
   "id": "chorus-st",
   "title": "Chorus",
-  "latest": "1.2.4",
+  "latest": "1.3.7",
   "entries": [
+    {
+      "version": "1.3.7",
+      "date": "2026-12-17",
+      "commits": [
+        {
+          "sha": "d5a4390",
+          "date": "2026-12-17",
+          "subject": "Add isolated effects to the Audio Recorder"
+        }
+      ]
+    },
+    {
+      "version": "1.3.6",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "4c2b394",
+          "date": "2026-12-16",
+          "subject": "Align the Chorus routing triangle base with its sides"
+        },
+        {
+          "sha": "9aa5ca3",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.6"
+        }
+      ]
+    },
+    {
+      "version": "1.3.5",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "72fefbe",
+          "date": "2026-12-16",
+          "subject": "Persist Chorus routing and match the native routing icon"
+        },
+        {
+          "sha": "bf4e150",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.5"
+        }
+      ]
+    },
+    {
+      "version": "1.3.4",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "f80918b",
+          "date": "2026-12-16",
+          "subject": "Default Chorus to POST and draw triangular routing indicators"
+        },
+        {
+          "sha": "a846803",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.4"
+        },
+        {
+          "sha": "a318483",
+          "date": "2026-12-16",
+          "subject": "Keep the Chorus routing read on its fast path"
+        }
+      ]
+    },
+    {
+      "version": "1.3.3",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "8aac510",
+          "date": "2026-12-16",
+          "subject": "Use native 48 kHz Chorus and disable the FX send in PRE"
+        },
+        {
+          "sha": "69d1fbb",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.3"
+        }
+      ]
+    },
+    {
+      "version": "1.3.2",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "583c026",
+          "date": "2026-12-16",
+          "subject": "Fix Chorus FX AMP drawing and read sends from the active Kit"
+        },
+        {
+          "sha": "3f778a1",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.2"
+        }
+      ]
+    },
+    {
+      "version": "1.3.1",
+      "date": "2026-12-16",
+      "commits": [
+        {
+          "sha": "e10828c",
+          "date": "2026-12-16",
+          "subject": "Add a native 48 kHz Chorus comparison build"
+        },
+        {
+          "sha": "ac09cd9",
+          "date": "2026-12-16",
+          "subject": "Changelog: Chorus 1.3.1 and the rate comparison"
+        }
+      ]
+    },
+    {
+      "version": "1.3.0",
+      "date": "2026-12-15",
+      "commits": [
+        {
+          "sha": "c7bf4e6",
+          "date": "2026-12-16",
+          "subject": "Use the native direct bus for Chorus POST"
+        },
+        {
+          "sha": "b26cc69",
+          "date": "2026-12-16",
+          "subject": "Changelog: native Chorus POST return"
+        },
+        {
+          "sha": "66891eb",
+          "date": "2026-12-15",
+          "subject": "Route external input and FX track to Chorus"
+        },
+        {
+          "sha": "e26cafa",
+          "date": "2026-12-15",
+          "subject": "Changelogs: Chorus 1.3.0 and core 2.16.1"
+        }
+      ]
+    },
     {
       "version": "1.2.4",
       "date": "2026-12-15",

@@ -1,17 +1,18 @@
-# Syntakt core 2.19.0
+# Syntakt core 2.17.0
 
-**Project manager notifications (host API 30).** After every project
-manager worker (new, rename, copy, paste, clear, clear many, delete many,
-save, load) the core sends notification 42 `{worker, result, capture}`;
-[syntakt/project.h](../../elekloader/sdk/include/syntakt/project.h) names the
-workers and reads the slots one took. A module that keeps data per project
-slot copies it on a paste and drops it on a clear or a delete (the 128-step
-tracks' project files). The core only forwards, from the workers' wrapper
-(`project-operations.s`): MAIN's decompression margin is 4,097 bytes.
+Host API 29 gives modules what they need to keep data per project: project
+save and load notifications, their own Data objects, and the project
+manager's workers. The 128-step tracks (`mods/seq128-st`) are the first user.
 
-Core 2.18.0:
+**Project save and load for modules.** After the native save of the working
+project to a slot, the core notifies parameter providers with 40
+`{slot, result}`; after a successful project load, once its own pool record
+and pool are in place, with 41 `{slot, 1}`. NEW PROJECT keeps notification 27.
+A module that keeps data per project saves and loads its own file by slot
+with them. The save hook at `4001a7be` now calls the native save and returns
+its result after the notification; nothing else changes.
 
-**Modules' own Data objects (host API 29).** A module registers a provider
+**Modules' own Data objects.** A module registers a provider
 (`data_provider_set`, [syntakt/data.h](../../elekloader/sdk/include/syntakt/data.h))
 and answers native Data paths of its own: what a path is (RAM, read only, in
 high RAM; or eMMC in the mods' zone `03500000..0f400000`, sector-aligned),
@@ -21,20 +22,32 @@ the header checked (type, id) before any body IO, the length and destination
 checked again at the writer, and a completion the module may turn into a
 failed close. Transfer and the web read and write these objects as they do
 `/projects` and `/mods`. The 128-step tracks' project files use it to travel
-with a project's `.stprj`. Its code is compiled for size (cold.h), which keeps
-the MAIN in-place decompression margin above 4096 bytes (4,136); its errors
+with a project's `.stprj`. Its code is compiled for size (cold.h); its errors
 share one message, "Mod object refused".
 
-## Core 2.17.0
+**Project manager notifications.** After every project manager worker (new,
+rename, copy, paste, clear, clear many, delete many, save, load) the core
+sends notification 42 `{worker, result, capture}`;
+[syntakt/project.h](../../elekloader/sdk/include/syntakt/project.h) names the
+workers and reads the slots one took. A module that keeps data per project
+slot copies it on a paste and drops it on a clear or a delete. The core only
+forwards, from the workers' wrapper (`project-operations.s`).
 
-**Project save and load for modules (host API 28).** After the native save of
-the working project to a slot, the core notifies parameter providers with 40
-`{slot, result}`; after a successful project load, once its own pool record
-and pool are in place, with 41 `{slot, 1}`. NEW PROJECT keeps notification 27.
-A module that keeps data per project (the 128-step tracks' steps 65..128)
-saves and loads its own file by slot with them. The save hook at `4001a7be`
-now calls the native save and returns its result after the notification;
-nothing else changes.
+`kit-meta.c` (the kit load, save and copy notifications, task-only) is now
+compiled for size (`cold.h`): with all of the above and 2.16.1/2.16.2, MAIN's
+in-place decompression margin is 4,375 bytes (the build's floor is 4,096).
+
+## Core 2.16.2
+
+At boot the core retries a failed native sample header read up to twice
+before leaving that slot empty for the session. See [Sample pool](SAMPLE-POOL.md#boot-and-the-native-progress-bar).
+
+## Core 2.16.1
+
+Host API 28 adds the borrowed FX mixer record and native mute mask as
+arguments to DELAY_IN. Chorus uses them for PRE/POST routing and to avoid
+feedback through the analog FX block. Existing no-argument subscriptions
+work as before. See [the mixer event contract](../../elekloader/sdk/include/syntakt/mix.h).
 
 ## Core 2.16.0
 
@@ -64,7 +77,6 @@ validation goes from ~95 to ~28 million instructions.
 task ticks, pages); see [STORAGE.md](STORAGE.md#read-only-loader-diagnostics-core-07).
 
 ## Core 2.15.0
-
 
 Host API 27 adds `usb_sram_lent`, the [USB SRAM lender](#usb-sram-lender-usb-sramc-usb-srams)'s state.
 Host API 26 adds [MAIN output replacement](../../docs/ADAPTING.md#syntakt-core-215-main-output-replacement).

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * 128 steps (seq128-st). OS 1.42, core 2.19 (host API 30).
+ * 128 steps (seq128-st). OS 1.42, core 2.17 (host API 29).
  *
  * With no setting: with the module in the bank, a track can be 65..128 steps
  * long, set in the scale menu, and its steps 65..128 are edited on pages
@@ -1204,7 +1204,7 @@ u32 seq128_undo_call(u32 app,u32 sel,u32 op)
  * at most that many. At boot the newer valid table is read, then each
  * record from where it says, if its CRC agrees.
  *
- * A project save (core 2.17, host API 28: 40 {slot, result}) writes a file
+ * A project save (core 2.17, host API 29: 40 {slot, result}) writes a file
  * for that slot in free blocks, chained in the catalog (any free block will
  * do, so free space never splits up): a header block (for each pattern, a CRC of
  * its encoded steps 1..64 as saved, and its record's place, size and CRC),
@@ -1443,7 +1443,7 @@ static void drain(void)
 /* The files' blocks are chained (the catalog's next[]): a file takes any
  * free blocks, wherever they are, so free space never splits up. */
 static u16 fblk[MAX_BLOCKS];            /* the file being read or written, block by block */
-/* An import from Transfer (core 2.18): its blocks, picked one by one as the
+/* An import from Transfer (core 2.17): its blocks, picked one by one as the
  * parts come, free in the catalog until the header part commits them. */
 struct import {u32 open,done,slot;u16 blk[MAX_BLOCKS];u32 len[MAX_BLOCKS];} imp;
 #define NO_BLOCK 0xffffu
@@ -1661,7 +1661,7 @@ static void load_project(u32 slot)
     if(store==STORE_OURS && tab_write())file_error=5;
     busy--;
 }
-/* The project manager (core 2.19, host API 30: 42 {worker, result,
+/* The project manager (core 2.17, host API 29: 42 {worker, result,
  * capture}, read by syntakt/project.h): a cleared or deleted slot's file
  * goes; a paste copies the last copied slot's file to the target, or drops
  * the target's when the source has none. A slot the working table names as its base hands its records to
@@ -1732,7 +1732,7 @@ static void new_project(void)
     busy--;
 }
 
-/* ---- Transfer: a project's file with its .stprj (core 2.18, host API 29) ----
+/* ---- Transfer: a project's file with its .stprj (core 2.17, host API 29) ----
  * /seq128/N       read: struct xinfo, the slot's file (N = 1..128, as /projects/N)
  * /seq128/N/i     read: part i of it: 0 its header, 1.. its records 32 KiB at a time
  * /seq128-in/N    read: starts an import into slot N (struct xinfo of its file now)
@@ -2035,7 +2035,7 @@ static int proto_initialize(const struct st_smz_api *api)
 {
     if(!api || !api->ui || api->ui->version<6)return 1;
     host=api->ui->host && api->ui->host->version>=12?api->ui->host:0;
-    if(host && host->version>=28)host->parameter_provider(proto_query);   /* project save/load (4c) */
+    if(host && host->version>=29)host->parameter_provider(proto_query);   /* project save/load (4c) */
     if(host && host->version>=29)host->data_provider_set(&x_provider);    /* Transfer (6) */
     crc_init();
     table_clear();                      /* MAIN DDR is not cleared at boot */

@@ -1,6 +1,6 @@
 # 128 steps (seq128-st)
 
-OS 1.42, core 2.19 (host API 30). Needs the internal services `state-st`
+OS 1.42, core 2.17 (host API 29). Needs the internal services `state-st`
 1.1 and `seqstep-st`, which the bank builder adds before it.
 
 Tracks up to 128 steps, with no setting: with the module in the bank a
@@ -83,7 +83,7 @@ cut leaves the one before whole.
 - **Boot.** At the first tick the newer valid table is read, then each
   record from the file or the copy it names; one whose CRC disagrees is
   dropped (that pattern plays 64 steps).
-- **Project save** (core 2.17, host API 28: notification 40 `{slot,
+- **Project save** (core 2.17, host API 29: notification 40 `{slot,
   result}`). A file for that slot goes to free blocks, wherever they are:
   the catalog chains them (for each block, the next of its file), so free
   space never splits up and nothing needs defragmenting. It holds a
@@ -107,7 +107,7 @@ with 158 lanes in each half, 44 KB (records of B000h). Packed, a project's file 
 the 171 MiB hold every project in normal use, and about 40 with all 128
 patterns at 128 steps and 158 lanes per half.
 
-## Transfer (step 6, core 2.18)
+## Transfer (step 6, core 2.17)
 
 A project's file travels with its `.stprj`: the web's Transfer reads it with
 the project and writes it after the project (host API 29, `syntakt/data.h`).
@@ -348,14 +348,14 @@ as a pattern of its own, so S's store holds the lanes of the second halves:
 
 ## Limitations
 
-- **Needs core 2.17** (host API 28) for the project file; on an older core
+- **Needs core 2.17** (host API 29) for the project file; on an older core
   only the working copy works, and it belongs to the unit, not the project.
-- **The project manager** (core 2.19, host API 30, 0.22): a paste copies
+- **The project manager** (core 2.17, host API 29, 0.22): a paste copies
   the last copied slot's file to the target (new blocks, the header's slot
   and sequence rewritten), or drops the target's when the source has none;
   a clear or a delete drops the slot's file, freeing its blocks. A slot the
   working table names as its base hands its records to the working copy
-  first. On core 2.18 or older nothing happens: a pasted project opens with
+  first. On an older core nothing happens: a pasted project opens with
   64 steps and a cleared or deleted slot's file stays until the slot is
   saved again. The clipboard holds the copied project as it was; the file
   copied at the paste is the slot's then (a save over the source between
@@ -438,7 +438,7 @@ callees answered by Python. It checks:
 - the store: the scan, foreign data, 0.9's zone, a save during the scan;
 - the working copy: power-off (A/B, the budget, interrupted UI work),
   draining while running, boot (cuts, CRCs);
-- Transfer (core 2.18's Data objects compiled in): export of a saved slot
+- Transfer (core 2.17's Data objects compiled in): export of a saved slot
   (info and parts, read only), import into another slot (parts first, the
   header last, read back), refused: a header naming another slot, a damaged
   part, a missing part, a body past its room, a header with another id;

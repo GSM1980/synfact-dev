@@ -5,6 +5,7 @@
  * LFO3's established owning-object copy path to stay intact. */
 #include <syntakt/sound-meta.h>
 #include <syntakt/persist.h>
+#include "cold.h"   /* 2.17: kit load, save and copy tasks, never a tick or a block */
 typedef unsigned int u32;
 extern int core_parameter_provider(u32,u32 *,void *,u32 *);
 extern void *core_meta_copy_stock(void *,const void *,u32);

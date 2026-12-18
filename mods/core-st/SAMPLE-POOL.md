@@ -127,7 +127,8 @@ editing the pool. No autosave or backup is added.
 1. The optional SMZ bank is validated and loaded silently before project loading.
 2. Native project/state loading runs. From core 2.0.1 the core reads the 64
    stock SAMP headers and plans their native AUDIO offsets, without building
-   the old aggregate PCM blob in MAIN.
+   the old aggregate PCM blob in MAIN. If a stock header read fails, the core
+   retries it up to twice before leaving that slot empty for the session.
 3. The core reads the project pool and HZFS catalogue, plans unique long-sample
    extents that fit in PCM RAM, and maps stock references to native AUDIO PCM.
 4. The **same native sample sender and progress bar** cover stock PCM, the

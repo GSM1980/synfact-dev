@@ -1,6 +1,48 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.2.4.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.7.
+
+## 1.3.7 (2026-12-17)
+
+- Add isolated effects to the Audio Recorder (`d5a4390`, 2026-12-17)
+
+## 1.3.6 (2026-12-16)
+
+- Align the Chorus routing triangle base with its sides (`4c2b394`, 2026-12-16)
+- Changelog: Chorus 1.3.6 (`9aa5ca3`, 2026-12-16)
+
+## 1.3.5 (2026-12-16)
+
+- Persist Chorus routing and match the native routing icon (`72fefbe`, 2026-12-16)
+- Changelog: Chorus 1.3.5 (`bf4e150`, 2026-12-16)
+
+## 1.3.4 (2026-12-16)
+
+- Default Chorus to POST and draw triangular routing indicators (`f80918b`, 2026-12-16)
+- Changelog: Chorus 1.3.4 (`a846803`, 2026-12-16)
+- Keep the Chorus routing read on its fast path (`a318483`, 2026-12-16)
+
+## 1.3.3 (2026-12-16)
+
+- Use native 48 kHz Chorus and disable the FX send in PRE (`8aac510`, 2026-12-16)
+- Changelog: Chorus 1.3.3 (`69d1fbb`, 2026-12-16)
+
+## 1.3.2 (2026-12-16)
+
+- Fix Chorus FX AMP drawing and read sends from the active Kit (`583c026`, 2026-12-16)
+- Changelog: Chorus 1.3.2 (`3f778a1`, 2026-12-16)
+
+## 1.3.1 (2026-12-16)
+
+- Add a native 48 kHz Chorus comparison build (`e10828c`, 2026-12-16)
+- Changelog: Chorus 1.3.1 and the rate comparison (`ac09cd9`, 2026-12-16)
+
+## 1.3.0 (2026-12-15)
+
+- Use the native direct bus for Chorus POST (`c7bf4e6`, 2026-12-16)
+- Changelog: native Chorus POST return (`b26cc69`, 2026-12-16)
+- Route external input and FX track to Chorus (`66891eb`, 2026-12-15)
+- Changelogs: Chorus 1.3.0 and core 2.16.1 (`e26cafa`, 2026-12-15)
 
 ## 1.2.4 (2026-12-15)
 

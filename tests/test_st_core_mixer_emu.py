@@ -39,7 +39,8 @@ def image(folder):
         positions=[pos for pos in range(first,end-3) if code[pos:pos+4]==old]
         assert len(positions)==count
         for pos in positions:code[pos:pos+4]=new
-    return bytes(code),symbols
+    version=struct.unpack_from('>I',code,symbols['core_machine_host_api']-lo)[0]
+    return bytes(code),symbols,version>=28
 
 
 def main():
@@ -49,23 +50,26 @@ def main():
     for kind in STOCK:
         for subscribers in ([],[SUB_A],[SUB_A,SUB_B]):
             counts=[]
-            for code,symbols in data:
+            for code,symbols,delay_context in data:
                 rng=random.Random(0x54415)
-                counts.append([stub_case(code,symbols,kind,subscribers,rng) for _ in range(40)])
+                counts.append([stub_case(code,symbols,kind,subscribers,rng,delay_context) for _ in range(40)])
+            # Context dispatch adds two argument pushes and one stack cleanup
+            # per DELAY_IN subscriber. All other paths keep the prior budget.
+            extra=3*len(subscribers)*(int(data[1][2])-int(data[0][2])) if kind=='delay' else 0
             for old,new in zip(*counts):
                 assert (old['track'],old['subscribers'])==(new['track'],new['subscribers'])
-                assert new['instructions_including_emac_fixture']<=old['instructions_including_emac_fixture'],(kind,old,new)
-            rows.append(dict(kind=kind,subscribers=len(subscribers),cases=40,
+                assert new['instructions_including_emac_fixture']<=old['instructions_including_emac_fixture']+extra,(kind,old,new,extra)
+            rows.append(dict(kind=kind,subscribers=len(subscribers),cases=40,context_instruction_budget=extra,
                              before=[x['instructions_including_emac_fixture'] for x in counts[0]],
                              after=[x['instructions_including_emac_fixture'] for x in counts[1]]))
     sha=lambda path:hashlib.sha256((path/'main.bin').read_bytes()).hexdigest()
     report=dict(ok=True,cases=360,rows=rows,exact_stock_register_stack_table_callbacks_and_emac=True,
-                all_counts_nonincreasing=True,core_sha256=dict(before=sha(a.before),after=sha(a.after)),
+                all_counts_within_context_budget=True,core_sha256=dict(before=sha(a.before),after=sha(a.after)),
                 device_access=False,limits=['Event-list and table addresses are fixture rebindings only.',
                     'Native arithmetic is unchanged and compared on both sides, not a physical arithmetic oracle.',
                     'Counts include fixed EMAC setup/readback instructions, not hardware cycles.'])
     a.out.write_text(json.dumps(report,indent=2)+'\n')
-    print('PASS: 360 linked mixer cases; stock registers/stack/table/callbacks/EMAC; no count increases')
+    print('PASS: 360 linked mixer cases; stock registers/stack/table/callbacks/EMAC; exact context budget')
     for row in rows:
         print(row['kind'],row['subscribers'],row['before'][0],'->',row['after'][0])
 

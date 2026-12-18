@@ -548,7 +548,7 @@ python -B tests/test_st_seq128_emu.py --stock "$SYNTAKT_STOCK" --sgdk "$SGDK_BIN
 ```
 
 Builds `mods/seq128-st` with the step service it shares with Playhead and
-core 2.18's Data objects, and runs every code site over the stock MAIN in
+core 2.17's Data objects, and runs every code site over the stock MAIN in
 Unicorn, with the firmware's UI accessors and guarded callees answered by
 Python: the sites in and out, each sequencer site stock while no track is
 past 64, the scale menu, the halves and their swaps, PAGE, the LEDs, the

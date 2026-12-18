@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Host API 30 (core 2.19): the project manager's workers, told to modules.
+ * Host API 29 (core 2.17): the project manager's workers, told to modules.
  * Notification 42 comes after every one of them {worker, result, capture}:
  * the worker's address (below), its result (low byte nonzero on success)
  * and its capture, still the caller's. The core stays small (MAIN's margin):
@@ -9,7 +9,7 @@
  *   clear       **capture = the slot, made an empty project
  *   clear_many  ***capture = a vector {begin, end} of slots, each cleared
  *   delete_many the same, each deleted
- * Task-only, like 40 and 41 (core 2.17: save and load).
+ * Task-only, like 40 and 41 (the same API: save and load).
  */
 #ifndef SYNTAKT_PROJECT_H
 #define SYNTAKT_PROJECT_H

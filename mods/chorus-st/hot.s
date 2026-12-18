@@ -126,9 +126,10 @@ chorus_hot_before_delay:
         beq.s 3f
         movea.l S_TAB+K_MIXR(%a6),%a0
 3:      jsr (%a0)
+        jsr chorus_cold_inputs
         bra.s 5f
-4:      jsr chorus_cold_silence         | no send: a silent block (a tail)
-5:      lea chorus_in+96,%a0
+4:      jsr chorus_cold_input_only      | ADC-only mix, or silence during a tail
+5:
         moveq #31,%d1
 51:     tst.l (%a0)+
         bne.s .Llive
@@ -179,7 +180,9 @@ chorus_hot_before_delay:
         tst.l S_INIT(%a6)
         bne.s 1f
         jsr chorus_cold_reset
-1:      move.l S_POST(%a6),%d0
+1:
+        .if !CHORUS_NATIVE_48
+        move.l S_POST(%a6),%d0
         subq.l #1,%d0
         bne.s 2f
         bsr up_history                  | the last ev_main_mix did not come
@@ -187,7 +190,11 @@ chorus_hot_before_delay:
         move.l %d6,-(%sp)               | live, across the kernels
         movea.l S_TAB+K_DEC(%a6),%a0    | 48 -> 24 kHz into the ring at write_pos
         jsr (%a0)
-| The one-pole HPF in place on the ring's new 16 samples:
+        .else
+        move.l %d6,-(%sp)               | live, across the kernels
+        LOAD_INPUT %a1
+        .endif
+| The one-pole HPF writes the ring, in place at 24 kHz:
 | y = d2 (x - x') + c y', d2 = c/2 + 1/2.
         move.l S_WPOS(%a6),%d0
         movea.l #chorus_ring,%a0
@@ -198,13 +205,22 @@ chorus_hot_before_delay:
         addi.l #0x40000000,%d2
         move.l S_HP(%a6),%d3
         move.l S_HP+4(%a6),%d5
-        moveq #8,%d4
-.Lhp:   msac.l %d2,%d3,(%a0),%d3,%acc0
+        moveq #CHORUS_BLOCK/2,%d4
+.Lhp:
+        .if CHORUS_NATIVE_48
+        msac.l %d2,%d3,(%a1)+,%d3,%acc0
+        .else
+        msac.l %d2,%d3,(%a0),%d3,%acc0
+        .endif
         mac.l %d2,%d3,%acc0
         mac.l %d1,%d5,%acc0
         movclr.l %acc0,%d5
         move.l %d5,(%a0)+
+        .if CHORUS_NATIVE_48
+        msac.l %d2,%d3,(%a1)+,%d3,%acc0
+        .else
         msac.l %d2,%d3,(%a0),%d3,%acc0
+        .endif
         mac.l %d2,%d3,%acc0
         mac.l %d1,%d5,%acc0
         movclr.l %acc0,%d5
@@ -213,31 +229,35 @@ chorus_hot_before_delay:
         bne.s .Lhp
         move.l %d3,S_HP(%a6)
         move.l %d5,S_HP+4(%a6)
-        moveq #48,%d1                   | the ring's mirror (cold), w < 48
+        moveq #RING_MIRROR,%d1          | the ring's mirror (cold)
         cmp.l %d1,%d0
         bcc.s 1f
-        lea -64(%a0),%a0
+        lea -(4*CHORUS_BLOCK)(%a0),%a0
         jsr chorus_cold_mirror
 | The decimator's history: its last 24 inputs.
-1:      lea chorus_in,%a0
+1:
+        .if !CHORUS_NATIVE_48
+        lea chorus_in,%a0
         movem.l 128(%a0),%d0-%d7
         movem.l %d0-%d7,(%a0)
         movem.l 160(%a0),%d0-%d7
         movem.l %d0-%d7,32(%a0)
         movem.l 192(%a0),%d0-%d7
         movem.l %d0-%d7,64(%a0)
+        .endif
         movea.l S_TAB+K_MOD(%a6),%a0
         jsr (%a0)
         movea.l S_TAB+K_DELAY(%a6),%a0
         jsr (%a0)
         move.l S_WPOS(%a6),%d0
-        moveq #16,%d1
+        moveq #CHORUS_BLOCK,%d1
         add.l %d1,%d0
-        andi.l #255,%d0
+        andi.l #RING_SIZE-1,%d0
         move.l %d0,S_WPOS(%a6)
 | The wet: with sound in, DEL and REV off and VOL steady, ev_main_mix makes
 | it fused with VOL's return (S_POST 1), or nothing needs it (2). Else now.
         move.l (%sp)+,%d6
+        .if !CHORUS_NATIVE_48
         beq.s 2f
         move.l S_RETG(%a6),%d0
         or.l S_DES(%a6),%d0
@@ -250,8 +270,8 @@ chorus_hot_before_delay:
         moveq #1,%d1
         tst.l %d0
         bne.s 1f
-        moveq #2,%d1
         bsr up_history
+        moveq #2,%d1                    | up_history clobbers D1
 1:      move.l %d1,S_POST(%a6)
         clr.l S_QUIET(%a6)              | sound in; DEL is off
         bra.s .Lout
@@ -259,6 +279,7 @@ chorus_hot_before_delay:
         movea.l S_TAB+K_UP(%a6),%a0
         jsr (%a0)
         bsr up_history
+        .endif
 | Sleep after 64 blocks of silence in and below -132 dBFS out (the filters'
 | limit cycle is about 388 Q31 units; any input keeps it awake).
         tst.l %d6
@@ -268,7 +289,7 @@ chorus_hot_before_delay:
         bne.s .Lout
         bra.s 3f
 2:      clr.l S_QUIET(%a6)
-3:      movea.l #0x8000dbd0,%a1         | ST_FX_SEND_BUS: DEL
+3:      movea.l chorus_delay_bus,%a1
         moveq #0,%d7
         moveq #0,%d6
         bsr.s add_return
@@ -280,6 +301,8 @@ chorus_hot_before_delay:
 | stepping from its last value to the setting's over the block. A1 = bus,
 | D7 = 4 x which, D6 = subtract, A6 = state; D0-D5/A0-A4 scratch.
 add_return:
+        tst.l %a1
+        beq.s 9f                       | a blocked edge would feed back
         tst.l S_IDLE(%a6)
         bne.s 9f
         lea (S_RETG,%a6,%d7.l),%a2
@@ -311,7 +334,7 @@ chorus_hot_before_reverb:
         lea -44(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
         movea.l %a0,%a6
-        movea.l #0x8000dbd0,%a1         | ST_FX_SEND_BUS: REV
+        movea.l chorus_reverb_bus,%a1
         moveq #4,%d7
         moveq #0,%d6
         bra.s 1f
@@ -322,7 +345,8 @@ chorus_hot_master_return:
         lea -44(%sp),%sp
         movem.l %d2-%d7/%a2-%a6,(%sp)
         movea.l %a0,%a6
-        movea.l #0x8000dad0,%a1         | ST_FX_TRACK_BUS: VOL
+        movea.l chorus_return_bus,%a1
+        .if !CHORUS_NATIVE_48
         moveq #1,%d0
         cmp.l S_POST(%a6),%d0
         bne.s 2f
@@ -334,6 +358,9 @@ chorus_hot_master_return:
         bsr.s up_history
         bra.s 3f
 2:      moveq #8,%d7
+        .else
+        moveq #8,%d7
+        .endif
         moveq #1,%d6
 1:      bsr.w add_return
 3:      movem.l (%sp),%d2-%d7/%a2-%a6
@@ -341,6 +368,7 @@ chorus_hot_master_return:
 9:      rts
 
 | The reconstructor's history: its last 8 frames. May change D0-D7/A0.
+        .if !CHORUS_NATIVE_48
 up_history:
         lea chorus_up,%a0
         movem.l 128(%a0),%d0-%d7
@@ -348,6 +376,7 @@ up_history:
         movem.l 160(%a0),%d0-%d7
         movem.l %d0-%d7,32(%a0)
         rts
+        .endif
 
 | Kernel: the return at a stable gain. A1 = bus, D0 = signed gain. The EMAC
 | starts at the integer bus value: one truncated product added, one
@@ -355,7 +384,7 @@ up_history:
         .globl chorus_k_ret
 chorus_k_ret:
         movea.l %d0,%a3
-        lea chorus_wet,%a0
+        LOAD_WET %a0
         lea 256(%a1),%a4
 .Lrs:   movem.l (%a1),%d0-%d3
         move.l %d0,%acc0
@@ -473,7 +502,12 @@ chorus_k_mod:
         movclr.l %acc0,%d3
         add.l %d2,%d3
         asr.l #1,%d3
+        .if CHORUS_NATIVE_48
+        add.l %d3,%d3
+        subi.l #0x01800000,%d3          | same delay in seconds at 48 kHz
+        .else
         subi.l #0x00c00000,%d3          | the new node
+        .endif
         move.l 16(%a1),(%a5)+
         move.l %d3,(%a5)+
         move.l %d3,16(%a1)
@@ -488,6 +522,9 @@ chorus_k_mod:
 | the rest to them and doubles, saturating (1.1's grouping and rounding).
         .globl chorus_k_dec
 chorus_k_dec:
+        .if CHORUS_NATIVE_48
+        rts                             | the reserved kernel slot is unused
+        .else
         move.l %a6,-(%sp)
         DEC_COEFFS_1
         lea chorus_in+96,%a0
@@ -559,4 +596,5 @@ chorus_k_dec:
         movea.l (%sp)+,%a6
         rts
 
+        .endif
 chorus_hot_c_end:

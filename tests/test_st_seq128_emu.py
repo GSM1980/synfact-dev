@@ -130,20 +130,20 @@ def build(sgdk, work):
                                   'if(i<0||t>=13||!b||fake_lanes_refuse)return 0;for(u=0;u<13;u++)if(u!=t)for(p=0;p<16;p++)'
                                   'n+=(fs[i].mask[u]>>p)&1;for(p=0;p<16;p++)n+=(k>>p)&1;if(n>79)return 0;fs[i].mask[t]=k;'
                                   'for(p=0;p<16;p++)for(j=0;j<64;j++)fs[i].v[t][p][j]=(k>>p)&1?b[p*64+j]:0xffff;return 1;}\n'
-                                  # the firmware calls core 2.18's Data objects make
+                                  # the firmware calls core 2.17's Data objects make
                                   'unsigned int fw_empty_string[1];void core_fn_manager(void){}\n'
                                   'void fw_info_copy(void *d,const void *s){unsigned char *a=d;const unsigned char *b=s;'
                                   'int i;for(i=0;i<124;i++)a[i]=b[i];}\n'
                                   'void fw_string_ctor(void *s,const char *t,void *a){(void)a;*(const char **)s=t;}\n'
                                   'void fw_string_assign(void *s,const char *t){*(const char **)s=t;}\n'
-                                  # core 2.19's project manager notifications, logged
+                                  # core 2.17's project manager notifications, logged
                                   'unsigned core_events[32][4],core_event_n;volatile unsigned core_project_depth;\n'
                                   'int core_parameter_provider(unsigned q,unsigned *a,void *r,unsigned *v){(void)r;(void)v;'
                                   'if(core_event_n<32){core_events[core_event_n][0]=q;core_events[core_event_n][1]=a[0];'
                                   'core_events[core_event_n][2]=a[1];core_events[core_event_n][3]=a[2];core_event_n++;}'
                                   'return 0;}\n')
     run([tool('gcc')] + flags + ['-c', work / 'state.c', '-o', work / 'state.o'])
-    core = ROOT / 'mods/core-st'                     # core 2.18's Data objects, as the core builds them
+    core = ROOT / 'mods/core-st'                     # core 2.17's Data objects, as the core builds them
     run([tool('gcc')] + flags + ['-I', core, '-c', core / 'data-objects.c', '-o', work / 'data.o'])
     run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', core / 'data-objects.s', '-o', work / 'data_s.o'])
     run([tool('gcc')] + DEVICE.toolchain['asflags'] + ['-c', core / 'project-operations.s', '-o', work / 'events.o'])
@@ -825,7 +825,7 @@ def store_tests(p, symbols):
 
 
 def manager_tests(p, symbols, disk, query, records, ent, boot):
-    """Core 2.19: the project manager's workers told to modules (42 {worker, result, capture}), and the
+    """Core 2.17: the project manager's workers told to modules (42 {worker, result, capture}), and the
     module's copy and drop of a slot's file."""
     var = p.var
     CAP, BOX, VEC, SL = FAKE + 0x31000, FAKE + 0x31010, FAKE + 0x31020, FAKE + 0x31040
@@ -985,7 +985,7 @@ def moved_tests(p, symbols, disk, query, records, ent, boot, put, rnd):
 
 
 def transfer_tests(p, symbols, disk, query, records, ent, boot, put, rnd):
-    """Step 6: a project's file out to Transfer and back in, through core 2.18's Data objects."""
+    """Step 6: a project's file out to Transfer and back in, through core 2.17's Data objects."""
     import zlib
     var = p.var
     PATH, PTR, OUT, HDR, ST = FAKE + 0x30000, FAKE + 0x30100, FAKE + 0x30200, FAKE + 0x30400, FAKE + 0x30500

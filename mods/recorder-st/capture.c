@@ -28,8 +28,8 @@ static u32 headroom_meter_phase DATA=23,headroom_meter_signature DATA=0xffffffff
 #define RETURN_BANK(name,convert) \
 static void __attribute__((noinline)) name(s32 *out,s32 gd0,s32 gr0,s32 gd1,s32 gr1) \
 { \
-    const volatile s32 *del=(const volatile s32 *)0x8000dcd0u; \
-    const volatile s32 *rev=(const volatile s32 *)0x8000ddd0u; \
+    const volatile s32 *del=ST_DELAY_WET; \
+    const volatile s32 *rev=ST_REVERB_WET; \
     s32 c,d,r;u32 i; \
     __asm__("" : "+r"(del),"+r"(rev)); \
     if(!(gd0|gr0|gd1|gr1)) {for(i=0;i<64;i++)out[i]=0;return;} \
@@ -47,8 +47,8 @@ RETURN_BANK(headroom_direct_bank,(c>>13)*5)
  * when their routing gains are active. This does not skip MAIN input frames. */
 static u32 __attribute__((noinline)) headroom_quiet_returns(void)
 {
-    const volatile s32 *del=(const volatile s32 *)0x8000dcd0u;
-    const volatile s32 *rev=(const volatile s32 *)0x8000ddd0u;
+    const volatile s32 *del=ST_DELAY_WET;
+    const volatile s32 *rev=ST_REVERB_WET;
     u32 i;
     for(i=0;i<64;i++)
         if((((u32)del[i]+32768u)|((u32)rev[i]+32768u))&0xffff0000u)return 0;
@@ -157,6 +157,29 @@ static void __attribute__((noinline)) headroom_capture(u32 state)
     }
 }
 
+/* Isolated wet sources use the ordinary capture state and meters. Keep their
+ * interleaved bus conversion out of the existing IN/TRK IRQ loop. */
+static void __attribute__((noinline)) headroom_wet_tick(u32 source,u32 state,u32 stereo)
+{
+    static const s32 silence[2]={0,0};
+    const volatile s32 *wet=sam_wet_bus(source);
+    u32 stride=wet?2:0,peak=0,mag,old;
+    if(!wet)wet=silence;
+    sam_clock+=32;
+    if(stereo){sam_stereo_wet(wet,stride,source,state);return;}
+    for(u32 i=0;i<32;i++){
+        s32 value=(wet[i*stride]>>1)+(wet[i*stride+1]>>1);
+        headroom_capture_block[i]=value;
+        mag=value<0?0u-(u32)value:(u32)value;
+        if(mag>peak)peak=mag;
+    }
+    if(state==SAM_RECORDING || (state==SAM_ARMED && peak>sam_trigger))headroom_capture(state);
+    old=sam_last_source==source?sam_peak:0;
+    old-=old?(old>>9)+1u:0;
+    sam_peak=peak>old?peak:old;sam_last_source=source;
+    sam_report[1]++;sam_report[5]=source;sam_report[6]=peak;
+}
+
 /* STEREO MAIN (MAIN L+R): general ARMED/partial/unprimed path. Both USB main
  * slots retain their own PRE/POST correction on every frame. */
 static void __attribute__((noinline)) headroom_main_stereo(u32 mode,u32 ready,u32 state)
@@ -230,7 +253,11 @@ void headroom_tick(void)
     take=state==1 || state==2;
     if(take){source=sam_take_source;mode=sam_take_post;}
     if(take?sam_take_stereo:sam_stereo) {
-        if(source!=5){ui_sampler_native_tick();return;}
+        if(source!=5){
+            if(source>=SAM_SOURCE_DELAY)headroom_wet_tick(source,state,1);
+            else ui_sampler_native_tick();
+            return;
+        }
         sam_clock+=32;ready=sam_ret_clock==sam_clock-32u;
         limit=sam_limit<1440000u?sam_limit:1440000u;
         if(state==2 && ready && sam_pcm && sam_frames<=limit && limit-sam_frames>=32)
@@ -242,7 +269,7 @@ void headroom_tick(void)
     /* The standby meter has no capture/threshold consumer. Sample at 60 Hz;
      * MAIN primes the PRE/POST correction on the preceding audio block.
      * Live input monitoring, ARMED and RECORDING always run every block. */
-    if(state==0 && (!sam_mon || (source>=3 && source<6))) {
+    if(state==0 && (!sam_mon || (source>=3 && source<6) || source>=SAM_SOURCE_DELAY)) {
         signature=source|(mode<<8);
         if(signature!=headroom_meter_signature){headroom_meter_signature=signature;headroom_meter_phase=23;}
         if(headroom_meter_phase!=24) {
@@ -255,7 +282,9 @@ void headroom_tick(void)
         headroom_meter_phase=0;meter=1;headroom_ui_meter_samples++;
     } else headroom_meter_phase=23;
     if(source<3 || source>=6) {
-        ui_sampler_native_tick();return;
+        if(source>=SAM_SOURCE_DELAY)headroom_wet_tick(source,state,0);
+        else ui_sampler_native_tick();
+        return;
     }
     sam_clock+=32;ready=sam_ret_clock==sam_clock-32u;
     limit=sam_limit<2880000u?sam_limit:2880000u;

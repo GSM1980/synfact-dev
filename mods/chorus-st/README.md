@@ -1,5 +1,68 @@
 # Chorus
 
+Version **1.3.7** exposes the 48 kHz wet block to Audio Recorder 1.5.0.
+The Recorder reads its own source before the Chorus return volume and
+PRE/POST routing. A sleeping Chorus records silence.
+
+## Native 48 kHz
+
+Version **1.3.5** draws a hollow Chorus triangle inside the standard routing
+frame. In PRE the stock indicator inverts the interior and connects the
+arrow to the top edge. TRIG 13 refreshes the native Kit mirrors so the
+selected route survives power cycling. A legacy RAM marker without an
+explicit route defaults to POST. Encoded Kits retain their saved route.
+
+Version **1.3.4** shows the unavailable FX TRK CHO send as a dotted,
+unfilled triangle labelled CHO on AMP 1 while the Chorus return is in PRE.
+FUNC + FX uses the Chorus triangle in its routing cell. Kits without
+a stored Chorus routing start in POST. The Kit's existing FX record
+retains a saved PRE or POST without adding any storage.
+
+Version **1.3.3** selects the 48 kHz engine measured on the hardware as bank
+B. The native mixer feeds the Digitone's 48 kHz HPF and two interpolated
+taps directly. Delay times in seconds and the original modulation cadence
+are preserved. The power-of-two ring holds 512 samples plus its wrap
+mirror. The space inside the verified Chorus SRAM window holds the 128-byte
+mono input and 256-byte stereo wet block. The checked placement falls back
+to DDR if the window is occupied.
+
+The standard bank build with **Core 2.16.1** now selects this engine. FX TRK
+AMP 1 leaves E unavailable while Chorus returns in PRE. The Kit keeps the
+send value for POST, and the audio callback excludes the FX TRK source
+throughout PRE.
+
+Chorus taps the raw ADC pairs. The native DEL and REV sends from IN L/R
+follow MIXER 3 IN LR level. The native FX TRK sends follow both FX LEVEL
+and AMP 2 VOL, and the receiving effect must return in POST.
+
+Version **1.3.2** draws FX TRK CHO as a send and uses the native encoder
+policies of the two DEL sends for CHO. MAIN reads the IN L/R and FX TRK
+send gains and PRE/POST from the active Kit even when a native FX lock
+selects a separate working record. The ADC tests exercise each channel
+through the stock decoder, DELAY_IN and the physical MAIN codec words.
+
+Version **1.3.1** groups the final ADC sum into four samples and copies the
+ADC block directly into the input when no audio track sends to Chorus.
+Both preserve the existing sum, saturation and silence detection.
+
+## 1.3.0 routing
+
+Version **1.3.0**, with core **2.16.1** or later, adds the **Chorus** icon and
+PRE/POST return on **FUNC + FX, TRIG 13**. PRE returns through the analog FX
+block. POST returns to the physical MAIN mix and USB MAIN, and enables the
+FX track's Chorus send. The external input's CHO is on Mixer page 3, knob B.
+FX TRK AMP 1 places CHO, DEL, REV and PAN on E–H in both envelope modes.
+Its native VOL is on AMP 2, knob E. The Chorus's own VOL still controls
+its wet return on REVERB page 2.
+PRE and POST select the destination of the same volume return. The stock
+mixer distributes its direct bus to the physical mix and USB MAIN.
+
+The two CHO sends and PRE/POST follow the Kit. The send defaults are zero.
+When FX TRK feeds Chorus, any Chorus DEL or REV
+edge that would carry its output back to the analog FX input is muted,
+including the route through Delay's own REV send. The two new send values
+are Kit controls, with no sequencer locks or LFO destinations.
+
 Version **1.2.3** exposes the track's AMP chorus send as **CHO** in the LFO
 destination list, including LFO3 when installed. It uses the existing Sound
 slot, so routing follows the track. The seven settings on REVERB page 2 are

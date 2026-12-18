@@ -1,6 +1,10 @@
 # Changelog: Audio Recorder
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.4.3.
+Generated from git history by `tools/changelog.py`. Latest version: 1.5.0.
+
+## 1.5.0 (2026-12-17)
+
+- Add isolated effects to the Audio Recorder (`d5a4390`, 2026-12-17)
 
 ## 1.4.3 (2026-11-30)
 

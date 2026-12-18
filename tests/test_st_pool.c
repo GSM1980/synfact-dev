@@ -29,6 +29,7 @@ static unsigned char disk[6][0x80000],sample[64+2200];
 static unsigned char project_sector[512];
 static u32 io_fail,live,id,allocations,wave_reads,wave_writes,fail_wave_write;
 static u32 stock_lengths[64],stock_reads,stock_peaks,stock_io_fail;
+static u32 stock_header_fail_lba,stock_header_failures;
 static u32 fail_allocations,fail_boot,fail_ahead,fail_large,large_reads;
 static void *owned[64];
 const unsigned char core_pool_image[4096]={0x45,0x4c,0x50,0x31,0,0,0x10,0};
@@ -53,7 +54,12 @@ int fw_mmc_read(u32 lba,u32 n,void *p)
     if(lba==0x80000u && n==512){memcpy(p,project_sector,512);return 0;}
     if(lba>=8*1024u && lba<72*1024u){
         u32 slot=(lba>>10)-8,at=(lba&1023u)*512,k,frame;u8 *q=p,header[64]={0};
-        stock_reads++;if(stock_io_fail)return -1;wr(header,0x53414d50u);wr(header+8,stock_lengths[slot]);
+        stock_reads++;
+        if(stock_io_fail)return -1;
+        if(n==512 && lba==stock_header_fail_lba && stock_header_failures){
+            stock_header_failures--;return -1;
+        }
+        wr(header,0x53414d50u);wr(header+8,stock_lengths[slot]);
         for(k=0;k<n;k++){
             if(at+k<64)q[k]=header[at+k];
             else {frame=(at+k-64)/2;u32 v=slot*257;
@@ -471,6 +477,28 @@ int main(void)
         core_pool_boot_release();assert(!boot && !ahead);core_pool_boot_release();free(expected);reset_state();
     }
     fail_large=fail_ahead=0;
+    /* One or two failed header reads recover at boot. A third failure leaves
+     * only that slot empty. A readable empty slot does not cause a retry. */
+    {
+        const u32 slot=17;
+        stock_header_fail_lba=(slot+8)<<10;
+        for(i=0;i<64;i++)stock_lengths[i]=4;
+        stock_lengths[slot+1]=0;
+        for(u32 failures=1;failures<=3;failures++){
+            u32 before=stock_reads,retries=failures<3?failures:2;
+            u32 expected=failures<3?4:0;
+            stock_header_failures=failures;
+            core_pool_prepare();
+            assert(stock_reads==before+64+retries && !stock_header_failures);
+            core_pool_stock_page(0);
+            for(i=0;i<core_pool_boot_pages;i++)core_pool_boot_page(i,&wire);
+            assert(rd(state->image+0xc00+slot*8)==expected);
+            assert(rd(state->image+0xc00+(slot-1)*8)==4);
+            assert(rd(state->image+0xc00+(slot+1)*8)==0);
+            assert(rd(state->image+0xc00+(slot+2)*8)==4);
+            reset_state();
+        }
+    }
     /* Missing disk and a failed mid-stream read retain a safe empty/silent
      * result and never publish an exact waveform for failed PCM. */
     stock_io_fail=1;core_pool_prepare();assert(core_pool_stock_bytes==256);

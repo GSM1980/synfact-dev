@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Host API 29 (core 2.18): a module answers native Data paths with its own
+ * Host API 29 (core 2.17): a module answers native Data paths with its own
  * objects, read and written by the same transport as /projects and /mods
  * (Transfer, the web). The core builds the native descriptor, its checks and
  * its completion; the module only names what a path is.

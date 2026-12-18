@@ -52,7 +52,7 @@ def verify(folder,synfact=None):
     assert struct.unpack('>I',read(ui+60,4))[0]==s['core:core_pool_marks']
     names=('core_hzfs_native_io','core_hzfs_open','core_hzfs_close','core_crc_update',
            'core_pool_read','core_pool_write','core_pool_ready','st_pool_live_sync','st_pool_preview_stop','core_event_view')
-    assert read(host,44)==struct.pack('>11I',30,*[s['core:'+name] for name in names])
+    assert read(host,44)==struct.pack('>11I',29,*[s['core:'+name] for name in names])
     assert struct.unpack('>I',read(host+100,4))[0]==s['core:core_audio_idle_owner']
     assert read(s['core:core_high_written'],2)==bytes.fromhex('4e75')
     # The existing native close notification is conditional on a valid
@@ -66,7 +66,12 @@ def verify(folder,synfact=None):
         original=(synfact/'src/current/pool/sampling.c').read_text()
         port=(mod/'recorder.c').read_text()
         part=lambda t:t[t.index('void sampler_draw('):t.index('void sampler_open(')]
-        assert part(original)==part(port) # same layout, strings, values and native drawing calls
+        # The wet-source display replaces the POST FX switch at the same position.
+        post_toggle='    SAM_TOGGLE(0,sam_post?0x100u:0u,ctx,36,47,0);'
+        post_wet='    if(sam_source<SAM_SOURCE_DELAY)'+post_toggle.lstrip()+'\n'
+        post_wet+='    else WAVE_TEXT(ctx,(void *)0x443db210u,46,54,2,"%s","--");'
+        assert part(port).count(post_wet)==1
+        assert part(original)==part(port).replace(post_wet,post_toggle)
         capture=(synfact/'src/features/ui-performance/headroom/runtime.c').read_text()
         # MAIN full-block capture is now fused and implemented in assembly.
         # Keep exact comparisons for the original clipping and threshold/tail

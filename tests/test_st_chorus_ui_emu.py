@@ -8,8 +8,8 @@ UI calls them: labels, formats and cached records through the core's hooks
 provider (kit/get/set) on a Kit's FX record, page 25's layout, REVERB's page
 vector and draw, AMP's send drawing branch, the dials, and the FX record
 codec through the core's notifications. Stock IDs keep the stock answers.
-Selected-model IO, native string construction, allocation, page drawing and
-blits are recorded stubs; no complete view, boot or physical display is modeled.
+Routing also runs the native bitmap renderer and the Kit mirror jobs.
+Unrelated views, the task scheduler and full device startup are outside the fixture.
 
   "$PY" -B tests/test_st_chorus_ui_emu.py \\
       --core out/core-st-X.Y.Z-name/main.bin --bank <bank with chorus-st>
@@ -29,6 +29,7 @@ from unicorn.m68k_const import *                                         # noqa:
 BASE, BANK, SP, RET = 0x40000400, 0x47000000, 0x48010000, 0x4f000000
 W, KIT, VIEW, FRAME, HEAP = 0x49000000, 0x49002000, 0x49006000, 0x49007000, 0x49008000
 CHORUS_ID, CHORUS_UI, SEND = 0x403, 0x4ea, 72
+INPUT_SEND, FX_SEND = 0x411, 0x412
 NAMES = ['DPTH', 'SPD', 'HPF', 'WDTH', 'DEL', 'REV', 'VOL']
 LONG_NAMES = ['Depth', 'Speed', 'High-pass', 'Width', 'Delay Send', 'Reverb Send', 'Mix Volume']
 SLOTS = [0x1a, 0x24, 0x27, 0x29, 0x2a, 0x37, 0x46]
@@ -88,6 +89,9 @@ class Machine:
         self.u.reg_write(UC_M68K_REG_PC, self.word(sp))
 
     def code(self, u, pc, n, _):
+        if hasattr(self, 'routing_key') and pc in (0x400f978c, 0x400f9830, 0x400ffe22):
+            self.ret({0x400f978c: 36, 0x400f9830: self.routing_key, 0x400ffe22: 0}[pc])
+            return
         if pc == 0x400148f2:  # FF1 D0, unsupported by stock Unicorn 2.1.4.
             assert self.read(pc, 2) == bytes.fromhex('04c0')
             u.reg_write(UC_M68K_REG_D0, 32 - u.reg_read(UC_M68K_REG_D0).bit_length())
@@ -101,6 +105,17 @@ class Machine:
             if self.word(self.u.reg_read(UC_M68K_REG_A7)+8) in (90, 100):
                 self.ret(self.label_filter); return  # special filter-label value
         name = STUBS.get(pc)
+        if name == 'string' and getattr(self, 'native_strings', False):
+            return
+        if getattr(self, 'native_routing_draw', False):
+            if pc in (0x400f8bd0, 0x40018464, 0x4000f5ae):
+                self.ret(0)
+                return
+            if pc == 0x4004bf86 and self.word(u.reg_read(UC_M68K_REG_A7) + 8) != 12:
+                self.ret(0)
+                return
+            if name in ('bitmap', 'blit'):
+                return
         if not name:
             return
         sp = u.reg_read(UC_M68K_REG_A7)
@@ -157,7 +172,7 @@ def test_sites(m, stock):
     shared = m.cs.get('core:core_global_has')
     for at, entry in ((0x4000d870, 'chorus_kit_entry'), (0x4000d94a, 'chorus_get_entry'),
                       (0x4000da32, 'chorus_set_entry'), (0x40042ce0, 'chorus_reverb_draw_entry'),
-                      (0x40041e7c, 'chorus_amp_entry')):
+                      (0x40041e5c, 'chorus_amp_entry')):
         target = ({0x4000d870: 'core:core_global_has', 0x4000d94a: 'core:core_global_get',
                    0x4000da32: 'core:core_global_set'}.get(at)) if shared else None
         assert m.read(at, 6) == struct.pack('>HI', 0x4ef9, m.cs[target] if target else m.sym[entry]), hex(at)
@@ -182,7 +197,7 @@ def test_install_refusal(core, bank):
     m.w(record + 0x24, 0x200)
     descriptor = m.read(record, 52)
     sites = ((0x4000d870, 8), (0x4000d94a, 10), (0x4000da32, 8),
-             (0x40042ce0, 8), (0x40041e7c, 10))
+             (0x40042ce0, 8), (0x40041e5c, 8))
     before = [(at, m.read(at, size)) for at, size in sites]
     m.w(W, 3); m.w(W + 4, m.cs['core:core_machine_ui_api'])
     assert m.call('chorus_ui_init', W) == 0
@@ -327,7 +342,7 @@ def test_values(m):
     for i, v in enumerate((0x100, 0x2000, 0x7f00, 0, 0x3000, 0x4000, 0)):
         assert m.call(0x4000da32, W, CHORUS_ID + i, v, 0, 0) == 0
     fx = KIT + 0xdce
-    assert m.half(fx) == 0x4332
+    assert m.half(fx) == 0xc000
     assert [m.half(fx + 2 * s) for s in SLOTS] == [0x8100, 0xa000, 0xff00, 0x8000, 0xb000, 0xc000, 0x8000]
     assert [m.call(0x4000d94a, W, CHORUS_ID + i) for i in range(7)] == [0x100, 0x2000, 0x7f00, 0, 0x3000, 0x4000, 0]
     assert m.call(0x4000da32, W, CHORUS_ID, 0x9000, 0, 0) == 0 and m.call(0x4000d94a, W, CHORUS_ID) == 0x7f00
@@ -336,7 +351,7 @@ def test_values(m):
     for at, cont in ((0x4000d94a, 0x4000d954), (0x4000da32, 0x4000da3a), (0x4000d870, 0x4000d878)):
         m.u.mem_write(SP, struct.pack('>4I', RET, W, 0x20, 0))
         m.u.reg_write(UC_M68K_REG_A7, SP)
-        m.u.emu_start(at, cont, count=100)
+        m.u.emu_start(at, cont, count=2000)
         assert m.u.reg_read(UC_M68K_REG_PC) == cont
     print('PASS: global value provider: defaults, set/get on the Kit\'s FX record, clamp, stock IDs pass through')
 
@@ -351,6 +366,212 @@ def test_codec(m):
     m.call(m.cs['core:core_fx_codec_notify'], 29, KIT + 0xdce, W + 0x4000, 0)              # failed decode: no change
     assert m.call(0x4000d94a, W, CHORUS_ID + 4) == 0x3000
     print('PASS: settings saved and loaded through the core\'s FX record codec notifications')
+
+
+def test_routing(m):
+    if m.word(m.cs['core:core_machine_host_api']) < 28:
+        return
+    for at in (0x41ba06cc, 0x41ba06f8):
+        assert struct.unpack('>4I', m.read(at, 16)) == (FX_SEND, 151, 152, 153)
+    assert m.word(0x41ba0724) == 154 and m.word(0x41ba07f4) == INPUT_SEND
+    assert m.half(0x4004c480) == 0x6712
+    kit(m)
+    assert m.call(0x4004bf86, VIEW, 12) == 0  # an unmarked Kit defaults to POST
+    # Supply the selected track and FX envelope mode at the view boundary.
+    # The stock AMP selector resolves slots 4..7 using the native layouts.
+    amp_view=VIEW+0x400
+    m.w(amp_view,0x401c9c3c)
+    m.w(amp_view+0x7c,W+0x5600)
+    m.w(amp_view+0x90,0)
+    m.w(W+0x5600,17)
+    def layout_sends(expected):
+        for mode in (0,0x200):
+            def view_inputs(u,pc,size,user):
+                if pc==0x4001ff74:
+                    m.ret(12)
+                if pc==0x40039160:
+                    assert m.word(u.reg_read(UC_M68K_REG_A7)+8)==156
+                    m.ret(mode)
+            hook=m.u.hook_add(UC_HOOK_CODE,view_inputs)
+            try:
+                assert [m.call(0x40041ae6,amp_view,knob) for knob in range(4,8)] == [expected,151,152,153]
+                draw_return = 0x40041e20
+                m.u.mem_write(SP,struct.pack('>3I',draw_return,amp_view,4))
+                m.u.reg_write(UC_M68K_REG_A7,SP)
+                m.u.emu_start(0x40041ae6,draw_return,count=1000)
+                drawn = m.u.reg_read(UC_M68K_REG_D0)
+                assert drawn == FX_SEND
+                assert m.string(m.call(0x40012b24,0,drawn)) == 'CHO'
+            finally:
+                m.u.hook_del(hook)
+        assert m.word(m.call(0x4007ba48,19)+24) == 154
+    for pressed, pre in ((0,0), (1,1), (0,1), (1,0), (0,0)):
+        m.routing_key = pressed
+        m.call(0x4004c594, VIEW, W)
+        assert m.call(0x4004bf86, VIEW, 12) == pre
+        layout_sends(0 if pre else FX_SEND)
+        if pre:
+            assert m.call(0x4000da32,W,FX_SEND,0x5000,0,0) == 0xffffffff
+            assert m.call(0x4000d94a,W,FX_SEND) == 0
+    del m.routing_key
+    for i, pid in enumerate((INPUT_SEND, FX_SEND)):
+        assert m.string(m.call(0x40012b24, 0, pid)) == 'CHO'
+        assert m.call(0x400a63e2, pid) == 0x4f8 + i
+        assert m.call(0x400a63c6, 0x4f8 + i) == pid
+        assert m.call(0x400a5ce4, pid) == (52, 54)[i]
+        assert m.call(0x4007ba2a, pid) == m.call(0x4007ba2a, (129, 151)[i])
+        # Native view callers should show the editable control without lock inversion.
+        for return_pc in (0x4003a3c4, 0x40041f0a):
+            m.u.mem_write(SP, struct.pack('>3I', return_pc, W, pid))
+            m.u.reg_write(UC_M68K_REG_A7, SP)
+            m.u.emu_start(0x4000d870, return_pc, count=2000)
+            assert m.u.reg_read(UC_M68K_REG_D0) == 0
+        assert m.call(0x4000da32, W, pid, 0x407f + 0x100 * i, 0, 0) == 0
+    m.call('chorus_toggle_route')
+    layout_sends(0)
+    assert m.call(0x4000da32,W,FX_SEND,0x7f00,0,0) == 0xffffffff
+    m.call('chorus_toggle_route')
+    layout_sends(FX_SEND)
+    assert m.call(0x4000d94a,W,FX_SEND) == 0x4100
+    raw = W + 0x3000
+    m.u.mem_write(raw, bytes(0x9c))
+    native_values = {35:0x7100, 38:0x5400, 40:0x6700, 63:0x5a00, 64:0x6e00, 66:0x5800}
+    for slot,raw_value in native_values.items():
+        m.u.mem_write(KIT+0xdce+2*slot,struct.pack('>H',raw_value))
+    m.call(0x400a6e0e, raw, KIT + 0xdce)
+    kit(m)
+    m.call(0x400a6da6, KIT + 0xdce, raw)
+    assert m.call(0x4004bf86, VIEW, 12) == 0
+    assert [m.call(0x4000d94a, W, p) for p in (INPUT_SEND, FX_SEND)] == [0x4000, 0x4100]
+    assert {slot:m.half(KIT+0xdce+2*slot) for slot in native_values} == native_values
+    m.u.mem_write(raw + 0x92, b'\x00\x00')
+    kit(m)
+    m.call(0x400a6da6, KIT + 0xdce, raw)
+    assert m.call(0x4004bf86, VIEW, 12) == 0  # missing/invalid routing extension
+    assert [m.call(0x4000d94a, W, p) for p in (INPUT_SEND, FX_SEND)] == [0,0]
+    m.call('chorus_toggle_route')
+    assert m.half(KIT+0xdce) == 0x8000  # explicit PRE with both sends at zero
+    m.call(0x400a6e0e,raw,KIT+0xdce)
+    assert struct.unpack('>3H',m.read(raw+0x8e,6)) == (0x4352,0,0xffff)
+    kit(m)
+    m.call(0x400a6da6,KIT+0xdce,raw)
+    assert m.call(0x4004bf86,VIEW,12) == 1
+    layout_sends(0)
+    print('PASS: TRIG 13 press/release, routing LED, FX and input layouts, native FX codec round trip')
+
+
+def test_routing_draw(m):
+    if m.word(m.cs['core:core_machine_host_api']) < 28:
+        return
+    kit(m)
+    m.native_routing_draw = True
+    pixels, arrow_data = W + 0x10000, W + 0x10400
+    # The boot UI normally constructs this stock up-arrow object.
+    m.u.mem_write(arrow_data, struct.pack('>5I', 0x80000000, 0xc0000000,
+                                          0xe0000000, 0xc0000000, 0x80000000))
+    m.call(0x400f72be, 0x444df958, 5, 3, arrow_data, arrow_data)
+    m.call(0x400f72be, FRAME, 128, 64, pixels, 0)
+    frame = (
+        '.###########.',
+        '#...........#',
+        '#.....#.....#',
+        '#.....#.....#',
+        '#....#.#....#',
+        '#....#.#....#',
+        '#...#...#...#',
+        '#...#...#...#',
+        '#..#.....#..#',
+        '#..#.....#..#',
+        '#..#######..#',
+        '#...........#',
+        '.###########.',
+    )
+    blank = '.' * 13
+    arrow = ('......#......', '.....###.....', '....#####....')
+    invert = str.maketrans('.#', '#.')
+    negative = tuple(row[0] + row[1:-1].translate(invert) + row[-1] for row in frame[1:-1])
+    for mode, expected in ((0, (blank,)*3 + frame), (1, arrow + (frame[0],) + negative + (frame[-1],))):
+        assert m.call(0x4004bf86, VIEW, 12) == mode
+        m.u.mem_write(pixels, bytes(1024))
+        m.call(0x4004c0da, VIEW, FRAME)
+        columns = struct.unpack('>256I', m.read(pixels, 1024))
+        actual = tuple(''.join('#' if columns[2*x] & (1 << (31-y)) else '.'
+                               for x in range(65, 78)) for y in range(26, 10, -1))
+        assert actual == expected, '\n' + '\n'.join(actual)
+        m.call('chorus_toggle_route')
+    del m.native_routing_draw
+    print('PASS: real routing renderer, hollow triangle, stock border, inversion and joined stock arrow')
+
+
+def test_routing_power_cycle(core, bank):
+    m = Machine(core, bank)
+    m.native_strings = True
+    init(m)
+    if m.word(m.cs['core:core_machine_host_api']) < 28:
+        return
+    kit_number = 7
+    live = 0x41ad6134 + 0x1618 * kit_number
+    fx = live + 0xdce
+    app, vectors = 0x45500000, 0x45000000
+    active = app + 0x130
+    array, single = 0x45001000, 0x45100000
+    mirrors = (array + 0x1600 * kit_number, single)
+    job_buffer = W + 0x10800
+    m.w(0x444e23f4, app)
+    m.w(app, 0x401c5708)
+    m.w(active, 0x401c3694)
+    m.w(active + 0x10, 0x41ad6134)
+    m.w(active + 0x44, kit_number)
+    for offset, entry, destination in ((0x20, vectors, array), (0x2c, vectors+4, single)):
+        m.w(active + offset, entry)
+        m.w(active + offset + 4, entry + 4)
+        m.w(entry, destination)
+    jobs = []
+
+    def task_queue(u, pc, size, _):
+        if pc == 0x4016ec18:
+            m.ret(W + 0x10700)
+        elif pc == 0x400bdc48:
+            closure = m.word(u.reg_read(UC_M68K_REG_A7) + 12)
+            jobs.append((m.word(closure + 12), m.read(m.word(closure), 12)))
+            m.ret()
+        elif pc in (0x4016dc10, 0x40171eda):
+            m.ret()
+
+    m.u.hook_add(UC_HOOK_CODE, task_queue)
+    m.call(0x400b3384, live, sr=0x2000)
+    m.w(0x800030b8, live)
+    playing = W + 0x11000
+    m.w(0x800030bc, playing)
+    assert m.call(0x4004bf86, VIEW, 12) == 0  # fresh Kit
+    m.u.mem_write(fx, b'\x43\x32')
+    m.u.mem_write(fx + 2*SLOTS[0], b'\x91\x00')
+    assert m.call(0x4004bf86, VIEW, 12) == 0  # legacy parameters with no explicit route
+    assert m.call('chorus_param_get', W, CHORUS_ID) == 0x1100
+    m.routing_key = 1
+    for pre in (1, 0):
+        m.call(0x4004c594, VIEW, W, sr=0x2000)
+        assert m.half(fx) == m.half(playing) == (0x8000 if pre else 0xc000)
+        assert len(jobs) == 2, 'TRIG 13 must queue both native Kit mirrors'
+        for callback, job in jobs:
+            assert callback in (0x4000ea98, 0x4000eac8)
+            m.u.mem_write(job_buffer, job)
+            m.w(job_buffer + 16, job_buffer)
+            assert m.call(callback, job_buffer + 16, sr=0x2000) == 1
+        jobs.clear()
+        boot = Machine(core, bank)
+        boot.native_strings = True
+        init(boot)
+        boot.w(0x800030b8, live)
+        for slot in mirrors:
+            serialized = m.read(slot, 0x1600)
+            route = 0 if pre else 0x4000
+            assert struct.unpack_from('>3H', serialized, 0xd10) == (0x4352, route, route ^ 0xffff)
+            boot.u.mem_write(slot, serialized)
+            assert boot.call(0x400a78a0, live, slot, sr=0x2000) & 255
+            assert boot.call(0x4004bf86, VIEW, 12) == pre
+            assert boot.call('chorus_param_get', W, CHORUS_ID) == 0x1100
+    print('PASS: TRIG 13 through native KitActive, both mirror jobs, and a fresh Kit decoder in PRE and POST')
 
 
 def test_pages(m):
@@ -378,25 +599,45 @@ def test_pages(m):
 
 
 def test_amp(m, stock):
-    # D1's upper bytes are zero here in the native code: CMP.L compares all of it
     stops = (0x40041ec8, 0x40041ede, 0x40041ee2)
-    for a6, target in ((74, 0x40041ec8), (SEND, 0x40041ede), (78, 0x40041ee2), (81, 0x40041ee2), (0, 0x40041ee2)):
+    for pid, patched, original in ((74, 0x40041ec8, 0x40041ec8),
+                                   (SEND, 0x40041ede, 0x40041ee2),
+                                   (FX_SEND, 0x40041ede, 0x40041ee2),
+                                   (151, 0x40041ede, 0x40041ede),
+                                   (154, 0x40041ede, 0x40041ede)):
         reached = []
         for c in (m, stock):
             hook = c.u.hook_add(UC_HOOK_CODE, lambda u, pc, n, _: pc in stops and (reached.append(pc), u.emu_stop()))
-            c.u.reg_write(UC_M68K_REG_A6, a6)
-            c.u.reg_write(UC_M68K_REG_D1, 0)
-            c.u.emu_start(0x40041e7c, RET, count=20)
+            c.u.reg_write(UC_M68K_REG_A6, pid)
+            c.u.reg_write(UC_M68K_REG_D0, 0x6100)
+            c.u.emu_start(0x40041e5c, RET, count=40)
             c.u.hook_del(hook)
-            assert c.u.reg_read(UC_M68K_REG_D1) == 74
-        expect = [target, 0x40041ee2 if a6 == SEND else target]             # stock: CHO falls to the others
-        assert reached == expect, (a6, [hex(x) for x in reached])
-    print('PASS: AMP drawing: HOLD and the other controls as stock, CHO on the send controls\' branch')
-
+            assert c.u.reg_read(UC_M68K_REG_D4) == 0x6100
+        assert reached == [patched, original], (pid, [hex(x) for x in reached])
+    print("PASS: native AMP classifies track and FX TRK CHO as sends before drawing")
 
 def test_dials(m):
+    # The disabled FX send still draws its own silhouette instead of the
+    # empty-slot rectangle, independent of the retained send level.
+    kit(m)
+    m.call('chorus_toggle_route')  # PRE
+    dotted = m.sym['chorus_cone_disabled_bits']
+    empty = m.sym['chorus_cone_bits']
+    masked = struct.unpack('>19I',m.read(dotted,76))
+    outline = struct.unpack('>19I',m.read(empty,76))
+    for x,(actual,original) in enumerate(zip(masked,outline)):
+        keep = sum(1<<(31-y) for y in range(1,16,2) if y!=1 or x%2==0)
+        assert actual == original & keep
+    for level in (0,0x7f00):
+        m.log.clear()
+        m.call(0x40011e74,W,FX_SEND,level,1,2,FRAME,10,20)
+        assert [x[0] for x in m.log] == ['bitmap','blit']
+        assert m.log[0][1][1:4] == (19,17,dotted)
+        assert m.log[1][1][2:4] == (10,20)
+    m.call('chorus_toggle_route')
     for pid, kind, last in ((CHORUS_ID + 2, 'chorus_hpf_bits', 10), (CHORUS_ID + 3, 'chorus_width_bits', 4),
-                            (SEND, 'chorus_cone_bits', 14)):
+                            (SEND, 'chorus_cone_bits', 14), (INPUT_SEND, 'chorus_cone_bits', 14),
+                            (FX_SEND, 'chorus_cone_bits', 14)):
         m.log.clear()
         m.call(0x40011e74, W, pid, 0x7f00, 1, 2, FRAME, 10, 20)
         (b, bargs), (c, cargs) = m.log
@@ -426,6 +667,9 @@ def main():
     test_popup_labels(m, stock)
     test_values(m)
     test_codec(m)
+    test_routing(m)
+    test_routing_draw(m)
+    test_routing_power_cycle(a.core, a.bank)
     test_pages(m)
     test_amp(m, stock)
     test_dials(m)

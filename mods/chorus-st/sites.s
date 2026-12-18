@@ -5,6 +5,7 @@
 | draw override would let these move into the core.
         .text
         .set CHORUS_ID,0x403                    | ids.h
+        .set CHORUS_FX_SEND,0x412
         .globl chorus_kit_entry,chorus_get_entry,chorus_set_entry
         .globl chorus_reverb_draw_entry,chorus_amp_entry
 
@@ -56,17 +57,73 @@ chorus_reverb_draw_entry:
 1:      .byte 0x4f,0xef,0xff,0xa0,0x48,0xd7,0x7c,0xfc
         jmp 0x40042ce8
 
-| 40041e7c, inside AMP's control drawing (A6 = the parameter): HOLD (74)
-| keeps its branch, the CHO send (72) takes the send controls' (V55).
+| AMP's draw classifies the ID in A6 before calling the native dial.
+| Both CHO controls take the send branch, regardless of the native ID ranges.
 chorus_amp_entry:
-        move.b #74,%d1
-        cmp.l %a6,%d1
-        beq.s 1f
+        moveq #85,%d1
+        move.l %d0,%d4
         cmpa.l #72,%a6
+        beq.s 1f
+        cmpa.l #CHORUS_FX_SEND,%a6
+        beq.s 1f
+        cmp.l %a6,%d1
+        blt.s 2f
+        jmp 0x40041e64
+1:      jmp 0x40041ede
+2:      jmp 0x40041e94
+
+| The AMP selector returns the control for both the draw loop and encoder.
+| The draw loop keeps the FX TRK CHO ID for its label and disabled dial.
+        .globl chorus_amp_parameter_entry
+chorus_amp_parameter_entry:
+        move.l 8(%sp),-(%sp)
+        move.l 8(%sp),-(%sp)
+        bsr.s 2f
+        addq.l #8,%sp
+        cmpi.l #CHORUS_FX_SEND,%d0
+        beq.s 1f
+        rts
+1:      move.l (%sp),%d1
+        cmpi.l #0x40041e20,%d1          | AMP draw's native selector call
+        bne.s 3f
+        rts
+3:      jmp chorus_fx_amp_parameter
+2:      .byte 0x4f,0xef,0xff,0xe8,0x48,0xd7,0x0c,0x1c
+        jmp 0x40041aee
+
+| PrePostRoutingMenuView, OS 1.42. Slot 12 is TRIG 13. The routing
+| getter also drives the stock arrows and LED colors.
+        .globl chorus_route_get_entry,chorus_route_draw_entry,chorus_route_key_entry
+chorus_route_get_entry:
+        moveq #12,%d0
+        cmp.l 8(%sp),%d0
+        beq.s 1f
+        lea -16(%sp),%sp
+        movem.l %d2-%d4/%a2,(%sp)
+        jmp 0x4004bf8e                  | includes the core's track-owner hook
+1:      jmp chorus_route_pre
+
+chorus_route_draw_entry:
+        move.l %d6,-(%sp)              | y
+        move.l %fp,-(%sp)              | x
+        move.l %d2,-(%sp)              | frame
+        jsr chorus_route_draw
+        lea 12(%sp),%sp
+        jmp 0x4004c2aa                  | stock routing indicator
+
+chorus_route_key_entry:
+        moveq #36,%d1
+        cmp.l %d0,%d1
+        bne.s 1f
+        move.l %d2,-(%sp)
+        jsr 0x400f9830                  | native key-down check
+        addq.l #4,%sp
+        tst.b %d0
         beq.s 2f
-        jmp 0x40041ee2
-1:      jmp 0x40041ec8
-2:      jmp 0x40041ede
+        jsr chorus_toggle_route
+        jmp 0x4004c766                  | stock redraw
+1:      jmp 0x4004c5ea
+2:      jmp 0x4004c80a
 
 | Installation: IRQ exclusion, one code word written with its D-cache line
 | pushed, then the I-cache and branch cache invalidated with the native MAIN

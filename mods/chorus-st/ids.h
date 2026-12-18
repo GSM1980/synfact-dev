@@ -9,6 +9,11 @@
 #define CHORUS_ID 0x403u    /* engine: DPTH SPD HPF WDTH DEL REV VOL */
 #define CHORUS_UI 0x4eau    /* UI, same order */
 #define CHORUS_SEND 72u     /* the Sound's dormant Digitone chorus send (AMP) */
+#define CHORUS_INPUT_SEND 0x411u
+#define CHORUS_FX_SEND 0x412u
+#define CHORUS_INPUT_UI 0x4f8u
+#define CHORUS_FX_UI 0x4f9u
+#define CHORUS_ROUTE_POST 0x4000u
 #define CHORUS_SEND_SHORT "CHO"
 #define CHORUS_SEND_LONG "Chorus Send"
 #endif

@@ -69,7 +69,9 @@ and `memcpy` calls, which the freestanding core does not have).
 - Files: `sample-pool.c`, `hzfs.c`, `files.c`, `smz.c`, `storage.c`,
   `machine-boot.c`, `high-storage.c`, `boot-preimages.c`, `preferences.c`,
   `factory-erase.c` (2.10: the factory erase, a storage transaction),
-  `data-objects.c` (2.18),
+  `data-objects.c` (2.17), `kit-meta.c` (2.17: kit load, save and copy
+  notifications, task-only; it brings MAIN's decompression margin from 4,057
+  to 4,375 bytes with host API 29 and core 2.16.1/2.16.2 together),
   `modules.c` (2.12.3, bind, startup and native interest changes),
   and `pitch.c` (2.13: the pitch subscriber registry and task controls).
   `preferences.c` is a storage transaction; its public encoder/task entry
@@ -165,7 +167,7 @@ or after Chorus, without it). See [livemute-st](../mods/livemute-st/README.md).
 Optional Microtune (core 2.13+) goes before the three MAIN optimization
 modules. Append `--module mods/microtune-st` there to build it into the bank.
 
-Optional 128 steps (core 2.19+): append `--module mods/seq128-st` after
+Optional 128 steps (core 2.17+): append `--module mods/seq128-st` after
 Microtune (or where Microtune goes), before the three MAIN optimization
 modules. The builder adds its services, `state-st` and `seqstep-st`, before
 it when no earlier module brought them. See
