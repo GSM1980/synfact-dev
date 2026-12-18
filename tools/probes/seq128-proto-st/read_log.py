@@ -91,6 +91,20 @@ def describe(tag, a, b, x, y, z):
         if a:
             return f'slot read into {x:08x}: prints taken (pattern 1 {y:08x}, pattern 9 {z:08x})'
         return f'slot read into {x:08x}: NOT A PROJECT CONTAINER, no prints'
+    if tag == 14:
+        part = 'info' if b == 0xFFFF else f'part {b}'
+        if x == 0xFFFFFFFF:
+            return f'import route slot {slot(a)} {part}: REFUSED (store {y}, busy {z})'
+        return (f'import route slot {slot(a)} {part}: block/had {x}, open {y & 1} done {(y >> 1) & 1} '
+                f'import slot {slot(y >> 8)}, bytes {z & 0xFFFF} capacity {z >> 16}')
+    if tag == 15:
+        what = {0: 'ok', 1: 'COMMIT FAILED', 8: 'REFUSED: store busy', 9: 'REFUSED: no import open for it'}.get(y, y)
+        return f'import written slot {slot(a)} part {b}: {x} bytes -> {what} ({z:08x})'
+    if tag == 16:
+        why = {0: 'committed', 1: 'header length', 2: 'header unreadable', 3: 'header invalid',
+               4: 'too many parts', 5: 'a part missing or of the wrong length', 6: 'a record invalid',
+               7: 'catalog write failed'}.get(a, a)
+        return f'import commit: {why} ({b} {x:08x} {y:08x} {z:08x})'
     return f'tag {tag}: {a} {b} {x:08x} {y:08x} {z:08x}'
 
 

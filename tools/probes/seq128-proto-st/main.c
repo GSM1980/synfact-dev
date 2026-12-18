@@ -468,7 +468,7 @@ static void dlog(u32 tag,u32 a,u32 b,u32 x,u32 y,u32 z)
     e=&dlog_buf.e[dlog_buf.count%LOG_N];
     e->tag=(u8)tag;e->a=(u8)a;e->b=(u16)b;e->x=x;e->y=y;e->z=z;dlog_buf.count++;
 }
-enum {L_QUERY=1,L_SAVE,L_SAVE_REC,L_SAVE_END,L_LOAD,L_LOAD_REC,L_LOAD_END,L_IMAGE,L_NEW,L_PENDING,L_DROP,L_COPY,L_READ};
+enum {L_QUERY=1,L_SAVE,L_SAVE_REC,L_SAVE_END,L_LOAD,L_LOAD_REC,L_LOAD_END,L_IMAGE,L_NEW,L_PENDING,L_DROP,L_COPY,L_READ,L_IN_ROUTE,L_IN_WRITTEN,L_IN_COMMIT};
 #define ENCODED(k) (img_now+0x200u+0x5c00u*(k))
 #define ENCODED_SIZE 0x5c00u
 #define PARAMS(t) ((const u32 *)((t)==12u?0x40234118u:0x40234344u))
@@ -1674,7 +1674,7 @@ static int x_route(const char *path,struct st_data_object *o)
     {const char *a=path,*b="/seq128-log";while(*b && *a==*b){a++;b++;}
      if(!*a && !*b){o->kind=ST_DATA_RAM;o->address=(u32)&dlog_buf;o->bytes=sizeof dlog_buf;o->id=ID_LOG;return 1;}}
     if(!slot_part(path,"/seq128/",&slot,&part) && !(in=slot_part(path,"/seq128-in/",&slot,&part)))return 0;
-    if(store!=STORE_OURS || !take())return 1;   /* claimed, nothing: refused */
+    if(store!=STORE_OURS || !take()){if(in)dlog(L_IN_ROUTE,slot,part,NONE32,store,held);return 1;}   /* claimed, nothing: refused */
     have=file_head(slot);
     if(in && part==NONE32){             /* an import starts */
         imp.open=1;imp.done=0;imp.slot=slot;
@@ -1697,6 +1697,7 @@ static int x_route(const char *path,struct st_data_object *o)
             o->capacity=imp.open?(part?CHUNK:BYTES(struct fhead)):0u;o->id=ID_IN|slot<<8|part;
         }
     }
+    if(in)dlog(L_IN_ROUTE,slot,part,part==NONE32?(u32)have:(u32)imp.blk[part<MAX_BLOCKS?part:0],imp.open|imp.done<<1|imp.slot<<8,o->bytes|o->capacity<<16);
     give();return 1;
 }
 /* The working table's records that were the slot's file go to the working
@@ -1712,30 +1713,37 @@ static void detach_base(void)
 static int import_commit(void)
 {
     struct cat *c=(struct cat *)CATBUF;struct fhead *h=(struct fhead *)HEADBUF;u32 n,i,k;
-    if(imp.len[0]!=BYTES(struct fhead) || card_read(BLK(imp.blk[0]),BYTES(struct fhead),HEADBUF))return 0;
-    if(h->magic!=FILE_MAGIC || h->version!=2u || h->size!=sizeof *h || h->slot!=imp.slot || sum(h,&h->crc)!=h->crc)return 0;
+    if(imp.len[0]!=BYTES(struct fhead)){dlog(L_IN_COMMIT,1,0,imp.len[0],BYTES(struct fhead),0);return 0;}
+    if(card_read(BLK(imp.blk[0]),BYTES(struct fhead),HEADBUF)){dlog(L_IN_COMMIT,2,0,imp.blk[0],0,0);return 0;}
+    if(h->magic!=FILE_MAGIC || h->version!=2u || h->size!=sizeof *h || h->slot!=imp.slot || sum(h,&h->crc)!=h->crc){
+        dlog(L_IN_COMMIT,3,h->slot,h->magic,h->size|h->version<<16,h->crc^sum(h,&h->crc));return 0;
+    }
     n=(h->bytes+CHUNK-1u)/CHUNK;
-    if(1u+n>MAX_BLOCKS)return 0;
-    for(i=1;i<=n;i++)if(imp.blk[i]==NO_BLOCK || imp.len[i]!=part_size(i,h))return 0;
+    if(1u+n>MAX_BLOCKS){dlog(L_IN_COMMIT,4,0,n,0,0);return 0;}
+    for(i=1;i<=n;i++)if(imp.blk[i]==NO_BLOCK || imp.len[i]!=part_size(i,h)){dlog(L_IN_COMMIT,5,i,imp.blk[i],imp.len[i],part_size(i,h));return 0;}
     for(i=0;i<=n;i++)fblk[i]=imp.blk[i];
-    for(k=0;k<128;k++)if(h->len[k] && !file_rec_to(k,PACKED))return 0;
+    for(k=0;k<128;k++)if(h->len[k] && !file_rec_to(k,PACKED)){dlog(L_IN_COMMIT,6,k,h->off[k],h->len[k],h->rcrc[k]);return 0;}
     if(imp.slot==base_slot)detach_base();
     for(i=0;i<n;i++)c->next[fblk[i]]=fblk[i+1u];
     c->next[fblk[n]]=END_OF_FILE;
     c->ent[imp.slot].start=fblk[0];c->ent[imp.slot].blocks=(u16)(1u+n);
     c->ent[imp.slot].seq=h->seq;c->ent[imp.slot].bytes=h->bytes;
-    if(cat_write()){file_error=3;return 0;}
+    if(cat_write()){file_error=3;dlog(L_IN_COMMIT,7,0,0,0,0);return 0;}
     imp.open=0;imp.done=1;file_imports++;
+    dlog(L_IN_COMMIT,0,imp.slot,h->seq,h->count,h->bytes);
     return 1;
 }
 static int x_written(unsigned int id,unsigned int bytes)
 {
     u32 slot=(id>>8)&255u,part=id&255u,ok;
-    if((id&0xffff0000u)!=ID_IN || !imp.open || slot!=imp.slot || part>=MAX_BLOCKS || imp.blk[part]==NO_BLOCK)return 1;
+    if((id&0xffff0000u)!=ID_IN || !imp.open || slot!=imp.slot || part>=MAX_BLOCKS || imp.blk[part]==NO_BLOCK){
+        dlog(L_IN_WRITTEN,slot,part,bytes,9,imp.open|imp.slot<<8);return 1;
+    }
     imp.len[part]=bytes;
-    if(part)return 0;
-    if(!take())return 1;
+    if(part){dlog(L_IN_WRITTEN,slot,part,bytes,0,imp.blk[part]);return 0;}
+    if(!take()){dlog(L_IN_WRITTEN,slot,part,bytes,8,held);return 1;}
     busy++;ok=import_commit();busy--;
+    dlog(L_IN_WRITTEN,slot,part,bytes,ok?0u:1u,imp.blk[0]);
     give();return !ok;
 }
 static const struct st_data_provider x_provider={x_route,x_written};
