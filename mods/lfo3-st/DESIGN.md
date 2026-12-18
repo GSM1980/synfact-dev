@@ -1,6 +1,8 @@
 # LFO3 port to elekloader (working design, 2026-10-28)
 
-Desktop OS 1.42 release: **2.0.0**, core **2.9 / host API 20**.
+Desktop OS 1.42 release: **2.0.1**, core **2.9 / host API 20**.
+2.0.1: the TRIG page clipboard (TRIG + REC/STOP) acts only on POLY's and
+ARP's pages, never on ACID GEN's.
 The descriptor only enables the optional LFO feature. The established
 metadata and lock backend is now the automatically included internal
 `state-st` service, so ARP and Playhead do not require the third LFO.
