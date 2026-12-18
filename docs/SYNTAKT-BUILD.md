@@ -165,6 +165,12 @@ or after Chorus, without it). See [livemute-st](../mods/livemute-st/README.md).
 Optional Microtune (core 2.13+) goes before the three MAIN optimization
 modules. Append `--module mods/microtune-st` there to build it into the bank.
 
+Optional 128 steps (core 2.19+): append `--module mods/seq128-st` after
+Microtune (or where Microtune goes), before the three MAIN optimization
+modules. The builder adds its services, `state-st` and `seqstep-st`, before
+it when no earlier module brought them. See
+[128 steps](../mods/seq128-st/README.md).
+
 Optional Performance FX (core 2.15+): add `--module mods/perffx-st` before the
 other global UI modules so its active page receives A–G and NO first. This
 one entry includes the trig-key effects, MASHUP and Beat Repeat's ring.

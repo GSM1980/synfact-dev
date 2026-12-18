@@ -1,4 +1,4 @@
-"""The 128-step prototype in Unicorn, over the stock OS 1.42 MAIN.
+"""The 128-step tracks (mods/seq128-st) in Unicorn, over the stock OS 1.42 MAIN.
 
 Builds main.c and sites.s, with the step service it shares with Playhead
 (mods/seqstep-st), at a fixed address, with the firmware's UI
@@ -16,7 +16,7 @@ stock image only sees steps 1..64 (the track mirror, the lane update, the
 compress, the encode, the decode); every pattern keeps its steps 65..128
 across pattern changes and lengths back to 64.
 
-    python tools/probes/seq128-proto-st/test_proto_emu.py --stock <Syntakt OS 1.42 .syx>
+    python tests/test_st_seq128_emu.py --stock <Syntakt OS 1.42 .syx>
 
 $SGDK_BIN must hold SGDK 2.11's m68k toolchain (docs/SYNTAKT-BUILD.md).
 """
@@ -28,8 +28,8 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
-HERE = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+HERE = ROOT / 'mods/seq128-st'
 sys.path.insert(0, str(ROOT))
 from elekloader import syx  # noqa: E402
 from elekloader.devices.syntakt import DEVICE  # noqa: E402
@@ -1859,7 +1859,7 @@ def main():
     copy_tests(p, symbols)
     lfo_lane_tests(p, symbols)
     pattern_mode_tests(p, symbols, f)
-    print('PASS: 128-step prototype 0.29: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
+    print('PASS: 128 steps (seq128-st) 1.0.0: automatic sites, refusals, length, halves, swaps, PAGE, LEDs, '
           'stock image guards, records across patterns, Playhead orders over 128 steps through the step service, '
           'records (columns, room), the store (scan, foreign data, 0.9 zone), the working copy at power-off, '
           'while running and at boot (CRC, A/B, cuts, budget, drain), the project files (catalog, chained free blocks, '

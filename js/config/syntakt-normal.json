@@ -107,6 +107,15 @@
       "kind": "module"
     },
     {
+      "id": "seq128-st",
+      "path": "mods/seq128-st",
+      "kind": "module",
+      "requires": [
+        "state-st",
+        "seqstep-st"
+      ]
+    },
+    {
       "id": "mix-fast-st",
       "path": "mods/mix-fast-st",
       "kind": "module",

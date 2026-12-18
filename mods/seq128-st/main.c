@@ -1,14 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * 128-step editing prototype (test only, never in a release bank). OS 1.42.
+ * 128 steps (seq128-st). OS 1.42, core 2.19 (host API 30).
  *
- * Steps 3 and 4a of the work order in docs/SEQ-128-STEPS-FEASIBILITY.md,
- * with no setting: with the module in the bank, a track of the playing
- * pattern can be 65..128 steps long, set in the scale menu, and its steps
- * 65..128 are edited on pages 5..8 with the stock editor. Every pattern keeps
- * its own steps 65..128 in MAIN DDR across pattern changes; nothing is saved
- * to the eMMC yet (step 4b), so they are lost when the unit is switched off.
- * The stock image (what the stock keeps and saves) only ever holds steps
- * 1..64.
+ * With no setting: with the module in the bank, a track can be 65..128 steps
+ * long, set in the scale menu, and its steps 65..128 are edited on pages
+ * 5..8 with the stock editor. Every pattern keeps its own steps 65..128 in
+ * MAIN DDR, in a working copy on the eMMC written at power-off, and in a file
+ * per project (README.md; the design and its measurements are in
+ * docs/SEQ-128-STEPS-FEASIBILITY.md). The stock image (what the stock keeps
+ * and saves) only ever holds steps 1..64.
  *
  * Halves. Steps 1..64 of a track are half 0, steps 65..128 half 1. Each half
  * is a whole pattern's worth of the track (its step arrays and its lock
@@ -449,7 +448,7 @@ static u32 saved_image;
 static u32 load_print[128],load_print_ok;
 void seq128_load_seen(u32 image);
 /* ---- a log of the project events, read at /seq128-log (0.26, a
- * diagnostic: tools/probes/seq128-proto-st/read_log.py) ----
+ * diagnostic: tools/seq128_log.py) ----
  * 128 entries in a ring: the events as they come, and what the save, the
  * load and the project manager did with each slot's file. */
 #define LOG_MAGIC 0x5331324cu           /* "S12L" */

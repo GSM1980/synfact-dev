@@ -3,7 +3,7 @@ the unit and print it, oldest first.
 
 A diagnostic for the user to run; it only reads. Run from the repository root:
 
-    python tools/probes/seq128-proto-st/read_log.py [--port Syntakt] [--out log.bin]
+    python tools/seq128_log.py [--port Syntakt] [--out log.bin]
 
 Each line: the entry's number, what it is, and its values. Slots are shown
 1..128 as on the unit (the file keeps them 0..127).
@@ -13,7 +13,7 @@ import struct
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from elekloader.sdk.syntakt.data_rpc import DataClient, MidiTransport, be32, object_unpack, u32  # noqa: E402
 
 ID_LOG = 0x53130000

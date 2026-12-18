@@ -36,7 +36,7 @@ bytes)` comes after a successful write of that object and may fail the
 close. Both run in the Data transfer's task, not the UI's: guard the state
 they share with the UI. The core checks the zone, the header (type 8, the
 id) and the length; a claimed path with nothing to read or write is refused.
-The 128-step prototype (`tools/probes/seq128-proto-st`) is the first user.
+The 128-step tracks (`mods/seq128-st`) are the first user.
 
 ## Syntakt core 2.15: USB SRAM state
 

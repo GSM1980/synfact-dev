@@ -1,19 +1,36 @@
-# 128-step editing prototype (seq128-proto-st)
+# 128 steps (seq128-st)
 
-Test only: never in a release bank. OS 1.42, core 2.17.
+OS 1.42, core 2.19 (host API 30). Needs the internal services `state-st`
+1.1 and `seqstep-st`, which the bank builder adds before it.
 
-Steps 3 and 4 of the work order in
-[docs/SEQ-128-STEPS-FEASIBILITY.md](../../../docs/SEQ-128-STEPS-FEASIBILITY.md).
-There is no setting: with the module in the bank, a track of the playing
-pattern can be 65..128 steps long, and its steps 65..128 are edited on pages
-5..8 with the stock editor. Every pattern keeps its own steps 65..128 in RAM
-across pattern changes, in a working copy on the eMMC that the power-off
-writes after the stock's own state (step 4b), so a power-off without saving
-keeps them as the stock keeps steps 1..64, and in a file per project, saved
-and loaded with the project (step 4c, core 2.17). Nothing is capped below
-the stock: every track of all 128 patterns, the FX track too (13 tracks),
-may be 128 steps long. The stock
-keeps and saves steps 1..64 as always.
+Tracks up to 128 steps, with no setting: with the module in the bank a
+track (or a pattern, in pattern scale mode) goes on past 64 in the scale
+menu, and its steps 65..128 are edited on pages 5..8 with the stock editor.
+Without the module, or before a track goes past 64, everything is the
+stock's. Every track of all 128 patterns, the FX track too (13 tracks), may
+be 128 steps long.
+
+- **Pages 5..8** with the stock editor: PAGE, PAGE + TRIG 1..8, the page
+  LEDs (page 5 lights like page 1; the PAGE key's LED white while steps
+  65..128 play, red in grid recording on pages 5..8).
+- **Page loop over 8 pages** (PAGE + TRIG 9..16), kept with the pattern.
+- **Live recording**, **copy, paste and clear of whole patterns** (undo
+  too), **LFO3 and ARP lanes** in steps 65..128, POLY's recorded chords
+  (POLY 1.11.3), Playhead's orders over the whole length.
+- **158 parameter lanes per 64 steps** (the stock keeps 79 per pattern).
+- **Kept**: in RAM across pattern changes, in a working copy on the eMMC
+  written at power-off (a power-off without saving keeps them as the stock
+  keeps steps 1..64), and in a file per project, saved and loaded with the
+  project, copied or dropped with the project manager's paste, clear and
+  delete, found again when the web Transfer moves, copies or swaps a
+  project, and carried by the web Transfer in the project's `.stprj`.
+- **MAIN CPU**: no measurable change (device-confirmed).
+
+The stock keeps and saves steps 1..64 as always: a project opened on the
+stock OS, or without the module, plays its tracks at 64 steps. The design
+and its measurements are in
+[docs/SEQ-128-STEPS-FEASIBILITY.md](../../docs/SEQ-128-STEPS-FEASIBILITY.md);
+version numbers 0.x below are the prototype's, before 1.0.0.
 
 **158 lanes per 64 steps (0.12, state-st 1.1).** A lane is one parameter of
 one track locked over 64 steps; the stock keeps 79 per pattern (its saved
@@ -276,7 +293,8 @@ The stock image only ever holds steps 1..64:
 - a diagnostic log (0.26): the project events and what the save, the load
   and the project manager did with each slot's file, the last 128 entries,
   read only at `/seq128-log` (a RAM Data object in high RAM, BUF+3E000h).
-  `read_log.py` reads and prints it from the unit.
+  `tools/seq128_log.py` reads and prints it from the unit (Data protocol,
+  read only; the user runs it).
 
 ## Copy, paste and clear of whole patterns (0.16)
 
@@ -395,7 +413,7 @@ as a pattern of its own, so S's store holds the lanes of the second halves:
 ## Test
 
 ```
-python tools/probes/seq128-proto-st/test_proto_emu.py --stock <Syntakt OS 1.42 .syx>
+python tests/test_st_seq128_emu.py --stock <Syntakt OS 1.42 .syx>
 ```
 
 `$SGDK_BIN` must point to SGDK 2.11's m68k toolchain. The test runs the sites
@@ -430,7 +448,9 @@ callees answered by Python. It checks:
 - the project files: catalog (its chains checked), chained free blocks
   (free space in pieces; the file before kept until the catalog names the
   new one), save, load, NEW PROJECT, changed patterns, a
-  torn header, no room.
+  torn header, no room; a project moved, swapped or copied with no event
+  (the newest file with its prints, orphans, the oldest orphan going for
+  room) and catalog version 2 read once as version 3.
 - 158 lanes: the stock compress keeps `lfo3_native_keep` lanes (79, 77),
   the record the 41 past them, exactly, and puts them back; past 158 it
   stops; a full block's lane update is kept while 158 or fewer, refused

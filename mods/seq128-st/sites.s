@@ -1,5 +1,5 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
-| 128-step editing prototype, OS 1.42 (docs/SEQ-128-STEPS-FEASIBILITY.md).
+| 128 steps (seq128-st), OS 1.42 (README.md; docs/SEQ-128-STEPS-FEASIBILITY.md).
 |
 | A track of the pattern st_steps_pattern whose st_steps_len[t] is set counts
 | 0..len-1 instead of 0..63. Each of its halves (steps 1..64 = half 0,

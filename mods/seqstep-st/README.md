@@ -36,4 +36,4 @@ each site's stock words and the CRC of the code around them, and refuses
 its registers.
 
 Clients: Playhead (`mods/playhead-st`, the step orders) and the 128-step
-prototype (`tools/probes/seq128-proto-st`, the second halves).
+tracks (`mods/seq128-st`, the second halves).

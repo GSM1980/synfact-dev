@@ -406,6 +406,11 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
                 run('SP GRAIN SYN pages (Unicorn)',[unicorn_python,'-B','tests/test_grain_st_page_emu.py',
                     '--stock',os.environ['SYNTAKT_STOCK'],'--bank',out/'synfact-machines.smz4','--out',out/'grain-pages'])
             else:skipped.append('SP GRAIN SYN pages: set SYNTAKT_STOCK')
+        if 'seq128_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            if os.environ.get('SYNTAKT_STOCK') and os.environ.get('SGDK_BIN'):
+                run('128 steps (Unicorn)',[unicorn_python,'-B','tests/test_st_seq128_emu.py',
+                    '--stock',os.environ['SYNTAKT_STOCK'],'--sgdk',os.environ['SGDK_BIN']])
+            else:skipped.append('128 steps: set SYNTAKT_STOCK and SGDK_BIN')
         if 'poly_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
             run('POLY UNISON SPREAD publication (Unicorn)',[unicorn_python,'-B','tests/test_st_poly_spread_emu.py',
                 '--bank',out/'synfact-machines.smz4'])

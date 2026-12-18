@@ -541,6 +541,24 @@ This uses the same `SGDK_BIN`, `ELEKLOADER_CROSS` and `GCC_EXEC_PREFIX` as bank
 builds, and needs no stock firmware. A baseline with the new modes is required
 for a nine-mode comparison.
 
+### 128 steps (seq128-st)
+
+```bash
+python -B tests/test_st_seq128_emu.py --stock "$SYNTAKT_STOCK" --sgdk "$SGDK_BIN"   # Unicorn, several minutes
+```
+
+Builds `mods/seq128-st` with the step service it shares with Playhead and
+core 2.18's Data objects, and runs every code site over the stock MAIN in
+Unicorn, with the firmware's UI accessors and guarded callees answered by
+Python: the sites in and out, each sequencer site stock while no track is
+past 64, the scale menu, the halves and their swaps, PAGE, the LEDs, the
+stock image guards, the records and 158 lanes, the store (scan, working copy,
+catalog, project files, a moved or swapped project, catalog version 2),
+Transfer, the project manager, copy/paste/clear of patterns, LFO3/ARP lanes,
+pattern mode and the event log. The list is in the mod's README. The common
+regressions run it when the bank has `seq128_module` and `SYNTAKT_STOCK` is
+set. POLY's chord step is in `tests/test_st_poly.c`.
+
 ### Recorder MAIN LR stereo capture
 
 `tests/test_st_recorder_capture_cfbench.py --reference-bank BANK_1_2 --bank BANK_1_3
