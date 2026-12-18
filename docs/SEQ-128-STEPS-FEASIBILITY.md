@@ -1003,6 +1003,12 @@ Todas las medidas están hechas (2026-12-16). El diseño queda cerrado.
      recalculaba el CRC de la cabecera con el de los objetos Data (semilla
      0), y el módulo comprueba el CRC-32 estándar. El registro de la 0.28 lo
      mostró (cabecera inválida, CRC desviado en `c25a1da3`).
+   - **Pauta completa en la unidad (2026-12-18), prototipo 0.28 + core
+     2.19.0 + web `feat/seq128-transfer`:** A–I correctas: bucle de 8
+     páginas, grabación en vivo, copiar/pegar/borrar patrón, LFO3/ARP en
+     5–8, guardar y cargar proyecto, gestor de proyectos, modo patrón,
+     cambio de patrón y canción, Transfer (exportar e importar) y MAIN sin
+     consumo extra en System info.
    - **Borrar, limpiar o pegar un proyecto** en el gestor de proyectos:
      hecho (core 2.19.0, host API 30, prototipo 0.22). El core avisa tras
      cada operación del gestor (42 {worker, resultado, captura}) y
