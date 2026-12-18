@@ -112,7 +112,16 @@ static void widget_mock(void *v,void *ctx,int x,int y,T id,T value,T state,T loc
 static T indicator_pages;
 static void page_mock(void *v,void *ctx,T a,T b,T c){(void)v;(void)ctx;(void)b;(void)c;indicator_pages=a;}
 static void blit_mock(void *ctx,void *bmp,int x,int y,T flag){(void)ctx;(void)bmp;(void)x;(void)y;(void)flag;}
-static void rec_position(T clock,T track,B *out){(void)clock;assert(track<12);memset(out,0,4);}
+static T rec_message;   /* the recorder message's step (4008dae6) */
+static void rec_position(T clock,T track,B *out){(void)clock;assert(track<12);memset(out,0,4);out[0]=(B)rec_message;}
+/* 4002a382 / 4002a3b6 on the track object, as the stock reads its block:
+ * +458h the Page Loop's length, +459h its steps. With the 128-step module
+ * a long track answers no (its message step is already in its loop). */
+static T rec_no_loop;
+static T has_loop_mock(T trk)
+{assert(trk==(T)PATTERN+(rec_track+1)*0x70);return rec_no_loop || !rec_model[0x458]?0xffffff00u:0xffffffffu;}
+static T remap_mock(T trk,T step)
+{assert(trk==(T)PATTERN+(rec_track+1)*0x70 && rec_model[0x458]);return (T)(int)(signed char)rec_model[0x459+step%rec_model[0x458]];}
 /* The UI controller (4016de80), its view manager and the MainScreen showing
  * the TRIG view (syntakt/trig-pages.h st_trig_current): manager +40h, opaque
  * node +1Ch. The application (4016e804) is not asked (POLY 1.5). */
@@ -133,7 +142,7 @@ static void *poly_test_function(T address)
     case 0x400f6a6e:case 0x400f6c80:case 0x400f68f4:return zero_mock;case 0x40039160:return get_mock;
     case 0x400f8bd0:return text_mock;case 0x400f7fb6:case 0x400f7d9a:case 0x400f82c8:return shape_mock;
     case 0x400703da:return toggle_mock;case 0x4003a1c2:return page_mock;case 0x400f8f70:return blit_mock;
-    case 0x4008dae6:return rec_position;
+    case 0x4008dae6:return rec_position;case 0x4002a382:return has_loop_mock;case 0x4002a3b6:return remap_mock;
     case 0x4011613c:return memcpy;
     case 0x4016e044:return app_mock;case 0x4007ba48:return first_layout_mock;
     default:fprintf(stderr,"unexpected native function %08x\n",address);abort();
@@ -159,7 +168,7 @@ static void reset(void)
     T i;
     memset(SEQ,0,0x22000);memset(KIT,0,0x1600);
     memset(events,0,sizeof events);memset(used,0,sizeof used);queued=releases=publishes=cancelled=0;
-    fail_after=allocations=trig_calls=rec_track=trig_length=0;refcount=1;poly_test_origin=0;
+    fail_after=allocations=trig_calls=rec_track=trig_length=0;refcount=1;poly_test_origin=0;rec_message=0;rec_no_loop=0;
     memset((void *)&poly_seq_config,0,sizeof poly_seq_config);
     poly_seq_config.generation=1;for(i=0;i<12;i++)poly_seq_config.owners[i]=(B)i;
     poly_has_groups=poly_analog_active=0;poly_publish_end=1;
@@ -804,6 +813,24 @@ static void recording_and_publication(void)
     rec_model[0x2c0]=72;poly_rec_ui();
     assert(!rec_chords[0].dirty && rec_model[0x2c0]==60 && rec_model[0x300]==68 && rec_model[0x340]==71 && rec_model[0x380]==76);
     assert(SEQ[0x2c0]==60 && SEQ[0x300]==68 && SEQ[0x340]==71 && SEQ[0x380]==76);drain();
+    /* The step the recorder writes: the stock Page Loop's remap (pages 3, 1:
+     * step 5 -> 37); a long track's real step past 63 -> its & 63 in the half
+     * the recorder loaded, no stock remap; below 64 on a long track (the
+     * stock answers it has no loop) the message's step as it is. */
+    {
+        static const struct {int step;T no_loop;B loop;T at;} cases[]={{5,0,1,37},{5,0,0,5},{70,0,1,6},{127,0,1,63},{20,1,1,20}};
+        for(j=0;j<sizeof cases/sizeof cases[0];j++) {
+            memset(rec_model,255,sizeof rec_model);memset(SEQ,0,0x499);
+            rec_model[0x458]=cases[j].loop?32:0;for(i=0;i<32;i++)rec_model[0x459+i]=(B)(i<16?32+i:i-16);
+            memset(rec_chords,0,sizeof rec_chords);memset(live_mask,0,sizeof live_mask);rec_message=(T)cases[j].step;rec_no_loop=cases[j].no_loop;
+            live(60,1,2);live(64,1,2);
+            assert(rec_chords[0].dirty && rec_chords[0].count==2);
+            rec_model[0x2c0+cases[j].at]=64;poly_rec_ui();
+            assert(!rec_chords[0].dirty && rec_model[0x2c0+cases[j].at]==60 && rec_model[0x300+cases[j].at]==68);
+            assert(SEQ[0x2c0+cases[j].at]==60 && SEQ[0x300+cases[j].at]==68);drain();
+        }
+        rec_message=0;rec_no_loop=0;rec_model[0x458]=0;
+    }
     /* Scalar publication never overwrites holes or the saved source Sounds. */
     assert(poly_resolve(states,owners));
     for(i=0;i<sizeof before;i++){seed=seed*1664525u+1013904223u;before[i]=(B)(seed>>24);}
