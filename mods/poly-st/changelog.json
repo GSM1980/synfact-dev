@@ -21,6 +21,11 @@
           "sha": "e00bf1a",
           "date": "2026-12-18",
           "subject": "POLY 1.11.3 + seq128-st 1.0.0: chords play in a 128-step track's other half"
+        },
+        {
+          "sha": "c472bf0",
+          "date": "2026-12-18",
+          "subject": "Changelogs: POLY 1.11.3, seq128-st 1.0.0"
         }
       ]
     },

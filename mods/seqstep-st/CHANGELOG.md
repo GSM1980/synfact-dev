@@ -6,6 +6,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.0.0.
 
 - 128 steps (seq128-st) 1.0.0: the prototype becomes a mod (`cb4a730`, 2026-12-18)
 - Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
+- Changelogs: POLY 1.11.3, seq128-st 1.0.0 (`c472bf0`, 2026-12-18)
 - Step service seqstep-st: Playhead and 128-step tracks share the sequencer sites (`69ea9a9`, 2026-12-16)
 - Step service: keep Playhead's d0 in the mid-pattern trig (`c91afed`, 2026-12-16)
 - 128-step prototype 0.11: the FX track too (13 tracks) (`8c02646`, 2026-12-16)

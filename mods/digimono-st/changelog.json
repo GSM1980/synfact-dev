@@ -13,6 +13,11 @@
           "subject": "Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1"
         },
         {
+          "sha": "c472bf0",
+          "date": "2026-12-18",
+          "subject": "Changelogs: POLY 1.11.3, seq128-st 1.0.0"
+        },
+        {
           "sha": "366e9af",
           "date": "2026-12-15",
           "subject": "MD 0.4.1, SY MnM 0.9.1, SP WAVETBL 0.1.1: control 6 keeps the native drive dry"

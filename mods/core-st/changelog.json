@@ -1,11 +1,11 @@
 {
   "id": "core",
   "title": "core",
-  "latest": "2.19.0",
+  "latest": "2.17.0",
   "entries": [
     {
-      "version": "2.19.0",
-      "date": "2026-12-17",
+      "version": "2.17.0",
+      "date": "2026-12-16",
       "commits": [
         {
           "sha": "1854cf0",
@@ -13,16 +13,20 @@
           "subject": "Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1"
         },
         {
+          "sha": "c472bf0",
+          "date": "2026-12-18",
+          "subject": "Changelogs: POLY 1.11.3, seq128-st 1.0.0"
+        },
+        {
           "sha": "7188227",
           "date": "2026-12-17",
           "subject": "Core 2.19.0 project manager notification; 128-step prototype 0.22 copies and drops project files"
-        }
-      ]
-    },
-    {
-      "version": "2.18.0",
-      "date": "2026-12-16",
-      "commits": [
+        },
+        {
+          "sha": "d965114",
+          "date": "2026-12-16",
+          "subject": "Core 2.17.0 project save/load notifications; 128-step prototype 0.10 project file"
+        },
         {
           "sha": "0109630",
           "date": "2026-12-16",
@@ -31,13 +35,34 @@
       ]
     },
     {
-      "version": "2.17.0",
+      "version": "2.16.2",
       "date": "2026-12-16",
       "commits": [
         {
-          "sha": "d965114",
+          "sha": "992688b",
           "date": "2026-12-16",
-          "subject": "Core 2.17.0 project save/load notifications; 128-step prototype 0.10 project file"
+          "subject": "Retry native sample header reads at boot"
+        },
+        {
+          "sha": "b2c1144",
+          "date": "2026-12-16",
+          "subject": "Record the core 2.16.2 changelog"
+        }
+      ]
+    },
+    {
+      "version": "2.16.1",
+      "date": "2026-12-15",
+      "commits": [
+        {
+          "sha": "66891eb",
+          "date": "2026-12-15",
+          "subject": "Route external input and FX track to Chorus"
+        },
+        {
+          "sha": "e26cafa",
+          "date": "2026-12-15",
+          "subject": "Changelogs: Chorus 1.3.0 and core 2.16.1"
         }
       ]
     },

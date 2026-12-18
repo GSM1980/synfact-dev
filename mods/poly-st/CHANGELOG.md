@@ -7,6 +7,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.11.3.
 - POLY 1.11.3: a recorded chord lands on the stock recorder's step (`ec64bd9`, 2026-12-18)
 - Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
 - POLY 1.11.3 + seq128-st 1.0.0: chords play in a 128-step track's other half (`e00bf1a`, 2026-12-18)
+- Changelogs: POLY 1.11.3, seq128-st 1.0.0 (`c472bf0`, 2026-12-18)
 
 ## 1.11.2 (2026-12-15)
 

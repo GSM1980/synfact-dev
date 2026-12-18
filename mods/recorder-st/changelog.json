@@ -11,6 +11,11 @@
           "sha": "d5a4390",
           "date": "2026-12-17",
           "subject": "Add isolated effects to the Audio Recorder"
+        },
+        {
+          "sha": "843ec13",
+          "date": "2026-12-17",
+          "subject": "Record the Recorder 1.5.0 and Chorus 1.3.7 changelogs"
         }
       ]
     },
@@ -22,6 +27,11 @@
           "sha": "1854cf0",
           "date": "2026-12-18",
           "subject": "Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1"
+        },
+        {
+          "sha": "c472bf0",
+          "date": "2026-12-18",
+          "subject": "Changelogs: POLY 1.11.3, seq128-st 1.0.0"
         },
         {
           "sha": "16a5f6f",
