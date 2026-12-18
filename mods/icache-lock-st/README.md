@@ -83,21 +83,31 @@ with `lines.c`, 49.0 % with `lines_lent.c`; the AUDIO plan lent, 58.0 % with
 
 ## Full-bank profiles (0.2.1)
 
-The three lock lists were retuned on Core 2.16.5 with the full bank of nine
-machines and 23 modules. The profiler recorded instruction line references
-by cache set. For each set, the replay tried pairs of hot stock lines and
-counted misses in the remaining two ways. It chose pairs that reduced the
-total without increasing the modeled misses in any of four training scenes.
-The scenes were idle, three digital tracks, tracks 9-11 and track 12.
-Each table has 256 stock lines and keeps the existing refill routine.
+Core 2.17.1 was built on `d2426e3` with nine machines and 25 modules,
+including Seq128 and its sequencer service. The profiler recorded instruction
+line references by cache set. For each set, the replay tried pairs of hot
+stock lines and counted misses in the remaining two ways. It chose pairs
+that reduced the total without increasing modeled misses in any of four
+training scenes. The scenes were idle, three digital tracks, tracks 9-11
+and track 12. Each table has 256 stock lines and keeps the existing refill
+routine.
 
-Two additional scenes played all four analog tracks and ten mixed tracks.
-Against the same core with the 0.2.0 lists, modeled MAIN savings were
-2.16 to 3.54 percentage points across the six USB MIDI scenes, 1.26 to
-2.22 with the USB AUDIO/MIDI loan, and 0.90 to 1.15 in Overbridge. The mixed
-scene saved 2.16, 1.29 and 0.90 points respectively. A firmware A/B run
-matched the 24-bit codec output across all eight channels for track 12 and
-the mixed scene in each USB mode. The CPU figures measure the cache model
+The four-analog-track and ten-track mixed scenes were held out. The gain
+also held in all twelve follow-up runs with the Seq128 store initialized.
+The blank-card fixture used the firmware's catalog and working-table writes
+after completing the usable-block map for the verified empty storage range.
+The first-boot scan otherwise checks 64 KiB per UI tick across 187 MiB.
+The following figures compare lists on the same core and full bank after
+that scan.
+
+| USB mode | Scene with ten mixed tracks | Saving on the mixed scene | Savings across four scenes |
+| --- | ---: | ---: | ---: |
+| USB MIDI | 59.60% to 57.48% | 2.12 pp | 1.88 to 3.21 pp |
+| USB AUDIO/MIDI | 69.30% to 67.68% | 1.62 pp | 1.29 to 2.14 pp |
+| Overbridge | 83.80% to 82.67% | 1.13 pp | 1.12 to 1.18 pp |
+
+The firmware A/B matched all eight 24-bit codec channels with track 12
+and the mixed scene in every mode. The CPU figures measure the cache model
 and need a hardware comparison.
 
 ## Regenerating `lines.c`

@@ -134,3 +134,15 @@ mixed scenes with the new lists.
 
 [I-cache lock 0.2.1](../mods/icache-lock-st/README.md#full-bank-profiles-021)
 retunes the three tables against the full bank and can be evaluated separately.
+
+## Core 2.17.1 with the 128-step bank
+
+The optimized core includes the changes on `origin/main` at `d2426e3`.
+The full bank has nine machines and 25 modules. On this build, restoring
+both DDR returns with the new lock lists cost 1.05 modeled MAIN percentage
+points on track 12 and 0.75 in the mixed scene while Seq128 was scanning its
+initial storage area. The eight 24-bit codec channels matched in both A/B
+runs. The indirect pitch-conversion callbacks still had zero measured
+I-cache misses. In the follow-up with the Seq128 store initialized, the new
+lock list took USB MIDI track 12 from 45.02% to 41.82% modeled MAIN. See
+[the other USB modes](../mods/icache-lock-st/README.md#full-bank-profiles-021).

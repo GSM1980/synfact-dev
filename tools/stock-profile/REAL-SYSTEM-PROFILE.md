@@ -10,7 +10,7 @@ mods' per-block code, not just stock) could recover more than the device's
 1-2 points. Those Core 2.12.1 profiles showed no additional gain. The
 [0.2.1 lock tables](../../mods/icache-lock-st/README.md#full-bank-profiles-021)
 were later retuned by replaying the accesses in each USB SRAM state on
-Core 2.16.5. An earlier version of this page also said the mods are
+Core 2.17.1. An earlier version of this page also said the mods are
 not a cache-miss source. That was wrong, an artifact of the profiler: XPROF
 only accounted code that runs through the emulator's block compiler, and the
 core (0x46...) and the bank (DDR) run outside its code window, one instruction
