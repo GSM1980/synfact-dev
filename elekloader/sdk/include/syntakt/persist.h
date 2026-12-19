@@ -20,4 +20,5 @@ struct st_persistence_api {
 #define ST_PREF_LIVE_MUTE 3u
 #define ST_PREF_MICROTUNE 4u
 #define ST_PREF_MICROTUNE_A4 5u
+#define ST_PREF_REC_REPLACE 6u
 #endif
