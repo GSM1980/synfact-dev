@@ -131,6 +131,8 @@ def check_bank_modules(report, raw, allowed):
     expected += [names+['kitload_module'] for names in list(expected)]
     # livemute-st (host API 10): after KIT BANK (after COMP without it), before Playhead.
     expected += [names+['livemute_module'] for names in list(expected)]
+    # recreplace-st (host API 10): after Live mute, before Playhead.
+    expected += [names+['recreplace_module'] for names in list(expected)]
     expected += [names+['playhead_module'] for names in list(expected)]
     expected += [names+['microtune_module'] for names in list(expected)]
     # seq128-st (core 2.17): after Microtune, before the MAIN optimization modules.
