@@ -74,11 +74,30 @@ void core_pool_memory(struct st_pool_memory *out)
  if(i>=64 && record[i]&HZ_FLAG)out->used+=200704;}}
 const struct core_machine_def *core_machine_find(u32 type){(void)type;return 0;}
 const struct st_storage_io core_hzfs_native_io={0};
+/* Core 2.17.2's preview catalogue cache: with two_copies the fake library has
+ * both copies valid, their sequences in disk_seq (A, B), and reads of their
+ * first sectors return those headers. */
+static u32 two_copies,opens,head_reads,head_failure,disk_seq[2]={8,7};
 int core_hzfs_open(struct st_hzfs *fs,const struct st_storage_io *io)
-{(void)io;memset(fs,0,sizeof(*fs));fs->copy[0]=fw_malloc(sizeof index_data);memcpy(fs->copy[0],index_data,sizeof index_data);if(empty_index)put32(fs->copy[0]+12,0);fs->length[0]=sizeof index_data;return 1;}
+{
+    u32 i;(void)io;memset(fs,0,sizeof(*fs));opens++;
+    for(i=0;i<(two_copies?2u:1u);i++){
+        fs->copy[i]=fw_malloc(sizeof index_data);memcpy(fs->copy[i],index_data,sizeof index_data);
+        if(two_copies)put32(fs->copy[i]+8,disk_seq[i]);
+        if(empty_index)put32(fs->copy[i]+12,0);fs->length[i]=sizeof index_data;
+    }
+    fs->best=two_copies && disk_seq[1]>disk_seq[0];return 1;
+}
 void core_hzfs_close(struct st_hzfs *fs){u32 i;for(i=0;i<2;i++)if(fs->copy[i])fw_free(fs->copy[i]);}
 int fw_mmc_read(u32 lba,u32 bytes,void *out)
-{u32 at=(lba-(0x602u<<10))*512,n;assert(!in_irq && lba>=(0x602u<<10));io_reads++;if(io_failure)return -1;memset(out,0,bytes);n=at<sizeof(pcm_file)?sizeof(pcm_file)-at:0;if(n>bytes)n=bytes;memcpy(out,pcm_file+at,n);return 0;}
+{
+    u32 at=(lba-(0x602u<<10))*512,n;assert(!in_irq);
+    if(lba==(0x600u<<10) || lba==(0x601u<<10)){
+        n=lba>>10&1;assert(bytes==512);head_reads++;if(head_failure)return -1;
+        memcpy(out,index_data,512);if(two_copies)put32((u8 *)out+8,disk_seq[n]);return 0;
+    }
+    assert(lba>=(0x602u<<10));io_reads++;if(io_failure)return -1;memset(out,0,bytes);n=at<sizeof(pcm_file)?sizeof(pcm_file)-at:0;if(n>bytes)n=bytes;memcpy(out,pcm_file+at,n);return 0;
+}
 static u32 pane(void *v){assert(v==fake_view || v==fake_view+0x1c0 || v==fake_view+0x380);return v==fake_view?0:v==fake_view+0x1c0?1:2;}
 static void fake_add(void *view,void *item){u32 p=pane(view);rows[p]++;last_kind[p]=*(u32 *)item;}
 static void fake_init(void *v,const char *s,u32 n,u32 a,u32 b,u32 c)
@@ -232,7 +251,34 @@ int main(void)
     *(u8 **)(manager+0x1c)=manager+0x14;manager_tick(manager);assert(!preview_length && !ui_yes_down);
     *(u8 **)(manager+0x1c)=node;assert(st_pool_ui_preview(0x8001)==100000);
     key(12,16);assert(!preview_length);io_failure=1;assert(st_pool_ui_preview(0x8001)<0 && !preview_length);io_failure=0;
-    close_view();
+    /* One valid copy: nothing is kept, every audition opens the catalogue. */
+    assert(!catalog_copy);opens=0;
+    assert(st_pool_ui_preview(0x8001)==100000 && st_pool_ui_preview(0x8001)==100000 && opens==2 && !catalog_copy);
+    /* Both copies valid: the newer is kept and used while both headers read
+     * the same; only their two first sectors are read. */
+    two_copies=1;opens=0;head_reads=0;
+    assert(st_pool_ui_preview(0x8001)==100000 && opens==1 && catalog_copy && !head_reads);
+    assert(be32(catalog_copy+8)==8);
+    {u8 *kept=catalog_copy;u32 live=allocated-freed;
+     for(i=0;i<5;i++)assert(st_pool_ui_preview(0x8001)==100000);
+     assert(opens==1 && head_reads==10 && catalog_copy==kept && allocated-freed==live);}
+    /* A commit to copy B (a new sample) changes its header: open again, and
+     * the new sample is found; B is now the newer copy. */
+    memcpy(index_data+0x180,index_data+0x140,64);put32(index_data+0x180,2);put32(index_data+12,2);
+    disk_seq[1]=9;head_reads=0;
+    assert(st_pool_ui_preview(0x8002)==100000 && opens==2 && head_reads && be32(catalog_copy+8)==9);
+    assert(st_pool_ui_preview(0x8001)==100000 && opens==2);
+    /* A header that cannot be read drops the copy and opens the catalogue. */
+    head_failure=1;assert(st_pool_ui_preview(0x8001)==100000 && opens==3 && catalog_copy);head_failure=0;
+    assert(st_pool_ui_preview(0x8001)==100000 && opens==3);
+    /* A copy that is no longer valid (one copy left) keeps nothing. */
+    two_copies=0;assert(st_pool_ui_preview(0x8001)==100000 && opens==4 && !catalog_copy);
+    two_copies=1;assert(st_pool_ui_preview(0x8001)==100000 && opens==5 && catalog_copy);
+    /* Stock slots never touch the catalogue. */
+    head_reads=0;st_pool_ui_preview(1);assert(opens==5 && !head_reads);
+    put32(index_data+12,1);memset(index_data+0x180,0,64);disk_seq[0]=8;disk_seq[1]=7;
+    {u32 live=allocated-freed;close_view();assert(!catalog_copy && allocated-freed<live);}
+    two_copies=0;
     /* Empty and nested folders navigate without allocating PCM or changing
      * the numeric project pool. Root rows are [Drums], then parent/[Acoustic]. */
     put32(index_data+4,2);put32(index_data+40,2);put32(index_data+44,3);

@@ -86,7 +86,7 @@ static int valid(const struct st_storage_io *io,u8 *p,u32 length,u32 capacity)
     if(rd(p)!=0x485a4653u || (version!=1 && version!=2) || !rd(p+8) ||
        count>ST_HZ_MAX_ENTRIES || f>ST_HZ_MAX_FOLDERS || length>ST_HZ_WINDOW || length!=st_hz_length(version,count,f) || rd(p+36)!=length ||
        rd(p+16)!=ST_HZ_WINDOW || rd(p+20)!=ST_HZ_DATA ||
-       n<=ST_HZ_DATA || n>capacity || !next || checksum(p,length)!=rd(p+32))return ST_HZ_CORRUPT;
+       n<=ST_HZ_DATA || n>capacity || !next)return ST_HZ_CORRUPT;  /* load() has checked the CRC */
     if(!folders_valid(p))return ST_HZ_CORRUPT;
     for(i=0;i<count;i++){
         e=entry(p,i);id=rd(e);first=rd(e+4);blocks=rd(e+8);bytes=rd(e+12);frames=rd(e+16);

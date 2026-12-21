@@ -31,6 +31,10 @@ and change with the code, so a commit's docs match its code.
   AUDIO page protocol, where boot time goes, core 2.16's read-ahead and
   next-page preparation, and the SMZ4 bank load before the animated logo
   (validated once, in RAM).
+- **[HZFS v3 study](HZFS-V3-STUDY.md)** (Spanish): why a sample takes at
+  least 512 KiB of high memory, 4 KiB units with extents instead of a FAT
+  chain, migrating a library in place, and the audition's kept catalogue
+  (core 2.17.2).
 - **[Pool samples by content](SAMPLE-CONTENT-ID.md)**: why projects lost
   library samples deleted and uploaded again, and core 2.14's version 2 record.
 - **[Unused-module MAIN work](IDLE-MAIN-PERFORMANCE.md)**: idle dispatch,

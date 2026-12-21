@@ -1,4 +1,17 @@
-# Syntakt core 2.17.1
+# Syntakt core 2.17.2
+
+A Sample Manager audition (FUNC+YES) no longer reads and checks the whole
+sample catalogue on every press. The newer copy, validated, is kept while the
+manager is open; a press reads only the first sector of each copy and uses
+it again while both headers are the same. Any commit changes its copy's
+header, so the catalogue is opened again; nothing is kept unless both copies
+are valid. With 813 files a press read 112 KiB and checked 221 KiB of CRC and
+85,000 comparisons (growing with the number of files); now it reads 1 KiB.
+Opening the catalogue also checks each copy's CRC once instead of twice.
+See [SAMPLE-POOL.md](SAMPLE-POOL.md) and
+[the HZFS v3 study](../../docs/HZFS-V3-STUDY.md), section 6.
+
+## Core 2.17.1
 
 The MAIN interrupt uses a compact oscillator control path for tracks 9-11.
 It combines waveform switch writes, calibration selection and the 32-value

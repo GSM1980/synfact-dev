@@ -311,7 +311,9 @@ Core 2.8: `tests/test_st_wavetable_access.c` (the regressions'
 `st_machine_sample_wavetable` (kind `0x81`, 1 to 64 waves of 4088, every other
 slot 0) and the level-major layout of wavetable.h. `test_st_pool_receiver.c`
 and `test_st_pool.c` cover bit 9 of COMMIT/ALIAS, kinds that must match, both
-bits refused, boot and live loads; `test_st_manager.c` the `WT ` rows and
+bits refused, boot and live loads; `test_st_manager.c` the `WT ` rows (and,
+from core 2.17.2, the audition's kept catalogue: one copy keeps nothing, two
+are opened once, a changed or unreadable header opens again, closing frees it) and
 `test_st_storage.py` fsck, the listing and the C and Python constants.
 `tests/test_st_wavetable.py` (the regressions' `wavetable converter and
 transfer`) checks the converter against its own DFT (band limits per level,

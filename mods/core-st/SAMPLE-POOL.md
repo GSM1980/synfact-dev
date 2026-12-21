@@ -205,6 +205,11 @@ firmware function/string objects are not copied or modified.
   A two-window ring streams PCM from the UI `ev_tick` subscription; the MAIN
   mix event consumes it. The manager's native idle method remains untouched.
   Preview has its own RAM and never replaces project/AUDIO sample descriptors.
+  Core 2.17.2: the audition keeps the newer catalogue copy, validated, with the
+  preview buffers until the manager closes, and uses it again while the first
+  48 bytes of both copies (sequence, count, CRC, length) read as when they were
+  validated: two 512-byte reads a press instead of opening the catalogue. Any
+  commit changes them; nothing is kept unless both copies were valid.
 - A library without usable entries contains an owned `NO SAMPLES` row, with
   logical sample count zero. Native list maintenance never sees an empty vector.
 - NO uses native back/close. Save the project normally to retain assignments.
