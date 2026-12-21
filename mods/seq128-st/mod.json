@@ -1,0 +1,21 @@
+{
+  "id": "seq128-st",
+  "version": "1.0.1",
+  "license": "GPL-2.0-or-later",
+  "title": "128 steps",
+  "author": "GSM1980",
+  "description": "Tracks up to 128 steps, with no setting: past 64 in the scale menu, steps 65-128 edited on pages 5-8 with the stock editor, the page loop over 8 pages, live recording, pattern copy, paste and clear. 158 parameter lanes per 64 steps (the stock keeps 79). Steps 65-128 are kept at power-off and in a file per project, which the web Transfer carries in the .stprj. Needs core 2.17.",
+  "device": "syntakt",
+  "os": "1.42",
+  "sources": [
+    "main.c",
+    "sites.s"
+  ],
+  "smz_module": {
+    "descriptor": "seq128_module",
+    "services": [
+      "state-st",
+      "seqstep-st"
+    ]
+  }
+}

@@ -3,8 +3,8 @@
 | (its sites, one table, its own files) so that it can move into the core.
 |
 | The sequencer interrupt (4008c924) keeps each track's step counting
-| forwards as stock: step[t] (43bd73fc + t) is the step it plays next and
-| last[t] (43bd7416 + t) the one before; they go 0, 1 ... length - 1, 0, and
+| forwards as stock: step[t] (43bd83fc + t) is the step it plays next and
+| last[t] (43bd8416 + t) the one before; they go 0, 1 ... length - 1, 0, and
 | every start, pattern change and resync sets them from the pattern's
 | position (docs/MACHINE-REFERENCE.md, section 9). A track in another mode
 | plays the step its mode makes of that count (seq-direction.c): backwards
@@ -12,16 +12,16 @@
 | phase with the pattern; pendulum, random and walk a step they choose once
 | per count. The step is changed where it is used, not where it is kept:
 |
-|   4008cf00, 4008cf14  the step pushed for the trig preparation (4008b882,
+|   4008cf78, 4008cf8c  the step pushed for the trig preparation (4008b882,
 |                       4008bcec) at a step's tick 0: d6 = t, d0 = the
 |                       pattern, a6 = &step[t]
-|   4008c204            the step pushed for 4008b882 when a pattern starts
-|                       mid-way: d0 = step, d2 = t, the pattern at 43bd7430
-|   4008d1b8            each tick's copy of last[t] and step[t] for the UI
+|   4008c27c            the step pushed for 4008b882 when a pattern starts
+|                       mid-way: d0 = step, d2 = t, the pattern at 43bd8430
+|   4008d230            each tick's copy of last[t] and step[t] for the UI
 |                       (444e2370 + t, 444e237d + t): the screen, the LEDs and
 |                       live recording (4008da6e reads 444e2370). d0 = t,
 |                       d4 = the pattern, a6 = &last[t], a5 = &step[t]
-|   4008b746            the accessor 4008b734(t) for the step a track plays,
+|   4008b7be            the accessor 4008b7ac(t) for the step a track plays,
 |                       which the trig LEDs' playhead reads (UI task)
 |
 | Each site is a `jmp abs.l` over whole stock instructions; its stub does
@@ -33,6 +33,13 @@
 | (its record, pattern + 499h * t, + 969, a word) when the pattern's byte
 | + 21379h is set, else the pattern's (+ 21374h). A count at or past the
 | length (a length made shorter while playing; 255, no step yet) stays as it is.
+|
+| Built once into the seqstep-st service. A client with tracks longer than
+| 64 steps (the 128-step tracks) sets st_steps_len[t] for st_steps_pattern:
+| that is the length, and after the order st_steps_half hands the trig
+| preparation the image of the step's half and the step in it, the UI copy
+| gets step & 63, and st_steps_shown follows the LEDs' step
+| (seq-direction.h).
 .text
 .balign 4
 | d1 = the stock count (0..255), d7 = track, a0 = pattern -> d1 = the step
@@ -80,7 +87,16 @@ playhead_cached_kit:
         bne.w playhead_slow
         tst.l %d0
         beq.w playhead_fast_done        | FORWARD: no length or step work
-        adda.l #0x20000,%a0
+        cmpa.l st_steps_pattern,%a0     | a track longer than 64: its length
+        bne.s 7f
+        cmpi.l #13,%d7
+        bcc.s 7f
+        lea st_steps_len,%a0
+        mvz.b (%a0,%d7.l),%d0
+        movea.l 4(%sp),%a0
+        tst.l %d0
+        bne.s playhead_cached_length
+7:      adda.l #0x20000,%a0
         tst.b 0x1379(%a0)
         beq.s playhead_pattern_length
         movea.l 4(%sp),%a0
@@ -143,63 +159,70 @@ playhead_slow:
         lea 16(%sp),%sp
         rts
 
-| 4008cf00 and 4008cf14: move.l d5,-(sp) / clr.l -(sp) / mvz.b (a6),d1 /
-| move.l d1,-(sp); then the stock goes on with the other three arguments.
+| 4008cf78 and 4008cf8c: move.l d5,-(sp) / clr.l -(sp) / mvz.b (a6),d1 /
+| move.l d1,-(sp); then the stock pushes a1 (the kit), d0 (the pattern) and
+| d6 (t) and calls. d0 is only pushed: a half's image goes in its place.
 .globl playhead_trig_a,playhead_trig_b
 playhead_trig_a:
-        lea -8(%sp),%sp
-        movem.l %d7/%a0,(%sp)
-        move.l %d6,%d7
-        movea.l %d0,%a0
-        moveq #0,%d1
-        move.b (%a6),%d1
-        bsr.w playhead_mirror
-        movem.l (%sp),%d7/%a0
-        lea 8(%sp),%sp
-        move.l %d5,-(%sp)
-        clr.l -(%sp)
-        move.l %d1,-(%sp)
+        bsr.s playhead_trig
         jmp 0x4008cf80
 playhead_trig_b:
-        lea -8(%sp),%sp
-        movem.l %d7/%a0,(%sp)
+        bsr.s playhead_trig
+        jmp 0x4008cf94
+| Leaves d5, 0 and the step under its return, as the stock pushes them.
+playhead_trig:
+        lea -12(%sp),%sp
+        move.l 12(%sp),(%sp)            | the return, at the new top
+        move.l %d5,12(%sp)
+        clr.l 8(%sp)
+        lea -12(%sp),%sp
+        movem.l %d7/%a0/%a1,(%sp)       | 0 d7, 4 a0, 8 a1, 12 return, 16 step, 20 0, 24 d5
         move.l %d6,%d7
         movea.l %d0,%a0
         moveq #0,%d1
         move.b (%a6),%d1
         bsr.w playhead_mirror
-        movem.l (%sp),%d7/%a0
-        lea 8(%sp),%sp
-        move.l %d5,-(%sp)
-        clr.l -(%sp)
-        move.l %d1,-(%sp)
-        jmp 0x4008cf94
+        tst.l st_steps_half
+        beq.s 1f
+        movea.l st_steps_half,%a1
+        jsr (%a1)                       | the half's image and the step in it
+1:      move.l %a0,%d0
+        move.l %d1,16(%sp)
+        movem.l (%sp),%d7/%a0/%a1
+        lea 12(%sp),%sp
+        rts
 
-| 4008c204: move.l d0,-(sp) / move.l a0,-(sp) / move.l 43bd7430,-(sp).
-| d0 (the step, sign-extended) is pushed as it is unless the track's mode
-| changes it; the call's result replaces d0 afterwards.
+| 4008c27c: move.l d0,-(sp) / move.l a0,-(sp) / move.l 43bd8430,-(sp).
+| d0 (the step, sign-extended) is pushed as it is unless the track's mode or
+| its half changes it; the call's result replaces d0 afterwards. The pattern
+| pushed is the image of the step's half.
 .globl playhead_trig_c
 playhead_trig_c:
-        lea -12(%sp),%sp
-        movem.l %d1/%d7/%a0,(%sp)
+        lea -28(%sp),%sp
+        movem.l %d1/%d7/%a0/%a1,(%sp)   | 0 d1, 4 d7, 8 a0, 12 a1; 16 pattern, 20 kit, 24 step
+        move.l %a0,20(%sp)
+        move.l %d0,24(%sp)
         moveq #0,%d1
         move.b %d0,%d1
         move.l %d2,%d7
         movea.l 0x43bd8430,%a0
         bsr.w playhead_mirror
+        tst.l st_steps_half
+        beq.s 1f
+        movea.l st_steps_half,%a1
+        jsr (%a1)
+1:      move.l %a0,16(%sp)
         moveq #0,%d7
         move.b %d0,%d7                  | the step as it came
-        cmp.l %d1,%d7                   | mirrored? (else d0 stays sign-extended)
-        beq.s 1f
-        move.l %d1,%d0
-1:      movem.l (%sp),%d1/%d7/%a0
-        lea 12(%sp),%sp
-        move.l %d0,-(%sp)
-        move.l %a0,-(%sp)
-        move.l 0x43bd8430,-(%sp)
+        cmp.l %d1,%d7                   | changed? (else d0 stays sign-extended)
+        beq.s 2f
+        move.l %d1,24(%sp)
+        move.l %d1,%d0                  | as Playhead 1.3 (the call's result replaces d0)
+2:      movem.l (%sp),%d1/%d7/%a0/%a1
+        lea 16(%sp),%sp
         jmp 0x4008c286
 
-| 4008d1b8: move.b (a6)+,(a1,d0.l) / movea.l d7,a1 / addq.l #1,d0 /
+| 4008d230: move.b (a6)+,(a1,d0.l) / movea.l d7,a1 / addq.l #1,d0 /
 | move.b (a5)+,(a4)+   (a1 = 444e2370 on entry)
 .globl playhead_ui_copy
 playhead_ui_copy:
@@ -227,7 +250,15 @@ playhead_ui_copy:
         bne.w playhead_ui_slow
         tst.l %d1
         beq.w playhead_ui_forward
-        movea.l %d4,%a0
+        cmp.l st_steps_pattern,%d4      | a track longer than 64: its length
+        bne.s 7f
+        cmpi.l #13,%d0
+        bcc.s 7f
+        lea st_steps_len,%a0
+        mvz.b (%a0,%d0.l),%d7
+        tst.l %d7
+        bne.s playhead_ui_length
+7:      movea.l %d4,%a0
         adda.l #0x20000,%a0
         tst.b 0x1379(%a0)
         beq.s playhead_ui_pattern_length
@@ -304,13 +335,64 @@ playhead_ui_slow:
 playhead_ui_done:
         movem.l (%sp),%d1/%d7/%a0/%a1
         lea 16(%sp),%sp
-        movea.l %d7,%a1
+        tst.l st_steps_half
+        beq.s 9f
+        bsr.s steps_ui_half
+9:      movea.l %d7,%a1
         addq.l #1,%d0
         jmp 0x4008d23a
+| d0 = t, d4 = the pattern, a1 = the UI's last[], a4 just past the UI's
+| step[t]: a track longer than 64 gives the UI step & 63 (below 128), so
+| live recording never writes past the 64-step arrays (the steps before the
+| & 63 stay in st_steps_ui_real[t], last's, and [16 + t], step's); the client's page
+| loop (st_steps_loop: d0 = t, d1 = a step -> d1) first, when it has one,
+| since the UI's own loop remap leaves these tracks alone. Every register
+| kept.
+steps_ui_loop:
+        tst.l st_steps_loop
+        beq.s 9f
+        move.l %a0,-(%sp)
+        movea.l st_steps_loop,%a0
+        jsr (%a0)
+        movea.l (%sp)+,%a0
+9:      rts
+steps_ui_half:
+        cmp.l st_steps_pattern,%d4
+        bne.s 9f
+        cmpi.l #13,%d0
+        bcc.s 9f
+        move.l %a0,-(%sp)
+        lea st_steps_len,%a0
+        tst.b (%a0,%d0.l)
+        movea.l (%sp)+,%a0              | movea keeps the flags
+        beq.s 9f
+        move.l %d1,-(%sp)
+        mvz.b (%a1,%d0.l),%d1
+        cmpi.l #128,%d1
+        bcc.s 1f
+        bsr.s steps_ui_loop
+        move.l %a0,-(%sp)
+        lea st_steps_ui_real,%a0
+        move.b %d1,(%a0,%d0.l)
+        movea.l (%sp)+,%a0
+        andi.l #63,%d1
+        move.b %d1,(%a1,%d0.l)
+1:      mvz.b -1(%a4),%d1
+        cmpi.l #128,%d1
+        bcc.s 2f
+        bsr.s steps_ui_loop
+        move.l %a0,-(%sp)
+        lea st_steps_ui_real,%a0
+        move.b %d1,16(%a0,%d0.l)
+        movea.l (%sp)+,%a0
+        andi.l #63,%d1
+        move.b %d1,-1(%a4)
+2:      move.l (%sp)+,%d1
+9:      rts
 
-| 4008b746: lea 43bd7414,a0, then mvz.b 2(a0,d0.l),d0 / rts. The accessor
-| 4008b734(t) gives the step a track plays, last[t], for t 0..12: the
-| playhead the trig LEDs show (400c20ee). It runs in the UI task. d0 = t;
+| 4008b7be: lea 43bd8414,a0, then mvz.b 2(a0,d0.l),d0 / rts. The accessor
+| 4008b7ac(t) gives the step a track plays, last[t], for t 0..12: the
+| playhead the trig and page LEDs show. It runs in the UI task. d0 = t;
 | d0-d1/a0-a1 are the caller's scratch.
 .globl playhead_step_shown
 playhead_step_shown:
@@ -322,7 +404,11 @@ playhead_step_shown:
         movea.l 0x43bd8430,%a0
         bsr.w playhead_peek              | UI task: never chooses a step
         move.l (%sp)+,%d7
-        move.l %d1,%d0
+        tst.l st_steps_shown
+        beq.s 1f
+        movea.l st_steps_shown,%a1
+        jmp (%a1)                       | d0 = t, d1 = the step -> d0
+1:      move.l %d1,%d0
         rts
 
 | IRQ exclusion and one code halfword write with the core's cache sequence

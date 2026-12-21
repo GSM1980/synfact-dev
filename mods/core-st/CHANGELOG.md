@@ -1,10 +1,19 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.16.2.
+Generated from git history by `tools/changelog.py`. Latest version: 2.17.0.
+
+## 2.17.0 (2026-12-16)
+
+- Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
+- Changelogs: POLY 1.11.3, seq128-st 1.0.0 (`c472bf0`, 2026-12-18)
+- Core 2.19.0 project manager notification; 128-step prototype 0.22 copies and drops project files (`7188227`, 2026-12-17)
+- Core 2.17.0 project save/load notifications; 128-step prototype 0.10 project file (`d965114`, 2026-12-16)
+- Core 2.18.0 module Data objects; 128-step prototype 0.13 Transfer paths (`0109630`, 2026-12-16)
 
 ## 2.16.2 (2026-12-16)
 
 - Retry native sample header reads at boot (`992688b`, 2026-12-16)
+- Record the core 2.16.2 changelog (`b2c1144`, 2026-12-16)
 
 ## 2.16.1 (2026-12-15)
 

@@ -149,7 +149,15 @@ an individual note-off, the UI tick checks its native held-note bitmap and
 releases any voice whose pitch has disappeared, under the native queue lock.
 Track trigs and held-step preview play the chord. Sequencer chords retain
 native condition/probability decisions, event ownership, cancellation and
-first-step preparation. Live recording writes NOTE and relative note lanes.
+first-step preparation. Live recording writes NOTE and relative note lanes,
+on the step the stock recorder writes: the track's Page Loop as the stock
+answers it, and on a track longer than 64 steps (the 128-step tracks) its real
+step, in the half the recorder loaded (1.11.3). On a track longer than 64
+steps the sequencer plays the half the UI does not show from another image
+of the pattern (the module's shadow); a chord takes its NOT2..NOT4 lanes
+from that image, and the defaults from the pattern (1.11.3). POLY asks the
+128-step module through a weak reference (`seq128_half_image`): without the
+module in the bank it is 0 and POLY plays as before.
 
 The sequencer allocates the root, then NOT2..NOT4, to distinct voices. It
 starts with free voices, then steals the oldest sequenced voice if needed.

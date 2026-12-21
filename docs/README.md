@@ -24,6 +24,9 @@ and change with the code, so a commit's docs match its code.
   the recorder, with automatic restoration when the worker returns.
 - **[Native sample/core overlap](STOCK-SAMPLE-CORE-OVERLAP.md)**: valid stock
   samples, the original MAIN collision and the streamed 64-slot fix.
+- **[128 steps and double p-locks](SEQ-128-STEPS-FEASIBILITY.md)** (Spanish):
+  feasibility study, a shadow pattern for steps 65..128, an extra file per
+  project, eight pages on four LEDs, MAIN cost.
 - **[Sample transfer at boot](SAMPLE-BOOT-TRANSFER.md)** (Spanish): the MAIN to
   AUDIO page protocol, where boot time goes, core 2.16's read-ahead and
   next-page preparation, and the SMZ4 bank load before the animated logo

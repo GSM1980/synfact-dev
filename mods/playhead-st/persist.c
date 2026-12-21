@@ -33,7 +33,7 @@
 #include <syntakt/native.h>
 #include <syntakt/sound-meta.h>
 #include "persist.h"
-#include "seq-direction.h"
+#include "../seqstep-st/seq-direction.h"
 typedef unsigned int u32;typedef unsigned char u8;
 #define KIT_SLOT 0x1600u
 #define KIT_SLOTS 0x2e0200u

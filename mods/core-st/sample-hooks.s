@@ -227,12 +227,25 @@ pool_native_load:
         lea -36(%sp),%sp
         movem.l %d2-%d5/%a2,(%sp)
         jmp 0x4001d706
+| 4001a7be: jsr 400c1cbc(object, slot, d2) saves the working project to a
+| slot. Core 2.17 calls it and then notifies modules (40: {slot, result}).
 core_pool_save:
         move.l 8(%sp),-(%sp)
         move.l 8(%sp),-(%sp)
         jsr core_pool_before_save
         addq.l #8,%sp
-        jmp 0x400c1cbc
+        move.l 12(%sp),-(%sp)
+        move.l 12(%sp),-(%sp)
+        move.l 12(%sp),-(%sp)
+        jsr 0x400c1cbc
+        lea 12(%sp),%sp
+        move.l %d0,-(%sp)
+        move.l %d0,-(%sp)
+        move.l 16(%sp),-(%sp)           | the slot (d0, d0, return, object, slot)
+        jsr core_project_saved
+        addq.l #8,%sp
+        move.l (%sp)+,%d0
+        rts
 
         .globl core_pool_sound_menu,core_pool_label
 core_pool_sound_menu:

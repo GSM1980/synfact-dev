@@ -12,6 +12,7 @@
  */
 
 #if defined(MD_PI_BODY_QUARTER) && defined(MD_AP_STRUCT)
+#include "pi_quarter_out.h"
 static void ml_block(mdkit_pi_ml *s)
 {
     mdkit_pi_ml_modal *c = &s->body;
@@ -64,30 +65,8 @@ static void ml_block(mdkit_pi_ml *s)
     old=s->amplitude;
     s->amplitude=mdkit_acc_to_word(mdkit_mpy(s->decay,old));
     const int32_t amplitude=md_s(mdkit_acc_to_word(mdkit_mpy(0x400000,old)));
-#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
-    for (unsigned j = 0; j < 8; ++j)
-        s->block[4*j+3] = (uint32_t)md_sat(md_mul_shift_exact(amplitude, bus[j], 23));
-#else
-    int32_t carry=md_s(w[0x7f]);
-    for (unsigned j=0; j<8; ++j) {
-        const int32_t value=md_sat(md_mul_shift_exact(amplitude, bus[j],23));
-        const int32_t difference=value-carry;
-#ifdef MD_PI_AIR
-        const int32_t edge=(difference >> 3)*MD_PI_AIR;
-        s->block[4*j]=md_w24(md_sat(carry+(difference>>2)+edge));
-        s->block[4*j+1]=md_w24(md_sat(((carry+value)>>1)-edge));
-        s->block[4*j+2]=md_w24(md_sat(value-((difference+3)>>2)-edge));
-        s->block[4*j+3]=md_w24(md_sat(value+edge));
-#else
-        s->block[4*j]=md_w24(carry+(difference>>2));
-        s->block[4*j+1]=md_w24((carry+value)>>1);
-        s->block[4*j+2]=md_w24(value-((difference+3)>>2));
-        s->block[4*j+3]=md_w24(value);
-#endif
-        carry=value;
-    }
-    w[0x7f]=md_w24(carry);
-#endif
+    for (unsigned j = 0; j < 8; ++j) bus[j] = md_sat(md_mul_shift_exact(amplitude, bus[j], 23));
+    md_pi_quarter_out(s->block, bus, &w[0x7f], s->quarter_tail);
 }
 #else
 static void ml_block(mdkit_pi_ml *s) {

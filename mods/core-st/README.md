@@ -1,4 +1,55 @@
-# Syntakt core 2.16.2
+# Syntakt core 2.17.1
+
+The MAIN interrupt uses a compact oscillator control path for tracks 9-11.
+It combines waveform switch writes, calibration selection and the 32-value
+fixed-point ramp in the original code space.
+
+The USB MIDI plan uses the existing SRAM copy of the cymbal renderer on
+track 12 and preserves active callbacks through USB reclaim. Two more MAIN
+render paths use the last 44 bytes of the same SRAM window to resume the
+analog preparation in SRAM. See
+[MAIN analog voice control](../../docs/ANALOG-MAIN-CONTROL.md).
+
+## Core 2.17.0
+
+Host API 29 gives modules what they need to keep data per project: project
+save and load notifications, their own Data objects, and the project
+manager's workers. The 128-step tracks (`mods/seq128-st`) are the first user.
+
+**Project save and load for modules.** After the native save of the working
+project to a slot, the core notifies parameter providers with 40
+`{slot, result}`; after a successful project load, once its own pool record
+and pool are in place, with 41 `{slot, 1}`. NEW PROJECT keeps notification 27.
+A module that keeps data per project saves and loads its own file by slot
+with them. The save hook at `4001a7be` now calls the native save and returns
+its result after the notification; nothing else changes.
+
+**Modules' own Data objects.** A module registers a provider
+(`data_provider_set`, [syntakt/data.h](../../elekloader/sdk/include/syntakt/data.h))
+and answers native Data paths of its own: what a path is (RAM, read only, in
+high RAM; or eMMC in the mods' zone `03500000..0f400000`, sector-aligned),
+its id, the body a read returns and the largest body a write may bring. The
+core builds the native descriptor as for the `/samples` high windows: type 8,
+the header checked (type, id) before any body IO, the length and destination
+checked again at the writer, and a completion the module may turn into a
+failed close. Transfer and the web read and write these objects as they do
+`/projects` and `/mods`. The 128-step tracks' project files use it to travel
+with a project's `.stprj`. Its code is compiled for size (cold.h); its errors
+share one message, "Mod object refused".
+
+**Project manager notifications.** After every project manager worker (new,
+rename, copy, paste, clear, clear many, delete many, save, load) the core
+sends notification 42 `{worker, result, capture}`;
+[syntakt/project.h](../../elekloader/sdk/include/syntakt/project.h) names the
+workers and reads the slots one took. A module that keeps data per project
+slot copies it on a paste and drops it on a clear or a delete. The core only
+forwards, from the workers' wrapper (`project-operations.s`).
+
+`kit-meta.c` (the kit load, save and copy notifications, task-only) is now
+compiled for size (`cold.h`): with all of the above and 2.16.1/2.16.2, MAIN's
+in-place decompression margin is 4,375 bytes (the build's floor is 4,096).
+
+## Core 2.16.2
 
 At boot the core retries a failed native sample header read up to twice
 before leaving that slot empty for the session. See [Sample pool](SAMPLE-POOL.md#boot-and-the-native-progress-bar).

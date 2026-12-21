@@ -328,3 +328,13 @@ The release helper refuses dirty relevant sources by default (`--allow-dirty`
 is for private local review). `--core-build` and `--meter` package a verified
 core when it changes. Generated firmware, catalogs, objects and reports stay
 local and ignored. Publish the corresponding committed source with object code.
+
+
+### Merged string relocations
+
+The browser linker follows GNU ld for both forms of reference into a merged
+string section. A section symbol's addend selects the original input byte,
+which is then mapped into the folded string. A named label is folded first,
+and its addend remains relative to that label, even beyond its terminator
+(for example, a compiler's bounded-copy end pointer). Directed native
+comparisons retain their existing relocation and byte-equivalence checks.

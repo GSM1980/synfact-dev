@@ -26,6 +26,8 @@ driver's rings), fake core operands and the USB driver index faked:
   below it is written; a change of driver while lent gives the window back
   and the next lend, after a quiet spell, uses the new driver's plan; that
   driver's start (its clear) gives it back too;
+- the cymbal table entry and the four live voice slots move with the USB MIDI
+  copy. The native clears see the original callbacks, even for a ringing voice;
 - the interrupt mask is back to its entry value after every call.
 
 With --build (a core-st out folder: main.bin and verification.json) it also
@@ -46,10 +48,12 @@ sys.path.insert(0, str(ROOT))
 CODE, DATA, STOP, SRAM = 0x46100000, 0x48000000, 0x46fffff0, 0x80000000
 WIN, WIN_END = 0x80008000, 0x8000c100
 DRIVER, CLEAR_OB, CLEAR_AUDIO = 0x405d44a4, 0x4000398c, 0x400039a0
+CYMBAL_SLOT, CYMBAL_DDR = 0x402a1f04, 0x4009b73c
+RENDER_CACHE = tuple(range(0x43bdd7f8, 0x43bdd808, 4))
 SETTLE, QUIET = 200, 50
 
 # The fake plan. Piece A: 0x700 bytes, so its copy takes two 512-byte steps.
-A, B = 0x40010000, 0x40020000
+A, B = 0x4009b700, 0x400a0000
 PIECES = ((A, 0x700, WIN), (B, 0x200, WIN + 0x740))
 STUBS = ((WIN + 0x700, 0x40011234), (WIN + 0x706, WIN + 0x740 + 0x10), (WIN + 0x940, 0x40021000))
 # (DDR opcode address, stock field, copy field, opcode, kind)
@@ -210,7 +214,8 @@ class Unit:
         self.sym, self.u = sym, Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
         u = self.u
         u.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)
-        for at, n in ((0x40000000, 0x700000), (0x46000000, 0x1000000), (DATA, 0x10000), (SRAM, 0x10000)):
+        for at, n in ((0x40000000, 0x700000), (0x43bdd000, 0x1000),
+                      (0x46000000, 0x1000000), (DATA, 0x10000), (SRAM, 0x10000)):
             u.mem_map(at, n)
         u.mem_write(CODE, image)
         for at, data in DDR:
@@ -230,6 +235,8 @@ class Unit:
 
     def _code(self, u, pc, size, user):
         if pc in (CLEAR_OB, CLEAR_AUDIO):
+            copy = sram_of(CYMBAL_DDR)
+            assert all(self.r32(at) != copy for at in (CYMBAL_SLOT, *RENDER_CACHE)), 'SRAM callback at USB clear'
             self.cleared.append(pc)
 
     def _sram_write(self, u, access, address, size, value, user):
@@ -505,8 +512,49 @@ def unit(cc):
     check_back(t, 'AUDIO to OVERBRIDGE')
     t.tick(SETTLE)
     assert t.status()['lent'] == 0
+    cymbal_routes(image, sym)
     print('unit: lend, fixups, mirror, field-sharing mirror, copy check, reclaim, interrupted lend, '
-          're-lend, refused boundary and the USB AUDIO/MIDI plan PASS')
+          're-lend, cymbal callbacks, refused boundary and the USB AUDIO/MIDI plan PASS')
+
+
+def cymbal_routes(image, sym):
+    t = Unit(image, sym)
+    t.w32(CYMBAL_SLOT, CYMBAL_DDR)
+    t.w32(RENDER_CACHE[0], CYMBAL_DDR)
+    t.w32(RENDER_CACHE[1], B)
+    t.tick(SETTLE + QUIET + 1)
+    copy = sram_of(CYMBAL_DDR)
+    assert t.r32(CYMBAL_SLOT) == copy
+    assert [t.r32(at) for at in RENDER_CACHE] == [copy, B, 0, 0]
+    # A new trigger picks up the lent table entry while an older voice is held.
+    t.w32(RENDER_CACHE[3], t.r32(CYMBAL_SLOT))
+    t.driver(5)
+    t.call('core_usb_reclaim_audio')
+    assert t.r32(CYMBAL_SLOT) == CYMBAL_DDR
+    assert [t.r32(at) for at in RENDER_CACHE] == [CYMBAL_DDR, B, 0, CYMBAL_DDR]
+    t.tick(QUIET + 1)
+    assert t.status()['lent'] == 2 and t.r32(CYMBAL_SLOT) == CYMBAL_DDR
+    t.driver(2)
+    t.tick(QUIET + 2)
+    assert t.r32(CYMBAL_SLOT) == copy and t.r32(RENDER_CACHE[3]) == copy
+    t.driver(6)
+    t.call('core_usb_reclaim_ob')
+    assert t.r32(CYMBAL_SLOT) == CYMBAL_DDR
+    assert [t.r32(at) for at in RENDER_CACHE] == [CYMBAL_DDR, B, 0, CYMBAL_DDR]
+    t.driver(2)
+    t.tick(QUIET + 2)
+    assert t.r32(CYMBAL_SLOT) == copy and t.r32(RENDER_CACHE[3]) == copy
+    # A later writer owns its new table value. Give-back still restores the
+    # already cached callbacks, including on the tick's driver-change path.
+    t.w32(CYMBAL_SLOT, B)
+    t.driver(6)
+    t.tick()
+    assert t.status()['lent'] == 0 and t.r32(CYMBAL_SLOT) == B
+    assert [t.r32(at) for at in RENDER_CACHE] == [CYMBAL_DDR, B, 0, CYMBAL_DDR]
+    t.driver(2)
+    t.tick(QUIET + 1)
+    assert t.status()['lent'] == 1 and t.r32(CYMBAL_SLOT) == B
+    assert t.r32(RENDER_CACHE[3]) == CYMBAL_DDR
 
 
 ABS_OPS = (0x4ef9, 0x4eb9, 0x4879, 0x2ebc, 0x2f3c)
@@ -575,6 +623,26 @@ def scan_plan(build_dir, file, name):
             if s <= a < s + n:
                 return d + a - s
         return 0
+    # The cymbal entry is a dispatch table word, not an absolute-call operand.
+    assert u32(main, CYMBAL_SLOT - base) == CYMBAL_DDR
+    assert bool(sram_of(CYMBAL_DDR)) == (name == '')
+    if name == '':
+        branches = {at: (now, kind) for at, was, now, op, kind in fixes}
+        stub_targets = dict(stubs)
+
+        def branch_target(at):
+            disp, kind = branches[at]
+            assert kind == 2
+            if disp >= 0x8000:
+                disp -= 0x10000
+            return sram_of(at) + 2 + disp
+
+        # Both continuations lead back into the lent MAIN renderer.
+        for branch, resume in ((0x400a3be6, 0x400a47c6), (0x400a3bf0, 0x400a47aa)):
+            assert stub_targets[branch_target(branch)] == sram_of(resume) != 0
+        for branch, resume in ((0x400a47c2, 0x400a3bcc), (0x400a47ce, 0x400a3bea),
+                               (0x400a47d2, 0x400a3bd0)):
+            assert branch_target(branch) == sram_of(resume) != 0
     # the window
     end = max(d + n for s, n, d in pieces)
     assert all(win <= d and d + n <= WIN_END for s, n, d in pieces)

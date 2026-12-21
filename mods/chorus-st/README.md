@@ -1,5 +1,9 @@
 # Chorus
 
+Version **1.3.7** exposes the 48 kHz wet block to Audio Recorder 1.5.0.
+The Recorder reads its own source before the Chorus return volume and
+PRE/POST routing. A sleeping Chorus records silence.
+
 ## Native 48 kHz
 
 Version **1.3.5** draws a hollow Chorus triangle inside the standard routing

@@ -16,7 +16,7 @@ ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT))
 from elekloader import formats,link,syx
 from elekloader.sdk import build as sdk,elf
-from .audio import build as audio_build,audit
+from .audio import build as audio_build,audit,audit_functions
 from .pool_audio import build as pool_build
 
 def main():
@@ -62,6 +62,10 @@ def main():
         try:count=audit(section.data)
         except ValueError as exc:raise ValueError('MAIN '+name+': '+str(exc)) from exc
         audits[name]={'bytes':len(section.data),'instructions':count}
+    fixed=elf.Elf.load(ROOT/'mods/core-st/out/core.work/fixed0.o')
+    audits['analog-control.s']=audit_functions(fixed,'.fixed.0',0)
+    if set(audits['analog-control.s'])!={'core_analog_switches','core_analog_calibration','core_analog_ramp'}:
+        raise ValueError('MAIN analog control function audit is incomplete')
     linked=link.link(mods,stock.section(3))
     # Application startup is after native BSS clearing, which destroys the
     # appended boot/load image. Runtime loader entries must remain resident.

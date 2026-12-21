@@ -11,7 +11,10 @@ static volatile u32 sam_enabled DATA=0,sam_peak DATA=0,sam_clock DATA=0;
 /* 1.4.3: FX TRK (18), the FX track's analog output as its ADC pair returns
  * it to MAIN: L at SAM_FX_ADC, R 32 words later, like IN L/R at 80003b50. */
 #define SAM_SOURCE_FX 18u
-#define SAM_SOURCES 19u
+#define SAM_SOURCE_DELAY 19u
+#define SAM_SOURCE_REVERB 20u
+#define SAM_SOURCE_CHORUS 21u
+#define SAM_SOURCES (sizeof(sam_sources)/sizeof(sam_sources[0]))
 #define SAM_SOURCE_NONE 0xffu /* sam_last_source: no meter yet */
 #define SAM_FX_ADC 0x80003c50u
 static u32 sam_last_source DATA=SAM_SOURCE_NONE,sam_rlen DATA=8,sam_thr DATA=14;
@@ -29,7 +32,10 @@ u32 sam_report[8] DATA={0}; /* opened,ticks,paints,idles,encoder edits,source,pe
 #define SAM_MAX_FRAMES (60u*48000u)
 #define SAM_STEREO_FRAMES (SAM_MAX_FRAMES/2u)   /* the same buffer, two channels */
 static u32 sam_max_frames(u32 stereo){return stereo?SAM_STEREO_FRAMES:SAM_MAX_FRAMES;}
-/* STEREO offers the stereo pairs and the tracks: IN L+R, MAIN L+R, TRK1..12. */
+/* STEREO skips the single sides of IN and MAIN. */
+extern int st_chorus_capture(const s32 **wet) __attribute__((weak));
+static int sam_source_available(u32 source)
+{return source!=SAM_SOURCE_CHORUS || (st_chorus_capture && st_chorus_capture(0));}
 static u32 sam_source_ok(u32 source,u32 stereo)
 {return !stereo || (source!=0 && source!=1 && source!=3 && source!=4);}
 void recorder_preferences(u32 write)
@@ -212,7 +218,7 @@ static s32 sam_ret[2][64] DATA={{0}};
 static u32 sam_ret_clock DATA=0;
 static void sam_returns(void)
 {
-    const volatile s32 *del=(const volatile s32 *)0x8000dcd0u,*rev=(const volatile s32 *)0x8000ddd0u;
+    const volatile s32 *del=ST_DELAY_WET,*rev=ST_REVERB_WET;
     const volatile s32 *t;
     s32 g[2][2][2],d,r,c;u32 i,b,k;
     /* Opaque native addresses: GCC must not fold them with sam_ret into a
@@ -281,7 +287,7 @@ static s32 sam_clip(s32 x){return x>32767?32767:x< -32768?-32768:x;}
  * delay and reverb returns. Q15 gains x PCM16 >> 15: one side, unity = x. */
 static void sampler_stereo_tick(u32 source,u32 post,u32 state)
 {
-    const volatile s32 *del=(const volatile s32 *)0x8000dcd0u,*rev=(const volatile s32 *)0x8000ddd0u;
+    const volatile s32 *del=ST_DELAY_WET,*rev=ST_REVERB_WET;
     const volatile s32 *in=(const volatile s32 *)(source==SAM_SOURCE_FX?SAM_FX_ADC:0x80003b50u),*track=0;
     s32 out[2][32],d[32],g[2]={0,0},gd[2]={0,0},gr[2]={0,0},x,acc;u32 i,b,direct,fx,has_d=0;
     __asm__("" : "+r"(del),"+r"(rev),"+r"(in)); /* see sam_returns */
@@ -311,12 +317,30 @@ static void sampler_stereo_tick(u32 source,u32 post,u32 state)
     }
     sam_stereo_store(out[0],out[1],source,state);
 }
+/* Each effect supplies its own wet block. A sleeping Chorus supplies silence
+ * instead of lending a stale block. */
+static const volatile s32 *sam_wet_bus(u32 source)
+{
+    const s32 *wet=0;
+    if(source==SAM_SOURCE_DELAY)return ST_DELAY_WET;
+    if(source==SAM_SOURCE_REVERB)return ST_REVERB_WET;
+    if(st_chorus_capture)st_chorus_capture(&wet);
+    return wet;
+}
+static void sam_stereo_wet(const volatile s32 *wet,u32 stride,u32 source,u32 state)
+{
+    s32 left[32],right[32];
+    for(u32 i=0;i<32;i++){
+        left[i]=wet[i*stride];right[i]=wet[i*stride+1];
+    }
+    sam_stereo_store(left,right,source,state);
+}
 /* Sources are read-only; the IRQ writes only our owned PCM and scalar state.
  * Peak decay is producer-owned, with no read/reset race. */
 static void sampler_base_tick(void)
 {
     const volatile s32 *left,*right=0;
-    const volatile s32 *del=(const volatile s32 *)0x8000dcd0u,*rev=(const volatile s32 *)0x8000ddd0u;
+    const volatile s32 *del=ST_DELAY_WET,*rev=ST_REVERB_WET;
     u32 source=sam_source,peak=0,i,mag,old,stride=1,state=sam_state,p=sam_frames,pcm_peak=sam_pcm_peak,pcm_mag;
     u32 post=sam_post,b,direct,fx,main=0,side=0,ready;
     s32 value,pcm_value,acc,gt[2],gd[2],gr[2];
@@ -462,16 +486,17 @@ static void recorder_ui_tick(void *controller)
 static void sam_adjust(u32 field,s32 delta)
 {
     s32 value,limit,step;
-    if(!delta || field>5) return;
+    if(!delta || field>5 || (field==4 && sam_source>=SAM_SOURCE_DELAY))return;
     if((sam_state==SAM_ARMED || sam_state==SAM_RECORDING || sam_state==SAM_NORMALIZING) && field!=3)return;
     if(delta>8)delta=8;
     if(delta< -8)delta=-8;
     if(field==2) {
-        /* One step per detent, skipping what STEREO does not offer. */
+        /* One step per detent, skipping unavailable sources and single sides in stereo. */
         value=(s32)sam_source;step=delta>0?1:-1;
         for(;delta;delta-=step) {
             s32 next=value+step;
-            while(next>=0 && next<(s32)SAM_SOURCES && !sam_source_ok((u32)next,sam_stereo))next+=step;
+            while(next>=0 && next<(s32)SAM_SOURCES &&
+                  (!sam_source_ok((u32)next,sam_stereo) || !sam_source_available((u32)next)))next+=step;
             if(next<0 || next>=(s32)SAM_SOURCES)break;
             value=next;
         }
@@ -614,7 +639,8 @@ void sampler_draw(u8 *iface,void *ctx)
      * SRC, the meter (L above R in stereo) and MEM below it. */
     SAM_TOGGLE(0,sam_stereo?0x100u:0u,ctx,6,47,0);
     WAVE_TEXT(ctx,(void *)0x443db210u,16,45,2,"%s","STEREO");
-    SAM_TOGGLE(0,sam_post?0x100u:0u,ctx,36,47,0);
+    if(sam_source<SAM_SOURCE_DELAY)SAM_TOGGLE(0,sam_post?0x100u:0u,ctx,36,47,0);
+    else WAVE_TEXT(ctx,(void *)0x443db210u,46,54,2,"%s","--");
     WAVE_TEXT(ctx,(void *)0x443db210u,46,45,2,"%s","POST FX");
     WAVE_TEXT(ctx,(void *)0x443db210u,64,58,0,"SRC: %s",source);
     WAVE_FILL(ctx,64,49,127,55,1);
@@ -680,6 +706,8 @@ void sampler_open(u8 *manager)
 {
     u8 *root,*view;u32 i;void *pair[2];
     if(sam_view || !manager)return;
+    /* Chorus initializes after the Recorder, so validate the saved SRC here. */
+    if(!sam_source_available(sam_source))sam_source=5;
     preview_stop();
     root=MALLOC(16+0x50);if(!heap_ok(root))return;
     *(u32 *)root=0x401c9910u;put32(root+4,1);put32(root+8,1);

@@ -489,6 +489,18 @@ python -B tests/test_st_playhead_emu.py --bank <bank with playhead-st> --stock "
 python tests/test_md_st.py        # the MD machine: $LLVM_MINGW_BIN; Unicorn step also $SGDK_BIN; EMAC step also $MD_CFBENCH (analog-emu's cfbench)
 ```
 
+`test_md_st.py`'s EMAC steps also run md.c's TRX output stage
+(`tests/md_st_trx_out_bench.c`: linear resampling, half scale and the DC
+blocker) on a 60 Hz sine: no line at the 1.5 kHz block rate or its harmonics
+within 90 dB of the sine (MD 0.4.1's per-block DC blocker left them 50 dB under it). The same bench runs the
+PI voices' DC blocker (`md_voice_filter_highpass`, `md_voice_filter_gain`): no line
+at 6 kHz ± 60 Hz within 90 dB (0.4.1 moved it once in eight samples).
+
+Its spectrum test (`tests/md_st_voice_spectrum.c`) holds PI-BD, MT and ML, whose
+bodies run at 11,025 Hz, only one way from 5.5 kHz up: no band more than 2 dB over
+mdkit's (`ONE_SIDED` in `test_md_st.py`). A negative control renders PI-ML with
+MD 0.4.1's straight lines between quarter-rate words and must be refused.
+
 `test_st_playhead_emu.py` runs the stock sequencer code at playhead-st's five
 sites in Unicorn with the module's real `playhead_seq_set` and stubs: the two
 trig pushes (`4008cf00`, `4008cf14`), the mid-pattern trig push (`4008c204`),
@@ -551,6 +563,24 @@ python -B tests/test_st_playhead_cfbench.py --reference-bank <reference bank> \
 This uses the same `SGDK_BIN`, `ELEKLOADER_CROSS` and `GCC_EXEC_PREFIX` as bank
 builds, and needs no stock firmware. A baseline with the new modes is required
 for a nine-mode comparison.
+
+### 128 steps (seq128-st)
+
+```bash
+python -B tests/test_st_seq128_emu.py --stock "$SYNTAKT_STOCK" --sgdk "$SGDK_BIN"   # Unicorn, several minutes
+```
+
+Builds `mods/seq128-st` with the step service it shares with Playhead and
+core 2.17's Data objects, and runs every code site over the stock MAIN in
+Unicorn, with the firmware's UI accessors and guarded callees answered by
+Python: the sites in and out, each sequencer site stock while no track is
+past 64, the scale menu, the halves and their swaps, PAGE, the LEDs, the
+stock image guards, the records and 158 lanes, the store (scan, working copy,
+catalog, project files, a moved or swapped project, catalog version 2),
+Transfer, the project manager, copy/paste/clear of patterns, LFO3/ARP lanes,
+pattern mode and the event log. The list is in the mod's README. The common
+regressions run it when the bank has `seq128_module` and `SYNTAKT_STOCK` is
+set. POLY's chord step is in `tests/test_st_poly.c`.
 
 ### Recorder MAIN LR stereo capture
 
@@ -651,13 +681,13 @@ SY MnM 0.9.2: the stock update must have been handed control 6 in `params[0x1a]`
 before the update writes 0 there. A stored TYPE past the last must load, label and
 name as SAW; `test_st_digimono_picker.c` compares `dm_clamp_type` with the
 picker's own rule. The TYPE checks fail on 0.9.1.
-SY MnM 0.9.2 / MD KIT 0.4.2: the subtype list's encoders take `STP_ENC_STEPS` (8)
+SY MnM 0.9.2 / MD KIT 0.4.3: the subtype list's encoders take `STP_ENC_STEPS` (8)
 raw steps a row. `test_st_digimono_picker.c` requires 8 single steps for one TYPE
 and fewer to leave the cursor; `md_st_picker_check.c` (step 5 of
 `tests/test_md_st.py`, host only) also checks that no redraw is asked before the
 row, that one event counts its whole distance, that a reversal and opening the
 list drop the partial row, and that an extreme event ends at the first or last
-row. Both fail on the one-row-per-event list of SY MnM 0.9.1 / MD KIT 0.4.1.
+row. Both fail on the one-row-per-event list of SY MnM 0.9.1 / MD KIT 0.4.2.
 `test_st_digimono_picker_emu.py` follows the same rule on the linked picker. The
 host tests double the native event delta (`400f6866`); the emulation test has no
 stand-in for it. Not checked on a unit: the feel of 8 steps a row.

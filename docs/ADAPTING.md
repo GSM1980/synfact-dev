@@ -18,6 +18,33 @@ stock clipboard vector and applies it in the UI task. ID 39 is COMP,
 labels through PAGE_LAYOUT and distinguish copied data. The visible TRIG
 page vector still uses its existing IDs for navigation and randomize.
 
+## Syntakt core 2.17: project manager notifications
+
+Host API 29 (with the two sections below). After every project manager worker (new, rename,
+copy, paste, clear, clear many, delete many, save, load) the core sends
+notification 42 `{worker, result, capture}` (task-only, return ignored): the
+worker's address, its result (low byte nonzero on success) and its capture,
+still the caller's. [`syntakt/project.h`](../elekloader/sdk/include/syntakt/project.h)
+names the workers (`ST_PROJECT_COPY`, `_PASTE`, `_CLEAR`, `_CLEAR_MANY`,
+`_DELETE_MANY`) and `st_project_slots` reads the slots one took. A module
+that keeps data per project slot (40 and 41, below) copies or drops it
+there; a paste pastes the last copy. The core only forwards
+(`mods/core-st/project-operations.s`).
+
+## Syntakt core 2.17: a module's own Data objects
+
+Host API 29 appends `host->data_provider_set` at offset 140
+(`syntakt/data.h`). A module that keeps data of its own and wants it to
+travel with Transfer registers a provider from its init: `route(path, object)`
+claims a native Data path and names it (RAM, read only, in high RAM; or eMMC
+in `ST_DATA_EMMC_FIRST..ST_DATA_EMMC_END`, sector-aligned), with the body a
+read returns, the largest body a write may bring, and its id; `written(id,
+bytes)` comes after a successful write of that object and may fail the
+close. Both run in the Data transfer's task, not the UI's: guard the state
+they share with the UI. The core checks the zone, the header (type 8, the
+id) and the length; a claimed path with nothing to read or write is refused.
+The 128-step tracks (`mods/seq128-st`) are the first user.
+
 ## Syntakt core 2.15: USB SRAM state
 
 Host API 27 appends `host->usb_sram_lent` at offset 136: nonzero while the
@@ -80,6 +107,17 @@ services and escaping paths. The normal browser config always includes it.
 LFO3 2.0 only enables the optional LFO feature; ARP 1.11 and Playhead 1.3.1
 use storage independently. The service remains a deferred patcher with the
 same boot preimage checks, all before executable hooks are changed.
+
+`seqstep-st` is the internal service for the sequencer's step sites
+(`mods/seqstep-st/seq-direction.h`): the five places where the stock uses a
+track's step (the trig preparation, the mid-pattern trig, the UI copy and the
+LEDs' step). A client asks for them and the service keeps them in while any
+client wants them, so two modules never patch the same site. Playhead 1.4
+sets its step orders through it; a module with tracks longer than 64 steps
+sets `st_steps_len[t]` for `st_steps_pattern` (the order then runs over that
+length) and `st_steps_half`, the register routine that gives the image and
+step of the step's half (and `st_steps_loop`, its page loop, if it has one),
+and calls `st_steps_use_halves(1)`.
 
 Global preferences accept keys 1..8 and up to eight words per key, task
 context only. Reads return 1 found, 0 absent, -1 IO; writes commit and verify

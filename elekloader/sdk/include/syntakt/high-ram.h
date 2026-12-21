@@ -23,10 +23,29 @@
 #define ST_HIGH_RAM_RECORDER 0x45850000u     /* Recorder's take: 60 s mono or 30 s
                                               * stereo PCM16, 5,760,000 bytes, up to ... */
 #define ST_HIGH_RAM_RECORDER_END 0x45dce400u /* ... here. Unowned up to ... */
+#define ST_HIGH_RAM_SEQ128 0x45dd0000u       /* 128-step shadow patterns: three
+                                              * whole patterns, 3 x 2138Ch B
+                                              * (docs/SEQ-128-STEPS-FEASIBILITY.md:
+                                              * the playing pattern's second half,
+                                              * the swap's middle copy, then the
+                                              * pattern clipboard and its undo). */
+#define ST_HIGH_RAM_SEQ128_FILE 0x45e40000u  /* the eMMC store's buffers: reads, a
+                                              * record packed, the catalog, the
+                                              * working table, a file's header
+                                              * (40000h on: the last five
+                                              * patterns' records), 640 KiB,
+                                              * up to ... */
+#define ST_HIGH_RAM_SEQ128_FILE_END 0x45ee0000u /* then */
+#define ST_HIGH_RAM_SEQ128_MORE 0x45ee0000u  /* 26 more pattern records (B000h,
+                                              * see SLOTS), up to ... */
 #define ST_HIGH_RAM_CORE 0x46000000u         /* ... the resident core, then */
 #define ST_HIGH_RAM_UPPER 0x46020000u        /* end of resident core */
 #define ST_HIGH_RAM_PERFFX 0x46020000u       /* 10 MiB stereo PCM history */
 #define ST_HIGH_RAM_PERFFX_TAKE 0x46a20000u  /* 10 MiB frozen take */
-#define ST_HIGH_RAM_PERFFX_END 0x47420000u   /* unowned up to ... */
+#define ST_HIGH_RAM_PERFFX_END 0x47420000u   /* then */
+#define ST_HIGH_RAM_SEQ128_SLOTS 0x47420000u /* steps 65..128 of every pattern, a
+                                              * record of B000h B for each of the
+                                              * first 97 (all 13 tracks, 158
+                                              * lanes in each half), up to ... */
 #define ST_HIGH_RAM_END 0x4784f2c0u          /* ... the retired blob's end */
 #endif

@@ -10,7 +10,7 @@ samplers count their discrete choices (`mods/samplers-st/input.c`): the event's
 signed step count, without acceleration and whether or not the encoder is
 pressed. An event counts its whole distance; a reversal, and opening the list,
 drop the partial TYPE. UP/DOWN and FUNC+UP/DOWN are unchanged. MD KIT's list is
-the same code (MD KIT 0.4.2).
+the same code (MD KIT 0.4.3).
 
 **Not checked on a unit:** the feel of 8 steps a TYPE. `STP_ENC_STEPS` in
 `subtype-picker.h` (default 8) is the one number to tune there.

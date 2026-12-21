@@ -228,7 +228,9 @@ que sea exacto:
   elekloader) y el resto en una docena de ficheros; moverlo todo es un cambio
   grande para unos 15 fallos por bloque. Se hizo la parte barata (los caminos
   calientes de cada rutina, contiguos).
-- Otro conjunto de bloqueo de I-cache: el actual ya es el mejor.
+- Las pruebas con el core 2.12.1 favorecían la tabla original. Las tablas de
+  [ICACHE LOCK 0.2.1](../mods/icache-lock-st/README.md#full-bank-profiles-021)
+  se ajustaron al banco completo y a los planes SRAM del core 2.17.1.
 - Llevar modulation-skip, icache-lock y mix-fast al core (ampliando la reserva
   residente): no gana. El core y el banco están en la misma DDR con las mismas
   cachés, así que el sitio no cambia el coste. Los kernels de mix-fast se

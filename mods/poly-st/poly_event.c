@@ -46,13 +46,15 @@ static void poly_voice_target(volatile u32 *event,u32 master,u32 voice)
     event[18]=track;
 }
 
-u32 poly_prepare(const u32 *source,const volatile u8 *sequence,u32 step,
+/* lanes: the image of the step's half (the pattern but for a 128-step
+ * track's other half); sequence: the pattern, for the track's defaults. */
+u32 poly_prepare(const u32 *source,const volatile u8 *lanes,const volatile u8 *sequence,u32 step,
                      u32 voices,u32 **out)
 {
     u32 i,count=0,track,raw,root,unison;
     s32 note;
     for(i=0;i<4;i++)out[i]=(u32 *)0;
-    if(!source || !sequence)return 0;
+    if(!source || !lanes || !sequence)return 0;
     if(source[3]!=1 || source[11])return 0;
     track=source[2];root=source[6];
     if(track>=12 || root>127 || step>=64 || voices<2 || voices>4 ||
@@ -61,7 +63,7 @@ u32 poly_prepare(const u32 *source,const volatile u8 *sequence,u32 step,
     for(i=0;i<voices;i++) {
         if(i==0 || unison)note=(s32)root;
         else {
-            raw=sequence[track*0x499u+0x2c0u+i*0x40u+step];
+            raw=lanes[track*0x499u+0x2c0u+i*0x40u+step];
             if(raw==255)raw=sequence[track*0x499u+0x3c5u+i];
             if(raw==64 || raw>127)continue;
             note=(s32)root+(s32)raw-64;

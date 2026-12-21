@@ -38,6 +38,15 @@ struct st_track_sends {
 };
 #define ST_FX_SEND_BUS ((int *)0x8000dbd0)
 #define ST_FX_TRACK_BUS ((int *)0x8000dad0)
+/* OS 1.42: interleaved stereo Q31 effect outputs, 32 frames each at
+ * ST_EV_MAIN_MIX, before the stock mixer's return gains and routing. */
+#define ST_DELAY_WET ((const volatile int *)0x8000dcd0u)
+#define ST_REVERB_WET ((const volatile int *)0x8000ddd0u)
+/* Optional export from the Chorus bank module. Consumers link it weakly.
+ * Pass null to check availability from the UI. With a nonnull argument,
+ * borrow this block's interleaved Q31 wet at MAIN_MIX, or null for silence.
+ * Returns zero if the running Chorus cannot provide the tap. */
+int st_chorus_capture(const int **wet);
 /* OS 1.42's deinterleaved ADC planes at DELAY_IN. FX has already
  * passed the analog block and its native amplitude-envelope stage. */
 #define ST_EXT_ADC_L ((const int *)0x80003b50u)

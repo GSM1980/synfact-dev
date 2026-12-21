@@ -59,7 +59,7 @@ def verify(folder,synfact=None):
            'core_pool_busy','core_pool_query_owner','core_native_original','core_machine_telemetry',
            'core_native_profile','core_native_interest_set','core_native_page_view_set']
     names+=['core_parameter_provider_set','core_native','core_sample_pool_api']
-    assert read(address('core_machine_host_api'),92)==struct.pack('>23I',28,*[address(n) for n in names])
+    assert read(address('core_machine_host_api'),92)==struct.pack('>23I',29,*[address(n) for n in names])
     assert read(address('core_machine_host_api')+108,24)==struct.pack('>6I',*[address(n) for n in (
         'core_native_relation_scope','core_voice_groups','core_voice_groups_set','core_modulation_cache',
         'core_clock_peak','core_pitch_api')])
@@ -72,7 +72,7 @@ def verify(folder,synfact=None):
     assert r['instructions']['machine-host.c']=={'bytes':0,'instructions':0} # read-only pointer table
     manifest=json.loads((ROOT/'mods/core-st/mod.json').read_text())
     native_sites=[s for s in manifest['sites'] if s.get('target','').startswith('core_native_')]
-    assert len(native_sites)==14 and len(manifest['sites'])==155 and len(manifest['collections'])==21
+    assert len(native_sites)==14 and len(manifest['sites'])==157 and len(manifest['collections'])==21
     cleanup=next(s for s in manifest['sites'] if s['addr']=='0x401010f0')
     assert cleanup['op']=='bytes' and read(0x401010f0,18)==bytes.fromhex('4200174000224a0367082f0b4ebafba4588f')
     assert any(s['addr']=='0x400a5046' and s['target']=='core_audio_idle_mix' for s in manifest['sites'])
