@@ -127,6 +127,13 @@ static int sp_input_encoder(void *view,void *event,u32 id)
        !(type==68 && index==6) && !(type==69 && (index==4 || index==6)))goto decline;
     parameter=sp_input_machines[type-66]->parameter+index;
     minimum=(int)(parameter->min>>8);maximum=(int)(parameter->max>>8);
+    /* 1.6.4: SLCE stops at the grid's last slice (GRID 4..64; its effective
+     * value, a lock included). NOTE (0) stays below. A value left above it by
+     * a smaller GRID turns down from the last slice. */
+    if(type==69 && index==4){
+        u8 grid_locked=0;u32 grid=(SP_INPUT_GET(view,id+2,&grid_locked)&65535u)>>8;
+        maximum=4<<(grid<4u?grid:4u);
+    }
     raw=SP_INPUT_GET(view,id,&locked)&65535u;
     /* Bound batched arithmetic to this descriptor's range. SLCE keeps all
      * NOTE/1..64 positions; SEG/GRID/BARS keep their own encoded choices. */

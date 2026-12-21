@@ -65,9 +65,9 @@ int main(void)
     e[2]=13;assert(!arp_runtime_start(&r,&p,e,0,10,0,0) && refs==1);
     for(i=0;i<8;i++)assert(!used[i]);
     /* List item 27: RANGE 4..6 (shown -1..-3) falls by octaves; 0..3 (shown
-     * 0..3) still climb. A note below 0 is skipped, not wrapped. */
+     * 1..4) still climb. A note below 0 is skipped, not wrapped. */
     {
-        static const int shown[7]={-3,-2,-1,0,1,2,3};
+        static const int shown[7]={-3,-2,-1,1,2,3,4}; /* 1.11.4: no 0 */
         static const struct {unsigned char mode,range;unsigned int root,slots,count,notes[8];} c[]={
             {2,4,60,4,4,{60,48,60,48}},{3,5,60,6,6,{60,48,36,60,48,36}},
             {1,6,60,8,8,{60,48,36,24,60,48,36,24}},{2,3,60,8,8,{60,72,84,96,60,72,84,96}},

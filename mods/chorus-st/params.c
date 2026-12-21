@@ -129,6 +129,30 @@ s32 chorus_param_set(void *model,u32 id,s32 raw)
     edit(fx,values,routing);
     return 0;
 }
+/* Page reload (1.3.8). The stock "Reload Page" (4001e412) decodes the saved
+ * Kit into a temporary record, where query 29 restores the Chorus words,
+ * then copies one native slot word per control: the Chorus controls have no
+ * native slot, so their values never reached the live Kit. While the chorus
+ * page reloads, keep the values decoded into a record other than the live
+ * one and publish them when the page action ends. The sends and PRE/POST
+ * are not on the page and keep their live values. */
+static u32 reload_depth DATA=0,reload_armed DATA=0,reload_ready DATA=0;
+static u16 reload_values[8] DATA={0};
+void chorus_reload_begin(u32 chorus_page)
+{
+    if(!reload_depth++){reload_armed=chorus_page;reload_ready=0;}
+}
+void chorus_reload_decoded(const u16 *fx)
+{
+    if(reload_armed && fx && fx!=model_fx(0)){chorus_decode(fx,reload_values);reload_ready=1;}
+}
+void chorus_reload_end(void)
+{
+    u16 *fx;
+    if(!reload_depth || --reload_depth)return;
+    if(reload_armed && reload_ready && (fx=model_fx(0))!=0)edit(fx,reload_values,chorus_routing(fx));
+    reload_armed=0;reload_ready=0;
+}
 u32 chorus_route_pre(void)
 {
     return !(chorus_kit_routing()&CHORUS_ROUTE_POST);

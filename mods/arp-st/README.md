@@ -1,6 +1,12 @@
 # Digitone ARP → Syntakt: experimental source port
 
-Desktop OS 1.42 version **1.11.3**.
+Desktop OS 1.42 version **1.11.4**.
+
+**RANGE starts at 1** (1.11.4): -3, -2, -1, 1, 2, 3, 4. 1 plays the notes
+as entered, in their own octave; 2, 3 and 4 count the octaves played going
+up. Going down, -1, -2 and -3 add one, two or three octaves below. Only the
+label changed: the stored values, the sound, and earlier Sounds and locks
+are the same.
 
 Tap **TRIG** to navigate on release. Hold **TRIG** and press **REC** to
 copy the visible page or **STOP** to paste it on a compatible track. ARP1
@@ -368,12 +374,13 @@ page before it (the view closes and the native randomizes it).
 Until 1.8 the ARP view drew no page indicator (its Digitone layout used that
 column); 1.8 draws the pages inside the TRIG view, indicator included.
 
-**RANGE goes down too** (list item 27): -3, -2, -1, 0, 1, 2, 3. RANGE shows
-how many octaves the arpeggio moves from the root: 0 plays the root octave
-only, 1 the root's and the one above, -1 the root's and the one below. Until
-1.10.6 it counted the octaves played, as the Digitone does (1..4 up, -2..-4
-down); only the label changed, not the sound. Stored values 0..3 are 0..3;
-4, 5, 6 are -1, -2, -3, in the Sound metadata and in RANGE p-locks alike,
+**RANGE goes down too** (list item 27). From 1.10.6 to 1.11.3 RANGE showed
+how many octaves the arpeggio moves from the root (-3..3, 0 the root octave
+only); before 1.10.6 it counted the octaves played, as the Digitone does
+(1..4 up, -2..-4 down); 1.11.4 shows 1..4 up and -1..-3 down. Only the label
+changed, not the sound. Stored
+values 0..3 climb 0..3 octaves; 4, 5, 6 fall 1, 2, 3 octaves, in the Sound
+metadata and in RANGE p-locks alike,
 so earlier Sounds and locks play as before. An older ARP reading a falling
 RANGE refuses that Sound's metadata and restores OFF. A note below 0 is
 skipped (a rest), as one above 127 was.

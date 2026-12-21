@@ -568,6 +568,27 @@ static void apply_selection(void)
     ui_message(result!=1?(result==-6?"AUDIO FULL":"AUDIO ERROR"):full?"POOL FULL":
         protected && !n?"STOCK SLOTS PROTECTED":message);
 }
+/* Enter a folder, or leave the open one (UI_PARENT_FOLDER). As on the
+ * Digitakt and Analog Rytm (1.3.5), leaving selects the folder just left
+ * instead of "..". */
+static void library_open(u32 code)
+{
+    u32 i,from=ui_folder,row=0;const u8 *d;
+    preview_stop();
+    if(code==UI_PARENT_FOLDER){
+        if(!ui_folder)return;
+        for(i=0;i<st_hz_folder_count(ui_index);i++){
+            d=st_hz_folder_record(ui_index,i);
+            if(be32(d)==ui_folder){ui_folder=be32(d+4);break;}
+        }
+    }else ui_folder=code;
+    library_list();for(i=0;i<ui_count;i++)ui_selected[i]=0;
+    rebuild_list();
+    if(code==UI_PARENT_FOLDER)
+        for(i=0;i<ui_count;i++)if(ui_codes[i]==from){row=i;break;}
+    if(row){UI_LIST_SELECT(ui_view,row,0);ui_redraw();}
+    ui_message("SAMPLE MANAGER");
+}
 static void row_action(const struct fn_capture *fn)
 {
     const struct row_capture *c=fn->data;
@@ -578,18 +599,9 @@ static void row_action(const struct fn_capture *fn)
         UI_THREE_FOCUS(ui_view,ui_view);ui_message("SAMPLE MANAGER");
     } else if(c->kind==ROW_APPLY) apply_selection();
     else if(c->kind==ROW_FILE && c->code<ui_count) {
-        u32 code=ui_codes[c->code],i;const u8 *d;
-        if(library_folder(code)){
-            preview_stop();
-            if(code==UI_PARENT_FOLDER){
-                for(i=0;i<st_hz_folder_count(ui_index);i++){
-                    d=st_hz_folder_record(ui_index,i);
-                    if(be32(d)==ui_folder){ui_folder=be32(d+4);break;}
-                }
-            }else ui_folder=code;
-            library_list();for(i=0;i<ui_count;i++)ui_selected[i]=0;
-            rebuild_list();ui_message("SAMPLE MANAGER");
-        }else {ui_selected[c->code]^=1;ui_redraw();}
+        u32 code=ui_codes[c->code];
+        if(library_folder(code))library_open(code);
+        else {ui_selected[c->code]^=1;ui_redraw();}
     } else if(c->kind==ROW_SLOT && c->code<SLOTS) {
         ui_pool_selected[c->code]^=1;ui_redraw();
     }
@@ -681,8 +693,8 @@ u32 st_pool_ui_pre_event(void *app,const u8 *ev)
     if(!ui_foreground()) { ui_combo_keys=0;ui_yes_down=0;ui_fine_step=0;preview_stop();return 0; }
     /* FUNC itself stays native; its press and release end the fine step. */
     if(key==1) { if(!(flags&8)) ui_fine_step=0;return 0; }
-    if(key!=12 && key!=13) return 0;
-    bit=key==12?1:2;
+    if(key!=12 && key!=13 && key!=16 && key!=17) return 0;
+    bit=key==12?1:key==13?2:key==16?4:8;
     if(flags&1) {
         if(!(flags&2)) return 0;
         ui_combo_keys|=bit;
@@ -727,6 +739,13 @@ u32 st_pool_ui_event(const u8 *ev)
     }
     if(key==13 && (flags&2)) return 1;
     if(key==13) { preview_stop();return 0; }
+    /* FUNC+RIGHT enters the folder on the cursor, FUNC+LEFT leaves the open
+     * folder from any row (1.3.5). Elsewhere they move between panes. */
+    if((key==16 || key==17) && (flags&2) && active==ui_view && ui_mode && ui_codes) {
+        if(key==16 && ui_folder) { library_open(UI_PARENT_FOLDER);return 1; }
+        if(key==17 && row<ui_count && library_folder(code)) { library_open(code);return 1; }
+        if(ui_folder || key==17) return 1;
+    }
     if(key==16 || key==17) {
         preview_stop();
         UI_THREE_FOCUS(ui_view,active==ui_view?ui_view+(key==16?0x1C0:0x380):ui_view);

@@ -653,6 +653,45 @@ def test_dials(m):
     print('PASS: dials: HPF, WDTH and CHO bitmaps; DEL/REV and stock IDs on the native dial')
 
 
+def test_page_reload(m):
+    """1.3.8: the native page reload (page key + NO, 4001e412) decodes the saved Kit into a temporary record and
+    copies one native slot word per control, none of them the Chorus's. While page 25 reloads, the values decoded
+    into a record other than the live one reach the live Kit when the page action ends."""
+    BEGIN, END = 12, 13                                     # ST_NATIVE_PAGE_BEGIN/END (syntakt/native.h)
+    native = m.cs['core:core_native_view']
+    saved, edited = (0x100, 0x2000, 0x7f00, 0, 0x3000, 0x4000, 0x1000), (0x7f00, 0x500, 0x600, 0x700, 0, 0, 0x6400)
+    raw, temp, pages = W + 0x3000, W + 0x18000, W + 0x5000          # temp: above the heap
+    def setup(page):
+        kit(m)
+        for i, v in enumerate(saved): assert m.call(0x4000da32, W, CHORUS_ID + i, v, 0, 0) == 0
+        m.u.mem_write(raw, bytes(0x9c))
+        m.call(m.cs['core:core_fx_codec_notify'], 28, raw, KIT + 0xdce, 1)
+        for i, v in enumerate(edited): assert m.call(0x4000da32, W, CHORUS_ID + i, v, 0, 0) == 0
+        route = m.half(KIT + 0xdce)
+        m.u.mem_write(VIEW, bytes(0x100)); m.w(pages, 21); m.w(pages + 4, 25)
+        m.w(VIEW + 0x7c, pages); m.w(VIEW + 0x80, pages + 8); m.w(VIEW + 0x84, pages + 8); m.w(VIEW + 0x90, page)
+        m.call(0x40042ce0, VIEW, FRAME)                     # REVERB's draw: the view that can show page 25
+        m.u.mem_write(temp, bytes(0x1000))
+        return route
+    def reload():
+        m.call(native, BEGIN, VIEW, 0)
+        m.call(m.cs['core:core_fx_codec_notify'], 29, temp + 0xdce, raw, 1)   # the saved Kit, decoded aside
+        m.call(native, END, 0, 0)
+    values = lambda: [m.call(0x4000d94a, W, CHORUS_ID + i) for i in range(7)]
+    route = setup(1); reload()
+    assert values() == list(saved) and m.half(KIT + 0xdce) == route
+    setup(0); reload()                                      # REVERB page 1 reloads: Chorus keeps its values
+    assert values() == list(edited)
+    setup(1)
+    m.call(native, BEGIN, VIEW, 0); m.call(native, END, 0, 0)   # randomize, copy, paste: no decode, no change
+    assert values() == list(edited)
+    m.call(native, BEGIN, VIEW, 0)
+    m.call(m.cs['core:core_fx_codec_notify'], 29, temp + 0xdce, raw, 0)        # failed decode: no change
+    m.call(native, END, 0, 0)
+    assert values() == list(edited)
+    print('PASS: page reload of page 25 restores the saved settings; page 1, other page actions and failed decodes change nothing')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--core', type=Path, required=True)
@@ -671,6 +710,7 @@ def main():
     test_routing_draw(m)
     test_routing_power_cycle(a.core, a.bank)
     test_pages(m)
+    test_page_reload(m)
     test_amp(m, stock)
     test_dials(m)
     test_destinations(m, stock)

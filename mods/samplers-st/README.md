@@ -1,6 +1,10 @@
 # SP sample machines 1.6
 
-Desktop OS 1.42 release: **1.6.3**.
+Desktop OS 1.42 release: **1.6.4**.
+
+1.6.4: SP SLICE's SLCE stops at the last slice of the GRID (4, 8, 16, 32 or
+64; the locked GRID when one applies). A SLCE left higher by a smaller GRID
+plays the last slice, as before, and turns down from it.
 Use core 2.5 or later and the matching bank (SMZ4 contract `0x53594606`).
 On an older core (chain directory version 1) every track stays mono.
 

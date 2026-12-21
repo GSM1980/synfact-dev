@@ -35,8 +35,13 @@ static unsigned char input_view[0x100];
 static u32 input_id(void){return 0x1f9u+(input_type-64)*32+input_knob;}
 static u32 input_type_get(void *v){assert(v==input_view);return input_type;}
 static u32 input_track_get(void *v){assert(v==(void *)0x99);return input_track;}
+static u32 input_grid=4,input_grid_reads;
 static u32 input_get(void *v,u32 id,unsigned char *locked)
-{assert(v==input_view && id==input_id());*locked=(unsigned char)input_locked;return input_raw;}
+{
+    /* SLCE (69, knob 4) also reads its machine's GRID, knob 6. */
+    if(input_type==69 && input_knob==4 && id==input_id()+2){assert(v==input_view);*locked=0;input_grid_reads++;return input_grid<<8;}
+    assert(v==input_view && id==input_id());*locked=(unsigned char)input_locked;return input_raw;
+}
 static int input_event(void *e,u32 a,u32 b){assert(e==(void *)0x77 && a==1 && b==(input_func && input_knob==0?2u:1u));return input_delta;}
 static u32 input_press(void *e){assert(e==(void *)0x77);return input_pressed;}
 static u32 input_trig_get(void *v){assert(v==(void *)0x88);return input_trig;}
@@ -156,6 +161,19 @@ static void verify_mode_input(void)
     /* SLCE's full NOTE..64 range remains reachable in a batched event. */
     input_type=69;input_knob=4;input_max=64;input_raw=0;sp_input_reset(0,0,0);
     assert(input_turn(1024) && input_raw==0x4000);assert(input_turn(-1024) && input_raw==0);
+    /* 1.6.4: SLCE stops at GRID's last slice (4 << GRID). A value above it,
+     * left by a smaller GRID, turns down from the last slice. */
+    for(input_grid=0;input_grid<=4;input_grid++){
+        input_raw=0;sp_input_reset(0,0,0);input_grid_reads=0;
+        assert(input_turn(1024) && input_raw==(4u<<input_grid)<<8 && input_grid_reads);
+        assert(input_turn(16) && input_raw==(4u<<input_grid)<<8);
+        assert(input_turn(-16) && input_raw==((4u<<input_grid)-1)<<8);
+    }
+    input_grid=1;input_raw=40<<8;sp_input_reset(0,0,0);
+    assert(input_turn(16) && input_raw==8<<8);
+    input_raw=40<<8;sp_input_reset(0,0,0);
+    assert(input_turn(-16) && input_raw==7<<8);
+    input_grid=4;input_raw=0;
     /* The previous four-step movement and a zero event cannot change a choice.
      * Fast batches use the same distance as slow turning, also with FUNC held. */
     for(input_func=0;input_func<2;input_func++){

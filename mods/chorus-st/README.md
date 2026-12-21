@@ -1,5 +1,10 @@
 # Chorus
 
+Version **1.3.8** reloads its page. FUNC+NO on the Chorus page (REVERB
+page 2) restores the seven saved settings, as the native pages do; until
+1.3.8 the native page reload copied no Chorus value. The two sends and
+PRE/POST are not on the page and keep their values.
+
 Version **1.3.7** exposes the 48 kHz wet block to Audio Recorder 1.5.0.
 The Recorder reads its own source before the Chorus return volume and
 PRE/POST routing. A sleeping Chorus records silence.

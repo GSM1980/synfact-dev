@@ -188,6 +188,12 @@ native-stack cases also run through retained/reentrant view fixtures.
 Core 2.0.3: `test_st_chorus_ui_emu.py` targets OS 1.42 and checks selected-model
 popup labels for every Chorus control, stock/filter labels and native fallbacks,
 in addition to metadata, values, codecs, pages and dials.
+Chorus 1.3.8 adds the page reload (page key + NO): through the core's native page
+BEGIN/END and the FX decode notification, a reload of page 25 restores the saved
+settings; REVERB page 1, other page actions and failed decodes change nothing.
+SP 1.6.4: `test_st_sampler_ui.c` (regression `sampler-ui`) stops SLICE's SLCE at
+GRID's last slice for every GRID, and turns a higher SLCE down from it.
+ARP 1.11.4: `test_st_arp_runtime.c` checks the RANGE labels -3..-1, 1..4.
 The 2.0.3 validation with Unicorn 2.1.4 also found CPU exceptions in the broad
 `test_st_arp_view_emu.py` (the long-gate `arp_frame` case) and
 `test_st_patchers_emu.py` (`probe_modulation`, native PC `40097b3e`). Both

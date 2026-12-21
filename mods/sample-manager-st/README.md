@@ -1,7 +1,13 @@
 # Sample Manager (Syntakt)
 
-Desktop OS 1.42 version: **1.3.4**. With core 2.18.0 (host API 30) it lists
-HZFS version 3 libraries (4 KiB units); with an older core it behaves as 1.3.3.
+Desktop OS 1.42 version: **1.3.5**. Folders browse as on the Digitakt and
+Analog Rytm: YES or FUNC+RIGHT enters the folder on the cursor; ".." with YES,
+or FUNC+LEFT from any row, goes up, and the cursor then sits on the folder
+just left. Without FUNC, LEFT/RIGHT still move between the panes, as does
+FUNC+LEFT at the library's root.
+
+1.3.4: with core 2.18.0 (host API 30) it lists HZFS version 3 libraries
+(4 KiB units); with an older core it behaves as 1.3.3.
 
 1.3.3: the waveform icon sits one pixel lower in its menu row.
 Requires core 2.3 or later (sample-pool API 2) and a matching bank

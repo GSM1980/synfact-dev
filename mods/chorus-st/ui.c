@@ -88,6 +88,7 @@ static int dial(const u32 *a)
     return 1;
 }
 extern void chorus_params_save(u8 *,const u16 *),chorus_params_load(u16 *,const u8 *);
+extern void chorus_reload_begin(u32),chorus_reload_decoded(const u16 *),chorus_reload_end(void);
 extern s32 chorus_param_set(void *,u32,s32);
 extern s32 chorus_param_get(void *,u32);
 extern u32 chorus_refused;
@@ -101,7 +102,10 @@ static int query(u32 q,u32 *args,void *result,u32 *value)
 {
     u32 id,i;
     if(q==28 && (args[2]&255u))chorus_params_save((u8 *)args[0],(const u16 *)args[1]);
-    if(q==29 && (args[2]&255u))chorus_params_load((u16 *)args[0],(const u8 *)args[1]);
+    if(q==29 && (args[2]&255u)){
+        chorus_params_load((u16 *)args[0],(const u8 *)args[1]);
+        chorus_reload_decoded((const u16 *)args[0]);
+    }
     if(chorus_refused)return 0; /* codec notifications above still serve the Kit */
     if(q==32 || q==33){
         if(args[1]-CHORUS_ID>=7u && args[1]!=CHORUS_INPUT_SEND && args[1]!=CHORUS_FX_SEND)return 0;
@@ -162,9 +166,22 @@ static int query(u32 q,u32 *args,void *result,u32 *value)
     }
     return 0;
 }
-/* ST_NATIVE_PAGE_LAYOUT: page 25 is the chorus's. UI task. */
+/* The REVERB view last drawn (chorus_reverb_draw): only it can show page 25. */
+static u8 *reverb_view DATA=0;
+static u32 chorus_page_shown(const u8 *view)
+{
+    const u32 *pages;u32 index;
+    if(!view || view!=reverb_view || !(pages=*(const u32 *const *)(view+0x7c)))return 0;
+    index=*(const u32 *)(view+0x90);
+    return index<2 && pages[index]==25u;
+}
+/* ST_NATIVE_PAGE_LAYOUT: page 25 is the chorus's. PAGE_BEGIN/END bracket the
+ * native page actions (randomize, reload, copy, paste); a reload of page 25
+ * publishes the saved settings at its end (params.c). UI task. */
 int chorus_native(u32 op,const u32 *args,u32 *result)
 {
+    if(op==ST_NATIVE_PAGE_BEGIN){chorus_reload_begin(args && chorus_page_shown((const u8 *)args[0]));return 0;}
+    if(op==ST_NATIVE_PAGE_END){chorus_reload_end();return 0;}
     if(op!=ST_NATIVE_PAGE_LAYOUT || !args || args[0]!=25)return 0;
     *result=(u32)layout;return 1;
 }
@@ -183,6 +200,7 @@ u32 chorus_reverb_draw(u8 *view,void *frame)
 {
     u32 *pages=*(u32 **)(view+0x7c),*replacement,index;
     if(!pages || pages[0]!=21u)return 0;
+    reverb_view=view;
     if(*(u32 *)(view+0x80)-(u32)pages==4u){
         if(*(u32 *)(view+0x84)-(u32)pages<8u){
             replacement=NEW(8);
@@ -213,7 +231,8 @@ int chorus_ui_init(const struct st_smz_api *api)
     chorus_shared_globals=host->version>=16;
     host->parameter_provider(query);                     /* the settings' codec, always */
     chorus_refused=chorus_install(routing);                     /* stock bytes differ: no controls */
-    host->native_interest((void (*)(void))chorus_native,chorus_refused?0:1u<<ST_NATIVE_PAGE_LAYOUT);
+    host->native_interest((void (*)(void))chorus_native,chorus_refused?0:
+        (1u<<ST_NATIVE_PAGE_LAYOUT)|(1u<<ST_NATIVE_PAGE_BEGIN)|(1u<<ST_NATIVE_PAGE_END));
     if(chorus_refused)return 0;
     STRING(&layout[0],"CHO",&allocator);STRING(&layout[1],"Chorus",&allocator);
     /* AMP's two layouts: E-H become CHO, DEL, REV, PAN; VOL (81) moves to
