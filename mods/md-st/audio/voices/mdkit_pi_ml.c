@@ -21,7 +21,7 @@
 #define MD_AP_ACC 1
 #define MD_AP_STRUCT 1
 #ifndef MD_PI_SKIP_MODES
-#define MD_PI_SKIP_MODES 0x14u   /* under MD_AP_STRUCT (PI_STRUCT) */
+#define MD_PI_SKIP_MODES 0x00u   /* under MD_AP_STRUCT (PI_STRUCT) */
 #endif
 /* Synfact: the control clock in integers (tools/md_port.py, port_clock) */
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;

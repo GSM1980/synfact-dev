@@ -23,6 +23,8 @@ In analog-emu's ColdFire core (--cfbench, default $MD_CFBENCH: its cfbench execu
 whose EMAC follows the MCF5441x reference manual:
   7. each voice and one track built as the bank builds them, with the EMAC: the hash
      of their PCM matches the portable output or the V32-A reference, and the instructions per block
+  8. md.c's TRX output stage (md_st_trx_out_bench.c) with the EMAC: no block-rate lines
+     within 90 dB of a 60 Hz sine
 A step whose tool is not given is reported SKIP, not passed.
 """
 from __future__ import annotations
@@ -56,9 +58,20 @@ RELEASE_SPECTRUM_LIMITS = {
     'pi_mt': (2.5, 15.0),
     'pi_ml': (1.5, 16.0),
     'pi_rs': (2.5, 16.0),
-    'pi_rc': (5.25, 19.25),
-    'pi_cc': (5.0, 21.0),
+    # MD 0.4.2: the half-rate line lengths read their one-pole's sample (the
+    # parts move onto the MD's; mdkit's broad bands land a little further).
+    'pi_rc': (5.25, 20.5),
+    'pi_cc': (5.0, 22.7),
+    'pi_hh': (3.6, 26.0),
 }
+
+# MD 0.4.2: PI-BD, MT and ML run their body at 11,025 Hz and have nothing of
+# mdkit's above its Nyquist. From ONE_SIDED_HZ up their bands are only held to
+# not going over mdkit's by more than ONE_SIDED_DB (md_st_voice_spectrum.c),
+# which the quarter-rate images of 0.4.1 did: BD by 12.2 dB, MT 2.6, ML 9.2.
+# The 0.4.2 ports stay within 0, 0 and 1.25 dB over 60 cases.
+ONE_SIDED = {'pi_bd', 'pi_mt', 'pi_ml'}
+ONE_SIDED_HZ, ONE_SIDED_DB = 5500, 2.0
 
 # PCM hashes for the V32-A assembly paths that differ from the portable path.
 # Each pair covers the 60-block quick run and the 200-block standard run.
@@ -70,22 +83,21 @@ EMAC_PCM = {
         'trx_rs': (0x6c7d77a1, 0x4fe8117f),
         'trx_cb': (0x8d475dc1, 0xd59d522c),
         'trx_cy': (0xa502a7d2, 0x7434807b),
-        'trx_ma': (0xe6f6e8ff, 0xbcfc365c),
         'trx_cl': (0x86289ea8, 0x5dba9e7a),
         'trx_xc': (0x3f08e2be, 0x16f31648),
         'efm_bd': (0x990d5031, 0x8748c825),
         'efm_xt': (0x3d4c22dd, 0x1ed39793),
         'efm_cp': (0x9e24a3c7, 0x04475c59),
         'efm_rs': (0xb8d8fe51, 0x0b788b13),
-        'pi_bd': (0x8dbdf802, 0x01aae247),
+        'pi_bd': (0x2b2acba4, 0xaf9d8c76),
         'pi_sd': (0xf0903807, 0xa62fa6ed),
-        'pi_mt': (0xf2b2b977, 0x760e9378),
-        'pi_ml': (0x1aa08c31, 0xfb5d55c7),
+        'pi_mt': (0x5629c6e9, 0xb18c4833),
+        'pi_ml': (0x7be552d8, 0xc6944cc9),
         'pi_ma': (0x70630327, 0xe486b6e4),
         'pi_rs': (0xb4fbe912, 0xc0842946),
-        'pi_rc': (0xd02067cf, 0x82489f95),
-        'pi_cc': (0x3cf0d3ab, 0xae5b518b),
-        'pi_hh': (0xea3d791d, 0x9e4dd615),
+        'pi_rc': (0xe7330e15, 0x8b4825f7),
+        'pi_cc': (0x80da853d, 0x0ba7ab43),
+        'pi_hh': (0x4d93fdfb, 0xa486a55b),
     },
     'track': {
         'trx_bd': (0xd9b3aac5, 0x299f39c5),
@@ -97,7 +109,7 @@ EMAC_PCM = {
         'trx_ch': (0xc4363bc5, 0x7ab042c5),
         'trx_oh': (0xc4363bc5, 0xc3486ac5),
         'trx_cy': (0x15a111c5, 0xd4fa3ec5),
-        'trx_ma': (0x367995c5, 0x033494c5),
+        'trx_ma': (0xa17a66c5, 0x2d2f17c5),   # MD 0.4.2: mdkit's room filter
         'trx_cl': (0xd1c8c7c5, 0x84c645c5),
         'trx_xc': (0xd41225c5, 0x43cbdac5),
         'trx_b2': (0x453352c5, 0xffdc7dc5),
@@ -105,15 +117,15 @@ EMAC_PCM = {
         'efm_xt': (0xbe1242cd, 0xffd85a1d),
         'efm_cp': (0x729b12b9, 0xa6d943ad),
         'efm_rs': (0x779b7fb9, 0x5ee6fa91),
-        'pi_bd': (0xb238a421, 0x20d5d37d),
+        'pi_bd': (0x4062b649, 0xef379f0d),
         'pi_sd': (0xc980fb9d, 0x8fb8f125),
-        'pi_mt': (0xf2b1e339, 0x91e203c5),
-        'pi_ml': (0xfd483bd1, 0xd97c7af1),
+        'pi_mt': (0xcee63609, 0x5d6741b1),
+        'pi_ml': (0xf82a3bb5, 0x9de78031),
         'pi_ma': (0xc050bcc5, 0x6ed1bcc5),
         'pi_rs': (0x2f7a4ecd, 0xea1bd8f5),
-        'pi_rc': (0x25f2bbc1, 0x06fd1e11),
-        'pi_cc': (0x5e29f78d, 0x4a11e095),
-        'pi_hh': (0x71c05fd1, 0xf1510b35),
+        'pi_rc': (0x3d7538bd, 0x2e495969),
+        'pi_cc': (0x55217161, 0x2b9df509),
+        'pi_hh': (0x436ef25d, 0x27f7d065),
     },
 }
 
@@ -177,8 +189,9 @@ def host(cc, work, quick):
             run(flags + ['-DMD_ST_TABLES', '-c', MOD / md_port.voice_source(voice), '-o', port])
             exe = work / ('approx-%s.exe' % voice)
             if md_port.SPECTRUM & set(md_port.APPROX[voice]):
-                run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_spectrum.c', work / ('ref-%s.o' % voice), port,
-                             work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
+                sided = ['-DONE_SIDED_HZ=%d' % ONE_SIDED_HZ, '-DONE_SIDED_DB=%.2f' % ONE_SIDED_DB] if voice in ONE_SIDED else []
+                run(flags + sided + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_spectrum.c', work / ('ref-%s.o' % voice), port,
+                                     work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
                 level, bands = RELEASE_SPECTRUM_LIMITS.get(voice, md_port.SPECTRUM_LIMITS.get(voice, (1.5, 12)))
                 return run([exe, '12' if quick else '60', str(level), str(bands)])
             run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_ser.c', work / ('ref-%s.o' % voice), port,
@@ -186,6 +199,19 @@ def host(cc, work, quick):
             return run([exe, '12' if quick else '60', '-1000', '-85'])
         what = 'level and spectrum' if md_port.SPECTRUM & set(md_port.APPROX[voice]) else 'error level'
         step('%s as built (%s), %s against mdkit' % (voice, ', '.join(md_port.APPROX[voice]), what), approx)
+
+    def one_sided_control():
+        # The negative side of ONE_SIDED: PI-ML's words joined by straight lines every
+        # fourth sample, as 0.4.1 rendered its quarter-rate body, must be refused.
+        exe = work / 'approx-pi_ml-lines.exe'
+        run(flags + ['-DONE_SIDED_HZ=%d' % ONE_SIDED_HZ, '-DONE_SIDED_DB=%.2f' % ONE_SIDED_DB, '-DQUARTER_LINEAR',
+                     '-DVOICE=pi_ml', ROOT / 'tests' / 'md_st_voice_spectrum.c', work / 'ref-pi_ml.o', work / 'approx-pi_ml.o',
+                     work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
+        r = subprocess.run([str(exe), '60', '99', '99'], capture_output=True, text=True)
+        if r.returncode != 1 or 'FAIL' not in r.stdout:
+            raise RuntimeError('quarter-rate lines were not refused:\n' + r.stdout + r.stderr)
+        return r.stdout
+    step('pi_ml with 0.4.1\'s quarter-rate lines, refused above %d Hz' % ONE_SIDED_HZ, one_sided_control)
 
     for voice in md_port.NATIVE:
         def fast(voice=voice):
@@ -404,6 +430,67 @@ def analog(cc, sgdk, cfbench, work, quick):
         return ('EMAC self-test passed, PCM matches the reference; instructions per Syntakt block, the voice and its resampler: '
                 + ', '.join(out))
     step('one track with the EMAC (analog-emu)', track)
+
+    obj, elf_, bin_ = work / 'cf-trx-out.o', work / 'cf-trx-out.elf', work / 'cf-trx-out.bin'
+
+    def trx_out():
+        """md.c's TRX output stage (md_trx_linear_out): a 60 Hz sine through it may carry no
+        line at the block rate (1.5 kHz) or its harmonics. MD 0.4 moved its DC blocker once a
+        block: lines 50 dB under the sine, heard as high artifacts (MD 0.4.2)."""
+        import math
+        run([tool('gcc'), *cflags, '-ffunction-sections', '-fdata-sections', '-I', ROOT / 'elekloader' / 'sdk' / 'include',
+             '-I', MOD / 'audio', '-I', MOD, '-c', ROOT / 'tests' / 'md_st_trx_out_bench.c', '-o', obj], env=env)
+        # md.c names every voice: keep only what the bench reaches
+        run([tool('ld'), '--no-warn-rwx-segments', '--gc-sections', '-e', 'trx_out_init', '-u', 'trx_out_run',
+             '-u', 'trx_out_get', '-u', 'pi_out_run', '-T', ld, '-o', elf_, obj], env=env)
+        run([tool('objcopy'), '-O', 'binary', '-j', '.image', elf_, bin_], env=env)
+        syms.update({p[2]: int(p[0], 16) for p in (l.split() for l in run([tool('nm'), elf_], env=env).splitlines()) if len(p) == 3})
+        table = ''.join('%04x' % (round(16000 * math.sin(2 * math.pi * k / 735) + 2000) & 0xffff) for k in range(735))
+        n, warm = 64, 1500
+        pre = ['poke:%x:%s' % (syms['trx_table'], table), '%x' % syms['trx_out_init'],
+               '%x:%x,0' % (syms['trx_out_run'], warm), '%x:%x,1' % (syms['trx_out_run'], n)]
+        worst, cost = lines(pre, n, [1500.0 * k for k in range(1, 5)])
+        if worst > -90:
+            raise RuntimeError('a block-rate line %.1f dB under the sine (limit -90)' % -worst)
+        return 'block-rate lines %.1f dB under the sine; %d instructions per block with the bench' % (-worst, cost // n)
+
+    def lines(pre, n, frequencies):
+        """The capture's strongest line at frequencies, in dB against its 60 Hz sine."""
+        import math
+        words, cost = [], 0
+        for at in range(0, n * 32, 1024):
+            r = calls(bin_, pre + ['%x:%x' % (syms['trx_out_get'], j) for j in range(at, min(n * 32, at + 1024))])
+            first = sum(1 for p in pre if not p.startswith('poke:'))
+            cost = r[first - 1][1]
+            words += [v - (1 << 32) if v & 0x80000000 else v for v, _ in r[first:]]
+        size = len(words)
+        window = [0.5 - 0.5 * math.cos(2 * math.pi * i / size) for i in range(size)]
+
+        def power(f):
+            re = sum(w * x * math.cos(2 * math.pi * f * i / 48000) for i, (w, x) in enumerate(zip(window, words)))
+            im = sum(w * x * math.sin(2 * math.pi * f * i / 48000) for i, (w, x) in enumerate(zip(window, words)))
+            return re * re + im * im
+        sine = max(power(60.0 + d) for d in (-3, -1.5, 0, 1.5, 3))
+        return max(10 * math.log10(power(f) / sine + 1e-30) for f in frequencies), cost
+
+    def pi_out():
+        """The PI voices' DC blocker (md_voice_filter_highpass and md_voice_filter_gain):
+        a 60 Hz sine through it may carry no line at 6 kHz plus or minus the sine. Before
+        MD 0.4.2 it moved once in eight samples: lines about 50 dB under the sine."""
+        import math
+        table = ''.join('%04x' % (round(16000 * math.sin(2 * math.pi * k / 800) + 2000) & 0xffff) for k in range(800))
+        n, warm, said = 64, 1500, []
+        for gain, name in ((0, 'md_voice_filter_highpass'), (1, 'md_voice_filter_gain')):
+            pre = ['poke:%x:%s' % (syms['pi_table'], table), '%x:%x,0,%x' % (syms['pi_out_run'], warm, gain),
+                   '%x:%x,1,%x' % (syms['pi_out_run'], n, gain)]
+            worst, cost = lines(pre, n, [6000.0 * k + d for k in range(1, 4) for d in (-60.0, 60.0)])
+            if worst > -90:
+                raise RuntimeError('%s: a line at 6 kHz %.1f dB under the sine (limit -90)' % (name, -worst))
+            said.append('%s %.1f dB, %d instructions per block' % (name, -worst, cost // n))
+        return '6 kHz lines under the sine: ' + '; '.join(said)
+    syms = {}
+    step('TRX output stage with the EMAC (analog-emu)', trx_out)
+    step('PI DC blocker with the EMAC (analog-emu)', pi_out)
 
 
 def main() -> int:

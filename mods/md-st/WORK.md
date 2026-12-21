@@ -2131,3 +2131,89 @@ For each voice:
   coefficients. A knob turned between notes still glides. tests/md_st_glue_check.c's
   reference voice starts its clock at the knobs; its case 7 (a p-lock, a turn, a Sound lock to
   TRX-CP, EFM-SD) fails without md_snap.
+
+### MD 0.4.2: TRX block-rate artifacts, TRX-MA's room branch (2026-12-21)
+
+The user's A/B recordings (Syntakt, Machinedrum, Syntakt, Machinedrum; knobs matched)
+of TRX-BD, SD, XT, MA, XC and B2: below 3 kHz within tenths of a dB. Above, the
+Syntakt carried an error ~54 dB under the signal for the whole body of the note,
+with lines at 1.5, 3, 4.5 kHz ... ± f0 falling ~6 dB an octave (a sawtooth at
+48000 / 32); mdkit's own renders and the voices alone in analog-emu were clean
+(-86 dB). Cause: V23-P's simplified output DC stage (`md_trx_linear_out`), whose
+DC blocker moved once a block from a mean of eight inputs: a staircase that
+follows the signal. Simulated on mdkit's output: -44 dB (the stock filter's
+eight-sample groups, still used by PI: -56.5 dB). Now the blocker follows every
+sample (`MD_TRX_DC_COEFFICIENT`, twice the stock 0x000ab845); in analog-emu a
+60 Hz sine's block-rate lines fall from -50 to -123 dB; +70 instructions a TRX
+track block. `tests/md_st_trx_out_bench.c` (test_md_st.py step 8) pins it.
+
+TRX-MA was 15 dB low at 200-800 Hz on the unit (25 dB below 1 kHz in analog-emu):
+V23-P's shortened EMAC room filter (`md_trx_ma_room`, a normalized first
+difference after the HP). Removed: the EMAC build runs mdkit's `cp_filter6` as the
+C build does; its third-octave spectrum is mdkit's. +~440 instructions a block on
+MA tracks (voice bench with the output stage).
+
+TRX-SD has less top above 11 kHz than the Machinedrum (-12 dB): mdkit renders the
+same, so it is the model's. A/B WAVs (emulated, 0.4.1 vs 0.4.2 and 0.4.2 vs the
+user's MD hits) in out/md-0.4.2-ab (not committed).
+
+Per track and block (analog-emu, load knobs, one note; voice + output stage, mean / peak):
+the stage 606 -> 676 for all 13 TRX; MA 7,219 / 8,285 -> 7,647 / 8,751. The user, on the
+unit: "suena mucho mejor"; eight TRX-MA at 80 % CPU A.
+
+### MD 0.4.2: PI high artifacts, PI-ML's partials (2026-12-21)
+
+The user's A/B recordings of the nine PI voices (DEC 64 on PI-ML): every one differed.
+analog-emu captures of each track as built (`md_update` + `md_render`, stock chain
+stubbed) match the unit's recordings band by band, so the emulator explains them:
+
+- 6 kHz ± partials (unit, PI-BD 5932/6068 Hz at -61 dB): the PI DC blocker's
+  eight-sample groups (not in the stubbed captures). Now one step a sample
+  (`md_voice_filter_highpass`, `md_voice_filter_gain`, +~40 instructions a block).
+  Step 8 of test_md_st.py checks both for 6 kHz ± 60 Hz lines with a 60 Hz sine.
+- 11,025 Hz ± partials (unit, PI-BD 10958/11092 at -53; MT 10793/11256 at -66):
+  the quarter-rate bodies' images. PI-BD's AIR edge (+d/16, +d/8) made them worse
+  than plain lines (mdkit at 9-11 kHz -85, AIR -52, lines -85, the cubic midpoint
+  -104, simulated on mdkit's own output); MT and ML drew lines at 11,025 Hz (MT
+  -69 against mdkit -83). `native/pi_quarter_out.h`: a (-1, 9, 9, -1) / 16 midpoint,
+  words at 22,050 Hz (MT, ML into MD_RATE_HALF). Captured: PI-BD 9-13 kHz -52 ->
+  -92, MT -67 -> -87, ML -35 -> -52.
+- PI-ML: modes 2 and 4 left out (V-era PI_STRUCT) took its loudest partial at the
+  load values (743 Hz in mdkit and on the MD); the captures had 306 Hz and 1538 Hz
+  instead. All eight modes now. Load DEC 54 -> 64 (the user: the MD's default).
+- PI-SD, RS (MD_PI_HALF) and RC, CC, HH (half-rate metal): 7-13 kHz 10-20 dB low.
+  At 44.1 kHz in analog-emu they match mdkit and the MD, at 14,693 (SD, from 5,104)
+  and 17,257 (RC, from 5,029) instructions a block: not done.
+- PI-MA: the port is mdkit's; mdkit has ~9 dB more under 800 Hz than the MD.
+
+Track instructions a block (analog-emu, load knobs, one note, voice + resampler;
+the DC blocker's +40 apart): BD 4,099 -> 4,085, MT 3,878 -> 4,231, ML 3,647 -> 4,212
+(3,775 with the midpoint alone). A/B WAVs in out/md-0.4.2-pi-ab (not committed).
+
+PI-RC, CC and HH, "off pitch" (the user, on the A/B): their partials at half rate are
+not the MD's (RC 2154/2741/3194/4119 against 3304/3572/4240; at 44.1 kHz in analog-emu
+they are the MD's: 17,257-17,350 instructions a block against 5,007-5,047). The coupling
+lines' delays are -63, -54, -44, -33 (fraction[2..5], at the load values, any PTCH); the
+read's one-pole outputs its state before the sample (one sample at 44.1 kHz, two at half
+rate), and 0.4.1 halved with an arithmetic shift (-63 -> -32): lines 64->66, 55->56,
+45->46, 34->36. Now -((-d) >> 1): odd lines exact, even ones +1 (D/2 - 1 was worse on RC:
+band distance to the MD 4.8 dB against 4.0; 0.4.1 6.3). CC and HH: 4.1 -> 4.0, 5.2 -> 5.0;
+both keep 2379 and 2834 Hz partials the MD does not have (the half-rate form's own).
+A/B with "44 kHz vs MD" in out/md-0.4.2-pi-ab.
+
+Per-track cost, 0.4.1 -> 0.4.2 (analog-emu, track with md_update + md_render, 300
+blocks into a note at the load values, mean / peak; the DC blocker's +44 added; the
+same harness gives TRX-MA 8,076 and TRX-BD 7,114, whose eight tracks measured 80 %
+and 79-83 %): BD 3,985/4,930 -> 4,015/4,961; SD 5,236/5,797 -> 5,258/5,819; MT
+3,780/5,047 -> 4,178/5,471; ML 3,301/3,718 -> 4,158/4,623; MA 3,545/3,879 -> 3,550/3,883;
+RS 4,515 -> 4,537; RC 4,936 -> 4,958; CC 4,957 -> 4,979; HH 4,976 -> 4,998. Only MT
+(+398) and ML (+857) move; eight of either is about 2 and 4 points CPU A more
+(estimate). No unit reading of eight PI tracks with 0.4.2 yet.
+
+Spectrum test (the user's decision, 2026-12-21): PI-BD, MT and ML from 5.5 kHz up
+one-sided, at most 2 dB over mdkit (mdkit floored 30 dB under its top band): 0.4.2
+0 / 0 / 1.25 dB, 0.4.1 12.2 / 2.6 / 9.2 dB; negative control PI-ML with 0.4.1's quarter
+lines 7.7 dB, refused. PI-RC, CC, HH limits raised to what the line fix measures
+(bands 20.5, 22.7; HH level 3.6); medians: RC 11.6 -> 10.2, CC 9.3 -> 9.4, HH 15.7 ->
+16.0 dB. Test bank: out/core-st-2.17.1-md042-pi2 (all regressions pass); device test
+of the PI changes pending.

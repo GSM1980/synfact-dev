@@ -257,7 +257,7 @@ APPROX.update({v: APPROX.get(v, ()) + ('acc',) for v in ('trx_cp', 'trx_rs', 'tr
 # PI-MT: modes 2 and 4 to 7 (0.95 dB, 4.0 dB; 4 to 7 alone 0.18, 0.9 dB). PI-SD, RS, MT and BD also run
 # their three delay lines at half rate (pi_delays.c, pi_mt_block.c, pi_bd_block.c). PI-BD: modes 2 to 7 (0.03 dB, 1.2 dB), and its excitation,
 # coefficients and modes take 'acc' and 'mid' (PI_BD_EXACT).
-PI_STRUCT = {'pi_ml': (2, 4), 'pi_sd': (4, 6, 7), 'pi_rs': (4, 6, 7), 'pi_mt': (2, 4, 5, 6, 7),
+PI_STRUCT = {'pi_ml': (), 'pi_sd': (4, 6, 7), 'pi_rs': (4, 6, 7), 'pi_mt': (2, 4, 5, 6, 7),
              'pi_bd': (2, 3, 4, 5, 6, 7), 'pi_rc': (), 'pi_cc': (), 'pi_hh': ()}
 # PI-RC, CC and HH take 'acc' with it: their metal filter's products from the read (pi_metal.c)
 APPROX.update({v: APPROX[v] + (('acc',) if 'acc' not in APPROX[v] else ()) + ('struct',) for v in PI_STRUCT})

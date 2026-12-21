@@ -1,5 +1,84 @@
 # MD MACHINEDRUM for Syntakt (prototype)
 
+## TRX and PI without high artifacts, TRX-MA and PI-ML's partials (0.4.2)
+
+A/B recordings against a Machinedrum (2026-12-21) found high artifacts on
+TRX-BD, SD, XT, XC and B2, and a thinner TRX-MA. Below 3 kHz the voices matched
+the Machinedrum within tenths of a dB; mdkit's own renders were clean.
+
+- **The TRX output stage** (`md_trx_linear_out`, `audio/md.c`) resamples, halves
+  the level and removes DC in one loop. Since 0.4 its DC blocker moved once a
+  32-sample block, so the correction it subtracted was a 1.5 kHz staircase that
+  followed the signal: lines at 1.5, 3, 4.5 kHz ... ± the voice's pitch, about
+  44 dB under it, heard on the low sine voices. The blocker now follows every
+  sample, with the stock filter's coefficient (twice 0x000ab845 a sample): those
+  lines fall from -50 to -123 dB in analog-emu, for about 70 instructions a block
+  per TRX track. `tests/test_md_st.py` checks it (`tests/md_st_trx_out_bench.c`).
+- **TRX-MA's room branch** used a shortened EMAC filter since 0.4 (V23-P), 25 dB
+  low below 1 kHz. It now runs mdkit's filter, as the C build always did, its
+  output mdkit's: about 430 more instructions a block on MA tracks only.
+
+On the unit (2026-12-21) the TRX voices sound like the Machinedrum's recordings, and
+eight TRX-MA tracks, the heaviest change, run at 80 % CPU A.
+
+TRX-SD still has less top above 11 kHz than the Machinedrum: mdkit's model does
+too, so the port is not the cause.
+
+The same recordings of the nine PI voices (2026-12-21), with analog-emu's captures
+of the voices as built (they match the unit's recordings band by band), gave:
+
+- **The PI voices' DC blocker** (`md_voice_filter_highpass`, `md_voice_filter_gain`)
+  moved once in eight samples: lines at 6 kHz ± the voice's partials, about 60 dB
+  under it on the unit. It now follows every sample, as TRX's does (about 40 more
+  instructions a block per PI track but PI-MA, which keeps the stock filter).
+  `tests/test_md_st.py` checks both functions.
+- **PI-BD, MT and ML** run their bodies at a quarter of 44.1 kHz. md_render drew
+  straight lines between those words at 11,025 Hz, and PI-BD sharpened them
+  (`MD_PI_AIR`'s edge): images at 11,025 Hz ± the partials, 15 to 35 dB above
+  mdkit's top, the hiss the recordings have. Each word now gets a midpoint from the
+  four around it, (-1, 9, 9, -1) / 16, and the three voices give words at 22,050 Hz
+  (`native/pi_quarter_out.h`, MT and ML moved from `MD_RATE_QUARTER` to
+  `MD_RATE_HALF`): those images fall 20 to 40 dB, under mdkit's own top; the voice
+  is one quarter-rate word (91 µs) later. PI-BD costs what it did, PI-MT about 350
+  more instructions a block.
+- **PI-ML** left out modes 2 and 4 (`PI_STRUCT`); at its load values one of them is
+  its loudest partial (743 Hz), so it sounded off pitch. It keeps all eight now,
+  and loads with DEC 64, the Machinedrum's value (it was 54). PI-ML costs about
+  570 more instructions a block with the output above.
+
+- **PI-RC, CC and HH's lines** (`native/pi_metal_half.c`): each of the four coupling
+  lines (63, 54, 44 and 33 samples at the load values) reads through a one-pole that
+  adds a sample; at half rate it adds two, and D / 2 was rounded down: the lines were
+  1 to 2 samples long and the partials 3 to 6 % low, heard as off pitch. A line is
+  now D / 2 rounded toward zero (odd lines exact, even ones a sample long), at no
+  cost. Several partials land on the Machinedrum's; others, from what the half-rate
+  form leaves out, do not.
+
+Not changed, each with its reason:
+- **PI-SD, RS, RC, CC and HH** run the whole voice at 22,050 Hz (`MD_PI_HALF`), so
+  they have nothing above 11 kHz and less from 7 kHz: duller than the Machinedrum,
+  and RC, CC and HH keep partials of their own. At 44.1 kHz they match it
+  (analog-emu), but cost about 9,600 (SD) and 12,300 (RC, CC, HH) more instructions
+  a block per track, several times what they cost now.
+- **PI-MA** is mdkit's word for word; mdkit's model is the one that differs from
+  the Machinedrum (more low end), so the port is not the cause.
+- **PI-BD, MT and ML** keep their quarter-rate bodies: what they lose above 5 kHz
+  needs a body at twice the rate.
+
+The spectrum test (`tests/md_st_voice_spectrum.c`) changed with them, on the user's
+decision (2026-12-21):
+- **PI-BD, MT and ML**: their 10 kHz band, which 0.4.1's images filled near mdkit's
+  level, is now empty, 20 to 32 dB under mdkit's. From 5.5 kHz up (`ONE_SIDED` in
+  `tests/test_md_st.py`) a band may be quieter than mdkit's but not more than 2 dB
+  louder, mdkit's counted as at least 30 dB under its top band; below, the two-sided
+  limits stay. Over the 60 cases 0.4.2 goes 0, 0 and 1.25 dB over mdkit there, 0.4.1
+  12.2, 2.6 and 9.2 dB. A negative control renders PI-ML with 0.4.1's straight lines
+  between quarter-rate words (`-DQUARTER_LINEAR`, 7.7 dB over) and must be refused.
+- **PI-RC, CC and HH**: the lines above move the bands mdkit's broad sweep measures:
+  worst band 19.0 to 20.4 dB (RC), 20.9 to 22.6 (CC), level 3.30 to 3.52 dB (HH);
+  medians 11.6 to 10.2, 9.3 to 9.4, 15.7 to 16.0 dB. The limits are now 20.5 and
+  22.7 dB, HH's level 3.6 dB.
+
 ## The native drive stays dry (0.4.1)
 
 A machine's control 6 is stored in Sound word `1a`, which the stock AUDIO
@@ -264,7 +343,7 @@ computations (`MD_ST_APPROX` in `audio/voices/md-native.h`; `APPROX` in
   quarter as it is (as `sine`). Each phase is off by under 2^-31 of a turn a sample.
 - `struct` (`MD_AP_STRUCT`, every PI voice but PI-MA; `PI_STRUCT` in `md_port.py`): the
   PI voices' structural forms. Each leaves out the modes that weigh least on its sound
-  (`MD_PI_SKIP_MODES`: PI-ML modes 2 and 4; PI-SD and RS modes 4, 6 and 7; PI-MT 2 and 4
+  (`MD_PI_SKIP_MODES`: PI-SD and RS modes 4, 6 and 7; PI-MT 2 and 4
   to 7; PI-BD 2 to 7). PI-SD, RS, MT and BD run their three delay lines at half rate
   (`pi_delays.c`, `pi_mt_block.c`, `pi_bd_block.c`); PI-SD and RS limit their bus of modes
   once, after the last mode, and keep the noise filter in one word (`pi_modes.c`); PI-BD's excitation,

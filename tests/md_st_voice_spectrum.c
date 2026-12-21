@@ -8,6 +8,13 @@
  * Built by tests/test_md_st.py with -DVOICE=<family>_<voice>. Prints, for the worst
  * scenario, the level difference (dB) and the largest band difference among the bands
  * within 30 dB of the loudest; exits 1 above the limits given.
+ * -DONE_SIDED_HZ=<f> -DONE_SIDED_DB=<d>: for a voice whose body runs at a reduced rate
+ * (MD 0.4.2: PI-BD, MT and ML at 11,025 Hz), which cannot have mdkit's content above
+ * its Nyquist, the bands from f up are left out of the band limit; there no band may be
+ * more than d dB louder than mdkit's, mdkit's counted as at least 30 dB under its
+ * loudest band. That is what imaging adds.
+ * -DQUARTER_LINEAR: the negative control: the port's words are taken every fourth
+ * sample and joined by straight lines, as MD 0.4.1 rendered the quarter-rate body.
  * Usage: md_st_voice_spectrum <scenarios> <level limit dB> <band limit dB> [-v]
  */
 #include <math.h>
@@ -25,6 +32,13 @@ void XCAT(XCAT(md_st_, VOICE), _render_words)(void *state, int32_t *out, unsigne
 
 static uint64_t seed = 0x2545f4914f6cdd1dull;
 static unsigned rnd(unsigned n) { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return (unsigned)(seed >> 33) % n; }
+
+#ifndef ONE_SIDED_HZ
+#define ONE_SIDED_HZ 0
+#endif
+#ifndef ONE_SIDED_DB
+#define ONE_SIDED_DB 0.0
+#endif
 
 #define N 2048
 #define BANDS 28                       /* third octaves from 25 Hz */
@@ -71,14 +85,14 @@ int main(int argc, char **argv)
     const unsigned scenarios = argc > 1 ? (unsigned)atoi(argv[1]) : 40;
     const double level_limit = argc > 2 ? atof(argv[2]) : 1.0, band_limit = argc > 3 ? atof(argv[3]) : 3.0;
     const int verbose = argc > 4;
-    double worst_level = 0, worst_band = 0;
-    unsigned level_at = 0, band_at = 0;
+    double worst_level = 0, worst_band = 0, worst_upper = 0;
+    unsigned level_at = 0, band_at = 0, upper_at = 0;
     void *a = calloc(1, ref->state_bytes), *b = calloc(1, port->state_bytes);
     float *fa = malloc(sizeof(float) * 44100 * 2), *fb = malloc(sizeof(float) * 44100 * 2);
     static int32_t wb[4096];
     for (unsigned sc = 0; sc < scenarios; ++sc) {
         unsigned pos = 0, length = 44100u * (sc % 4 + 1) / 2;
-        double sa = 0, sb = 0, pa[BANDS], pb[BANDS], top = 0, level, band = 0;
+        double sa = 0, sb = 0, pa[BANDS], pb[BANDS], top = 0, level, band = 0, upper = 0;
         int band_k = -1;
         ref->init(a); port->init(b);
         if (sc) for (unsigned i = 0; i < ref->control_count; ++i) {
@@ -98,25 +112,36 @@ int main(int argc, char **argv)
             for (unsigned i = 0; i < n; ++i) fb[pos + i] = (float)(wb[i] / 8388608.0);
             pos += n;
         }
+#ifdef QUARTER_LINEAR
+        for (unsigned i = 0; i + 4 < length; i += 4)
+            for (unsigned j = 1; j < 4; ++j) fb[i + j] = fb[i] + (fb[i + 4] - fb[i]) * (float)j * 0.25f;
+#endif
         for (unsigned i = 0; i < length; ++i) { sa += (double)fa[i] * fa[i]; sb += (double)fb[i] * fb[i]; }
         if (sa < 1e-9 * length && sb < 1e-9 * length) continue;          /* both quieter than -90 dBFS */
         level = 10.0 * log10((sb + 1e-30) / (sa + 1e-30));
         bands(fa, length, pa); bands(fb, length, pb);
         for (unsigned k = 0; k < BANDS; ++k) if (pa[k] > top) top = pa[k];
-        for (unsigned k = 0; k < BANDS; ++k)
-            if (pa[k] > top * 1e-3) {
+        for (unsigned k = 0; k < BANDS; ++k) {
+            if (ONE_SIDED_HZ && 25.0 * pow(2.0, k / 3.0) >= ONE_SIDED_HZ) {
+                const double floor = pa[k] > top * 1e-3 ? pa[k] : top * 1e-3, u = 10.0 * log10((pb[k] + 1e-30) / floor);
+                if (u > upper) upper = u;
+            } else if (pa[k] > top * 1e-3) {
                 const double d = fabs(10.0 * log10((pb[k] + 1e-30) / pa[k]));
                 if (d > band) { band = d; band_k = (int)k; }
             }
+        }
         if (verbose) printf("scenario %2u: level %+5.2f dB, bands at most %5.2f dB (%.0f Hz, %.0f dB under the top)\n", sc, level, band,
                             25.0 * pow(2.0, band_k / 3.0), band_k < 0 ? 0.0 : 10.0 * log10(top / pa[band_k]));
         if (fabs(level) > fabs(worst_level)) { worst_level = level; level_at = sc; }
         if (band > worst_band) { worst_band = band; band_at = sc; }
+        if (upper > worst_upper) { worst_upper = upper; upper_at = sc; }
     }
     {
-        const int ok = fabs(worst_level) <= level_limit && worst_band <= band_limit;
-        printf("%s %s: level within %.2f dB (scenario %u of %u), bands within %.2f dB (scenario %u); limits %.1f, %.1f dB\n",
+        const int ok = fabs(worst_level) <= level_limit && worst_band <= band_limit && (!ONE_SIDED_HZ || worst_upper <= ONE_SIDED_DB);
+        printf("%s %s: level within %.2f dB (scenario %u of %u), bands within %.2f dB (scenario %u); limits %.1f, %.1f dB",
                ref->name, ok ? "PASS" : "FAIL", fabs(worst_level), level_at, scenarios, worst_band, band_at, level_limit, band_limit);
+        if (ONE_SIDED_HZ) printf("; from %d Hz at most %.2f dB over mdkit (scenario %u), limit %.1f dB", ONE_SIDED_HZ, worst_upper, upper_at, (double)ONE_SIDED_DB);
+        printf("\n");
         return !ok;
     }
 }
