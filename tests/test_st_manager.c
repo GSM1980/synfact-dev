@@ -73,7 +73,10 @@ void core_pool_memory(struct st_pool_memory *out)
  for(i=0;i<128;i++)if(record[i]){out->bytes[i]=record[i]&HZ_FLAG?200000:1000;
  if(i>=64 && record[i]&HZ_FLAG)out->used+=200704;}}
 const struct core_machine_def *core_machine_find(u32 type){(void)type;return 0;}
-const struct st_storage_io core_hzfs_native_io={0};
+static int no_read(unsigned int a,unsigned int b,void *c){(void)a;(void)b;(void)c;assert(0);return -1;}
+static int no_write(unsigned int a,unsigned int b,const void *c){(void)a;(void)b;(void)c;assert(0);return -1;}
+static unsigned int no_sectors(void){return 0;}
+const struct st_storage_io core_hzfs_native_io={no_read,no_write,no_sectors,fw_malloc,fw_free};
 /* Core 2.17.2's preview catalogue cache: with two_copies the fake library has
  * both copies valid, their sequences in disk_seq (A, B), and reads of their
  * first sectors return those headers. */
@@ -89,6 +92,16 @@ int core_hzfs_open(struct st_hzfs *fs,const struct st_storage_io *io)
     fs->best=two_copies && disk_seq[1]>disk_seq[0];return 1;
 }
 void core_hzfs_close(struct st_hzfs *fs){u32 i;for(i=0;i<2;i++)if(fs->copy[i])fw_free(fs->copy[i]);}
+/* Core 2.18.0: the preview reads through the file's map (a version 1 file is
+ * one run). maps counts the maps made, map_entry the entry last asked for. */
+static u32 maps,map_entry;
+unsigned int *core_hzfs_map(const struct st_storage_io *io,const unsigned char *p,unsigned int i)
+{
+    const u8 *e=p+ST_HZ_ENTRIES+64*i;u32 *m=fw_malloc(16);(void)io;maps++;map_entry=i;
+    m[0]=(u32)(e[4]<<24|e[5]<<16|e[6]<<8|e[7])<<10;m[1]=(u32)(e[8]<<24|e[9]<<16|e[10]<<8|e[11])<<10;m[2]=m[3]=0;return m;
+}
+int fw_mmc_read(u32 lba,u32 bytes,void *out);
+int core_pool_map_read(const u32 *m,u32 s,u32 bytes,u8 *out){assert(s+bytes/512<=m[1]);return fw_mmc_read(m[0]+s,bytes,out);}
 int fw_mmc_read(u32 lba,u32 bytes,void *out)
 {
     u32 at=(lba-(0x602u<<10))*512,n;assert(!in_irq);
@@ -176,7 +189,7 @@ int main(void)
         st_pool_item_label(label,&fn);assert(!strcmp(label,expected));
     }
     /* Real library, native pane focus, multi-selection and batch actions. */
-    put32(index_data+12,1);put32(index_data+0x140,1);put32(index_data+0x144,0x602);put32(index_data+0x150,100000);memcpy(index_data+0x160,"PAD",4);
+    put32(index_data+12,1);put32(index_data+0x140,1);put32(index_data+0x144,0x602);put32(index_data+0x148,1);put32(index_data+0x150,100000);memcpy(index_data+0x160,"PAD",4);
     put32(pcm_file,0x53414d50);put32(pcm_file+8,100000);for(i=64;i<sizeof(pcm_file);i+=2){pcm_file[i]=0x10;pcm_file[i+1]=0;}
     put32(index_data+0x154,~crc_update(0,pcm_file,sizeof(pcm_file)));
     empty_index=0;st_pool_ui_open(menu);assert(ui_count==1 && rows[0]==1 && last_kind[0]==ROW_FILE);

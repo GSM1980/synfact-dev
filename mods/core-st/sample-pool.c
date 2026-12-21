@@ -16,6 +16,7 @@
 #include "sample-pool.h"
 #include "crc.h"
 #include <syntakt/machines.h>
+#include "hzfs.h"
 #include "cold.h"
 typedef pool_u8 u8;typedef pool_u16 u16;typedef pool_u32 u32;
 #define PROJECT ((u8 *)0x40653514u)
@@ -30,12 +31,12 @@ extern int fw_mmc_read(u32,u32,void *);
 extern u32 fw_mmc_ready[],fw_mmc_sectors[];
 extern u32 core_machine_pages;
 extern const u32 core_pool_image_bytes;  /* 2.1.1: the header and code kept resident (pool_audio.py) */
-struct file_plan {u32 id,first,frames,crc,offset,pages,sum,last,bad,channels;char name[17];};
+struct file_plan {u32 id,*map,frames,crc,offset,pages,sum,last,bad,channels;char name[17];};
 struct pool_state {
     u8 image[4096] __attribute__((aligned(16)));
     u16 wanted[128],code[128];
     u32 frames[128],pointer[128],stock_frames[64],stock_pointer[64];
-    u32 first[128],file_crc[128];
+    u32 *map[128],file_crc[128],stock_map[64][4];
     u8 stock_changed[64];
     u8 channels[128];
     char names[128][17];
@@ -71,6 +72,23 @@ static const u8 *boot_read(u32 lba,u32 sectors,u32 limit)
     return fw_mmc_read(lba,sectors<<9,boot->read)?0:boot->read;
 }
 static u32 stock_last=0xffffffffu,boot_stock_wave;
+u32 core_pool_map_sector(const u32 *m,u32 s,u32 *left)
+{for(;m && m[1];m+=2){if(s<m[1]){*left=m[1]-s;return m[0]+s;}s-=m[1];}return 0;}
+int core_pool_map_read(const u32 *m,u32 s,u32 bytes,u8 *out)
+{
+    u32 left,lba,n;
+    while(bytes){
+        lba=core_pool_map_sector(m,s,&left);if(!lba)return -1;
+        n=left<<9;if(n>bytes)n=bytes;if(fw_mmc_read(lba,n,out))return -1;
+        out+=n;s+=n>>9;bytes-=n;
+    }return 0;
+}
+static u32 map_sectors(const u32 *m){u32 n=0;for(;m[1];m+=2)n+=m[1];return n;}
+/* Maps come from the HZFS allocator (core_hzfs_map) and go back to it. */
+static u32 *dup_map(const u32 *m)
+{u32 n=2,*d,i;if(!m)return 0;while(m[n-1])n+=2;d=core_hzfs_native_io.alloc(4*n);if(!d)return 0;for(i=0;i<n;i++)d[i]=m[i];return d;}
+static void free_map(u32 *m){if(m)core_hzfs_native_io.free(m);}
+static void set_map(u32 slot,u32 *m){free_map(state->map[slot]);state->map[slot]=m;}
 u32 core_pool_stock_bytes=256;
 u32 core_pool_boot_pages,core_pool_busy,core_pool_query_owner;
 /* Core 2.16: the boot sender's timing, MAIN timer ticks (fc07000c), for
@@ -248,8 +266,10 @@ void core_pool_before_save(void *object,u32 slot)
     if(!cached || (u32)cached<0x40000000u)return;cached+=12;
     if(cached!=PROJECT)cp(cached+CORE_POOL_OFFSET,PROJECT+CORE_POOL_OFFSET,CORE_POOL_RECORD);
 }
+static u32 found;   /* find_file's entry */
 static int find_file(struct st_hzfs *fs,u32 id,struct st_sample_entry *out)
-{u32 i;if(id>=0x7fff)return 0;for(i=0;i<core_hzfs_count(fs);i++)if(core_hzfs_entry(fs,i,out)==1 && out->id==id)return 1;return 0;}
+{u32 i;if(id>=0x7fff)return 0;for(i=0;i<core_hzfs_count(fs);i++)if(core_hzfs_entry(fs,i,out)==1 && out->id==id){found=i;return 1;}return 0;}
+static u32 *map_found(struct st_hzfs *fs){return core_hzfs_map(&core_hzfs_native_io,fs->copy[fs->best],found);}
 /* A slot's kind: 1 mono, 2 stereo, ST_POOL_KIND_WAVETABLE (mono samples).
  * frames: frame pairs for a stereo slot; bytes: what the slot's PCM spans. */
 static u32 kind_count(u32 k){return k==2?2:1;}
@@ -309,6 +329,7 @@ void core_pool_prepare(void)
             n=rd(boot->read+8);if(n<=240000u)frames=n;
         }
         pos+=4;state->stock_frames[i]=frames;state->stock_pointer[i]=STOCK_AUDIO+pos;pos+=2*frames;
+        state->stock_map[i][0]=lba;state->stock_map[i][1]=1024;
     }
     core_pool_stock_bytes=pos;
     if(!core_pool_available())return;
@@ -325,8 +346,10 @@ void core_pool_prepare(void)
         if(j<state->files)continue;
         room=CORE_POOL_END-CORE_POOL_PCM-state->data_pages*2048;
         if(!opened || !find_file(&fs,n&0x7fff,&e) || !e.frames || e.frames>room/2){core_pool_report[3]++;continue;}
-        {struct file_plan *f=&state->file[state->files++];
-         f->id=e.id;f->first=e.first;f->frames=e.frames;f->crc=e.crc;cp(f->name,e.name,16);f->name[16]=0;
+        {struct file_plan *f=&state->file[state->files];
+         if(!(f->map=map_found(&fs))){core_pool_report[5]++;continue;}
+         state->files++;
+         f->id=e.id;f->frames=e.frames;f->crc=e.crc;cp(f->name,e.name,16);f->name[16]=0;
          f->channels=channels_of(&e);
          f->offset=state->data_pages;f->pages=(2*e.frames+2047)>>11;f->last=0xffffffffu;
          state->data_pages+=f->pages;}
@@ -374,8 +397,10 @@ const void *core_pool_stock_page(u32 ordinal)
 }
 void core_pool_boot_release(void)
 {
-    struct boot_buffers *p=boot;void *a=ahead_block;
+    struct boot_buffers *p=boot;void *a=ahead_block;u32 k;
     boot=0;ahead=0;ahead_block=0;ahead_count=0;
+    /* The plan's maps: each slot has its own copy since the last page. */
+    if(state)for(k=0;k<state->files;k++){free_map(state->file[k].map);state->file[k].map=0;}
     if(a)fw_free(a);
     if(p)fw_free(p);
 }
@@ -383,7 +408,7 @@ void core_pool_boot_release(void)
  * sample-store mapping. Metadata/code pages are sent LAST, after file CRCs. */
 const void *core_pool_boot_page(u32 ordinal,u32 *wire)
 {
-    struct file_plan *f;u32 j,at,n,skip,bytes,physical,offset,k,first;const u8 *src;
+    struct file_plan *f;u32 j,at,n,skip,bytes,physical,offset,k,first,lba,left,limit;const u8 *src;
     if(!state || !boot || ordinal>=core_pool_boot_pages)return 0;
     if(ordinal>=state->data_pages){
         if(!state->boot_finished){
@@ -392,7 +417,7 @@ const void *core_pool_boot_page(u32 ordinal,u32 *wire)
                     for(k=0;k<state->files;k++)if(state->file[k].id==(state->wanted[j]&0x7fff)){
                         f=state->file+k;if(!f->bad && f->last+1==f->pages && ~f->sum==f->crc)
                             {entry(j,f->frames/kind_count(f->channels),CORE_POOL_PCM+f->offset*2048,f->channels);
-                             state->first[j]=f->first;state->file_crc[j]=f->crc;cp(state->names[j],f->name,17);}
+                             set_map(j,dup_map(f->map));state->file_crc[j]=f->crc;cp(state->names[j],f->name,17);}
                         break;
                     }
                 }
@@ -414,7 +439,10 @@ const void *core_pool_boot_page(u32 ordinal,u32 *wire)
         f->last=offset;if(f->bad)return boot->page;
         at=offset*2048;bytes=2*f->frames-at;n=bytes<2048?bytes:2048;
         skip=(64+at)&511u;physical=(skip+n+511)&~511u;first=(64+at)>>9;
-        src=boot_read((f->first<<10)+first,physical>>9,((64+2*f->frames+511)>>9)-first);
+        lba=core_pool_map_sector(f->map,first,&left);limit=((64+2*f->frames+511)>>9)-first;
+        /* A page across two runs reads them in turn, without the window. */
+        src=lba && left>=physical>>9?boot_read(lba,physical>>9,left<limit?left:limit):
+            core_pool_map_read(f->map,first,physical,boot->read)?0:boot->read;
         if(!src){
             f->bad=1;core_pool_report[5]++;core_pool_wave_finish(0);return boot->page;
         }
@@ -426,9 +454,11 @@ const void *core_pool_boot_page(u32 ordinal,u32 *wire)
         cp(boot->page,src+skip,n);
         /* boot->read is the wave record's scratch from here: src is consumed. */
         if(!offset){
-            u32 channels=kind_count(f->channels);
+            u32 channels=kind_count(f->channels),total=map_sectors(f->map);
+            /* The record: the last 1024 bytes of the file's space, if free. */
+            lba=64+2*f->frames<=(total-2)<<9?core_pool_map_sector(f->map,total-2,&left):0;
             core_pool_wave_boot_begin(CORE_POOL_HZ|f->id,f->frames/channels,channels,
-                                      f->first<<10,f->crc,boot->read);
+                                      lba,f->crc,boot->read);
         }
         core_pool_wave_feed(boot->page,n);
         if(offset+1==f->pages)core_pool_wave_boot_finish(~f->sum==f->crc,f->crc,boot->read);
@@ -550,7 +580,7 @@ static int sink(void *context,u32 at,u32 bytes,void *data)
 int core_pool_sync(void)
 {
     struct st_hzfs fs;struct st_sample_entry e;struct stream stream;
-    u32 i,j,n,frames,pointer,bytes,ordinal=0,ch,first,checksum;u8 payload[4];int opened=0,result=1,found;
+    u32 i,j,n,frames,pointer,bytes,ordinal=0,ch,*map,checksum;u8 payload[4];int opened=0,result=1,found;
     if(!state || !state->boot_finished || state->fault || core_pool_busy || !*(volatile u32 *)0x43bdd824u)return -1;
     if(state->query){volatile u32 *m=(void *)0x10000800u;
         for(i=0;i<200 && m[6]>>16!=state->query;i++)sleep();
@@ -568,14 +598,14 @@ int core_pool_sync(void)
     result=preflight(&fs,&opened);if(result!=1)goto done;
     for(i=0;i<128;i++)if(state->wanted[i]!=state->code[i]){
         if(send(4,i,0,0,0)!=1){result=-1;goto done;}
-        entry(i,0,0,1);state->code[i]=0;state->names[i][0]=0;
+        entry(i,0,0,1);state->code[i]=0;state->names[i][0]=0;set_map(i,0);
     }
     for(i=0;i<128;i++)if(state->wanted[i] && state->wanted[i]!=state->code[i]){
-        n=state->wanted[i];frames=pointer=first=checksum=0;ch=1;
+        n=state->wanted[i];frames=pointer=checksum=0;map=0;ch=1;
         if(n<=64){frames=state->stock_frames[n-1];pointer=state->stock_pointer[n-1];}
         else for(j=0;j<128;j++)if(state->code[j]==n && state->frames[j]){
             frames=state->frames[j];pointer=state->pointer[j];ch=state->channels[j];
-            first=state->first[j];checksum=state->file_crc[j];
+            map=dup_map(state->map[j]);checksum=state->file_crc[j];
             cp(state->names[i],state->names[j],17);break;}
         if(frames){
             wr(payload,pointer);if(send(5,i|slot_bits(ch),frames,payload,4)!=1){result=-1;goto done;}
@@ -594,10 +624,10 @@ int core_pool_sync(void)
             if(core_hzfs_get(&core_hzfs_native_io,n&0x7fff,sink,&stream)!=1 || flush(&stream) ||
                send(3,i|slot_bits(ch),frames,0,0)!=1){core_pool_wave_finish(0);result=-1;goto done;}
             core_pool_wave_finish(1);
-            first=e.first;checksum=e.crc;
+            map=map_found(&fs);checksum=e.crc;
             cp(state->names[i],e.name,16);state->names[i][16]=0;
         }
-        entry(i,frames,pointer,ch);state->code[i]=n;state->first[i]=first;state->file_crc[i]=checksum;
+        entry(i,frames,pointer,ch);state->code[i]=n;set_map(i,map);state->file_crc[i]=checksum;
     }
 done:if(opened>0)core_hzfs_close(&fs);account();core_pool_busy=0;return result;
 }
@@ -646,8 +676,8 @@ CORE_HOT int core_pool_wave_storage(u32 slot,u32 *out)
     u32 code;if(!state || boot || core_pool_busy || slot>=128 || !state->frames[slot])return 0;
     code=state->code[slot];if(!code)return 0;
     out[0]=code;out[1]=state->frames[slot];out[2]=kind_count(state->channels[slot]);
-    if(code<=64){if(state->stock_changed[code-1])return 0;out[3]=(code+7)<<10;out[4]=0;}
-    else {if(!state->first[slot])return 0;out[3]=state->first[slot]<<10;out[4]=state->file_crc[slot];}
+    if(code<=64){if(state->stock_changed[code-1])return 0;out[3]=(u32)state->stock_map[code-1];out[4]=0;}
+    else {if(!state->map[slot])return 0;out[3]=(u32)state->map[slot];out[4]=state->file_crc[slot];}
     return 1;
 }
 CORE_HOT void core_pool_stock_changed(u32 address)

@@ -23,9 +23,13 @@ void core_pool_wave_begin(pool_u32 code,pool_u32 frames,pool_u32 channels);
 void core_pool_wave_feed(const pool_u8 *,pool_u32);
 void core_pool_wave_finish(pool_u32);
 void core_pool_wave_boot_begin(pool_u32 code,pool_u32 frames,pool_u32 channels,
-                               pool_u32 first_sector,pool_u32 pcm_crc,pool_u8 *scratch);
+                               pool_u32 record_sector,pool_u32 pcm_crc,pool_u8 *scratch);   /* 0: no record */
 void core_pool_wave_boot_finish(pool_u32 ok,pool_u32 pcm_crc,pool_u8 *scratch);
-int core_pool_wave_storage(pool_u32 slot,pool_u32 out[5]);
+int core_pool_wave_storage(pool_u32 slot,pool_u32 out[5]);   /* out[3]: the file's map */
+/* HZFS v3 (draft): a file's card sector for its sector s, *left to its
+ * piece's end (0 past the end); bytes (512 multiple) from sector s. */
+pool_u32 core_pool_map_sector(const pool_u32 *map,pool_u32 s,pool_u32 *left);
+int core_pool_map_read(const pool_u32 *map,pool_u32 s,pool_u32 bytes,pool_u8 *out);
 void core_pool_stock_changed(pool_u32 address);
 #define CORE_POOL_SLOTS 128u
 #define CORE_POOL_STOCK_SLOTS 64u

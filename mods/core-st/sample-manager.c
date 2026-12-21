@@ -3,6 +3,7 @@
  * IO and CRC are task-only; the existing mix hook consumes published PCM.
  */
 #include "sample-pool.h"
+#include "hzfs.h"
 #include "machines.h"
 #include "crc.h"
 #include <syntakt/mix.h>
@@ -39,7 +40,7 @@ static u8 *preview_pcm DATA = 0;
 static u8 *preview_scratch DATA = 0;
 static volatile u32 preview_length DATA = 0;
 static volatile u32 preview_loaded DATA = 0;
-static u32 preview_lba DATA = 0;
+static u32 *preview_map DATA = 0;
 static u32 preview_crc DATA = 0, preview_expected_crc DATA = 0;
 static u32 preview_stock DATA = 0;
 static u32 preview_stereo DATA = 0;   /* core 1.8: interleaved L, R (ST_HZ_STEREO) */
@@ -86,7 +87,7 @@ static s32 preview_fetch(u32 total)
     bytes=2*frames;
     if(preview_stock) {
         if(SLOT_READ(preview_stock-1,preview_scratch,preview_scratch+64,2*loaded,bytes)<0) return -1;
-    } else if(MMC_READ(preview_lba+(2*loaded)/512,(bytes+64+511)&~511u,preview_scratch)!=0) return -1;
+    } else if(core_pool_map_read(preview_map,(2*loaded)/512,(bytes+64+511)&~511u,preview_scratch)!=0) return -1;
     if(!loaded && (service_be32(preview_scratch)!=0x53414D50u || service_be32(preview_scratch+8)!=total)) return -1;
     crc=preview_stock?0:crc_update(preview_crc,preview_scratch+(loaded?64:0),bytes+(loaded?0:64));
     if(!preview_stock && loaded+frames==total && ~crc!=preview_expected_crc) return -2;
@@ -102,7 +103,7 @@ s32 manager_preview(u32 code)
 {
     const u8 *e=0,*index;u8 saved[64];struct st_hzfs hz; u8 *fs; u32 frames=0,i; s32 result;
     service_preview_stop();
-    preview_stock=0;preview_stereo=0;
+    preview_stock=0;preview_stereo=0;if(preview_map){core_hzfs_native_io.free(preview_map);preview_map=0;}
     if(code>=1 && code<=STOCK_SLOTS) {
         fs=MMCFS();if(fs) frames=service_be32(fs+0x12E3C+(code-1)*24);
         if(frames>0x3FFE0u) frames=0;
@@ -114,7 +115,8 @@ s32 manager_preview(u32 code)
             for(k=0;k<n;k++){
                 const u8 *row=index+ST_HZ_ENTRIES+64*k;
                 if(service_be32(row)==(code&~HZ_FLAG)){for(j=0;j<64;j++)saved[j]=row[j];e=saved;frames=service_be32(e+16);
-                    preview_stereo=(service_be32(e+28)&ST_HZ_STEREO) && !(frames&1);break;}
+                    preview_stereo=(service_be32(e+28)&ST_HZ_STEREO) && !(frames&1);
+                    if(!(preview_map=core_hzfs_map(&core_hzfs_native_io,index,k)))frames=0;break;}
             }
         }
         core_hzfs_close(&hz);
@@ -130,7 +132,7 @@ s32 manager_preview(u32 code)
         preview_scratch=MALLOC(0x10200);
         if(!service_heap_ok(preview_scratch)) { preview_scratch=0;return -2; }
     }
-    preview_pos=0;preview_loaded=0;preview_lba=e?service_be32(e+4)*HZ_BLOCK_SECTORS:0;
+    preview_pos=0;preview_loaded=0;
     preview_crc=0;preview_expected_crc=e?service_be32(e+20):0;
     for(i=0;i<2 && preview_loaded<frames;i++) {
         result=preview_fetch(frames);
@@ -187,7 +189,7 @@ void st_pool_preview_mix(void)
 
 void manager_preview_release(void)
 {
-    service_preview_stop();catalog_drop();
+    service_preview_stop();catalog_drop();if(preview_map){core_hzfs_native_io.free(preview_map);preview_map=0;}
     if(preview_pcm)FREE(preview_pcm);if(preview_scratch)FREE(preview_scratch);
     preview_pcm=preview_scratch=0;
 }

@@ -1,4 +1,30 @@
-# Syntakt core 2.17.2
+# Syntakt core 2.18.0
+
+The core reads HZFS catalogue version 3: 4 KiB units instead of 512 KiB
+windows, and a file in up to 64 runs ([HZFS.md](HZFS.md), "Catalogue version
+3"). A one-shot takes its size rounded up to 4 KiB plus room for its waveform
+record, not a whole 512 KiB window. Version 1 and 2 libraries work as before;
+a blank zone is still created as version 1, and a library becomes version 3
+only when the user migrates it (Transfer or the SDK's `units-enable`).
+
+- Each loaded library sample keeps a map of its runs (sector, count pairs).
+  The boot sender, live loads, the waveform record and its idle reads, the
+  wavetable displays and the Sample Manager audition read through it
+  (`core_pool_map_read`, `core_hzfs_map`, `core_hzfs_sector`).
+- The `WAV1` record is the last 1024 bytes of a file's space: the last two
+  sectors of its units (version 3) or of its windows (1 and 2).
+- Data path `/hz4k/<unit>`: 4 KiB-aligned reads and writes in the data zone
+  (`30100h <= unit`, below the card end), for Transfer and the SDK.
+- Host API 30: `hz_open_units` opens any version. `hz_open` now refuses a
+  library with a version 3 copy (`ST_HZ_VERSION`), so a Recorder or Sample
+  Manager built before this core cannot write or list it at window
+  addresses. Recorder 1.6.0 and Sample Manager 1.3.4 use the new call.
+- `core_hzfs_put` and `core_hzfs_remove` are built only for the host tests
+  (`CORE_HZFS_WRITER`): nothing on the unit called them, and dropping them
+  pays for version 3 in MAIN's decompression margin.
+- The SMZ4 contract, the project record and AUDIO are unchanged.
+
+## Core 2.17.2
 
 A Sample Manager audition (FUNC+YES) no longer reads and checks the whole
 sample catalogue on every press. The newer copy, validated, is kept while the

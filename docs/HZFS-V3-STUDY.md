@@ -157,8 +157,15 @@ core: +300 B de código, 101 B menos de margen de descompresión de MAIN
 2. Medir el espacio que v3 necesita en el core; decidir 4 KiB o 32 KiB y la
    reutilización de ID.
 3. Formato v3 en `docs/` (este estudio pasa a especificación) y SDK Python
-   con pruebas, incluida la migración sobre volcados reales.
-4. Core: lectores por tramos, ruta de 4 KiB, grabadora.
+   con pruebas, incluida la migración sobre volcados reales. Hecho: la
+   especificación está en `mods/core-st/HZFS.md` («Catalogue version 3») y el
+   SDK lee, valida, escribe por tramos, reutiliza ID y migra
+   (`units-enable`), probado en `tests/test_st_hzfs_v3.py` sobre un aparato
+   en memoria. Falta probar la migración sobre un volcado real del catálogo.
+4. Core: lectores por tramos, ruta de 4 KiB, grabadora. Hecho en el core
+   2.18.0 (API del host 30), Recorder 1.6.0 y Sample Manager 1.3.4; pruebas
+   nativas en `hzfs-storage`, `project-pool` y `recorder`. `hz_open` rechaza
+   v3 para que un mod anterior no escriba en direcciones de ventana.
 5. Web: Transfer y botón de migración.
 6. Prueba en la unidad: migrar una copia de la biblioteca del informe,
    arranque, preview, grabadora, compactación, copia y restauración.
@@ -177,3 +184,30 @@ core: +300 B de código, 101 B menos de margen de descompresión de MAIN
 - **Tope de tramos por fichero: 64** (el primero en la entrada y hasta 63 extra
   en la tabla de tramos). Una subida que necesitaría más se rechaza y pide
   compactar; la web usa primero los huecos más grandes.
+
+## 9. Coste en MAIN, medido (2026-12-21)
+
+Prototipo del lado del core (sin pruebas, no publicado; parche en
+`out/hzfs-v3-core-prototype.patch` del worktree, fuera de git): validación v3
+en `hzfs.c` (cabecera, tramos agrupados, solapes sobre todos los tramos),
+`core_hzfs_sector`/`core_hzfs_map`, `get` por tramos; en el pool, un mapa
+(sector, sectores) por muestra cargada en lugar de su primer bloque, usado por
+el envío de arranque, la carga en vivo, la forma de onda (y su registro WAV1
+en los últimos 1024 bytes de las unidades de la muestra), las wavetables y la
+preview del Sample Manager; la ruta Data `/hz4k/<unidad>`; una tarjeta vacía
+se crea ya en v3. La grabadora y la lista del Sample Manager viven en el banco
+SMZ y no cuentan para MAIN.
+
+| Build (core 2.17.2, mismas opciones) | Código MAIN | Margen de descompresión |
+|---|---|---|
+| origin/main | 3.521.712 B | 4.349 B |
+| + v3 | +1.776 B | 3.687 B (por debajo del suelo de 4.096) |
+| + v3, sin `core_hzfs_put`/`core_hzfs_remove` en el aparato | −432 B | 4.483 B |
+| core 2.18.0 final (con comprobaciones y API 30) | — | **4.401 B** |
+
+`core_hzfs_put` (1.398 B) y `core_hzfs_remove` (432 B) no los llama nada en
+el aparato: solo las pruebas en el PC los usan para montar bibliotecas. Con
+v3 quien reserva es la web, así que pasan a compilarse solo en las pruebas
+(`CORE_HZFS_WRITER`), con escritura v3 para ellas. Así v3 cabe con 134 B más
+de margen que hoy. Quedan por sumar el pulido y las comprobaciones que falten
+(estimado unos cientos de bytes como mucho); el margen seguirá justo.

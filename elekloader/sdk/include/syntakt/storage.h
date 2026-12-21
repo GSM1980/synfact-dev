@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * HZFS v1. Task context only; serialize calls with Data RPC transfers.
+ * HZFS v1/v2/v3 (HZFS.md). Task context only; serialize calls with Data RPC transfers.
  * Every operation mounts fresh metadata; no index survives a Data RPC edit.
  */
 #ifndef ELEKLOADER_ST_LONG_STORAGE_H
@@ -22,17 +22,27 @@
 static __inline__ unsigned int st_hz_word(const unsigned char *p)
 {return (unsigned int)p[0]<<24|(unsigned int)p[1]<<16|(unsigned int)p[2]<<8|p[3];}
 static __inline__ unsigned int st_hz_folder_count(const unsigned char *p)
-{return st_hz_word(p+4)==2?st_hz_word(p+40):0;}
+{return st_hz_word(p+4)>=2?st_hz_word(p+40):0;}
 static __inline__ unsigned int st_hz_member(const unsigned char *p,unsigned int i)
-{return st_hz_word(p+4)==2?st_hz_word(p+ST_HZ_ENTRIES+64*st_hz_word(p+12)+4*i):0;}
+{return st_hz_word(p+4)>=2?st_hz_word(p+ST_HZ_ENTRIES+64*st_hz_word(p+12)+4*i):0;}
+/* Version 3 (draft, HZFS.md): 4 KiB units from the card start; header +30
+ * the extra runs, 12 bytes each (id, first unit, units) after the folders. */
+#define ST_HZ_UNIT 0x1000u
+#define ST_HZ_DATA_UNIT 0x30100u
+#define ST_HZ_RUN 12u
+#define ST_HZ_MAX_RUNS 64u
+static __inline__ unsigned int st_hz_runs(const unsigned char *p)
+{return st_hz_word(p+4)==3?st_hz_word(p+0x30):0;}
+static __inline__ const unsigned char *st_hz_run_record(const unsigned char *p,unsigned int i)
+{return p+ST_HZ_ENTRIES+68*st_hz_word(p+12)+ST_HZ_FOLDER_BYTES*st_hz_folder_count(p)+ST_HZ_RUN*i;}
 static __inline__ const unsigned char *st_hz_folder_record(const unsigned char *p,unsigned int i)
 {return p+ST_HZ_ENTRIES+68*st_hz_word(p+12)+ST_HZ_FOLDER_BYTES*i;}
 static __inline__ unsigned int st_hz_length(unsigned int version,unsigned int n,unsigned int f)
-{return ST_HZ_ENTRIES+n*64+(version==2?n*4+f*ST_HZ_FOLDER_BYTES:0);}
+{return ST_HZ_ENTRIES+n*64+(version>=2?n*4+f*ST_HZ_FOLDER_BYTES:0);}
 #define ST_HZ_MAX_ENTRIES ((ST_HZ_WINDOW-ST_HZ_ENTRIES)/ST_HZ_ENTRY)
 enum {ST_HZ_OK=1,ST_HZ_ABSENT=0,ST_HZ_IO=-1,ST_HZ_CORRUPT=-2,
       ST_HZ_MEMORY=-3,ST_HZ_CAPACITY=-4,ST_HZ_ARGUMENT=-5,ST_HZ_FULL=-6,
-      ST_HZ_EXISTS=-7,ST_HZ_NOT_FOUND=-8};
+      ST_HZ_EXISTS=-7,ST_HZ_NOT_FOUND=-8,ST_HZ_VERSION=-9};
 struct st_storage_io {
     int (*read)(unsigned int lba,unsigned int bytes,void *);
     int (*write)(unsigned int lba,unsigned int bytes,const void *);
@@ -49,11 +59,16 @@ struct st_sample_entry {
     unsigned int id,first,blocks,bytes,frames,crc,created,flags;
     char name[33];
 };
-/* Open frees everything on error. Close every successful open. */
+/* Open frees everything on error. Close every successful open.
+ * core_hzfs_open_windows (host->hz_open, core 2.18.0) refuses a library with
+ * a version 3 copy (ST_HZ_VERSION): modules built before it read first and
+ * blocks as 512 KiB windows. Host API 30's hz_open_units opens every version. */
 int core_hzfs_open(struct st_hzfs *,const struct st_storage_io *);
+int core_hzfs_open_windows(struct st_hzfs *,const struct st_storage_io *);
 void core_hzfs_close(struct st_hzfs *);
 /* Create empty indices only if BOTH entire index windows contain 00/FF.
- * Valid metadata is retained; unknown/corrupt data is never formatted. */
+ * Valid metadata is retained; unknown/corrupt data is never formatted.
+ * A new library is version 1; Transfer or the SDK migrates it to 3. */
 int core_hzfs_ensure(const struct st_storage_io *);
 unsigned int core_hzfs_count(const struct st_hzfs *);
 int core_hzfs_entry(const struct st_hzfs *,unsigned int,struct st_sample_entry *);
@@ -63,10 +78,14 @@ int core_hzfs_entry(const struct st_hzfs *,unsigned int,struct st_sample_entry *
  * get validates CRC/header before emitting bytes, then streams a second pass.
  */
 typedef int (*st_sample_stream)(void *,unsigned int,unsigned int,void *);
+int core_hzfs_get(const struct st_storage_io *,unsigned int id,st_sample_stream,void *);
+/* Core 2.18.0: put, remove and ensure_version are built only for host tests
+ * (CORE_HZFS_WRITER), to make test libraries of any version; the device core
+ * has none of them. */
 int core_hzfs_put(const struct st_storage_io *,const char *,unsigned int bytes,
                  unsigned int created,st_sample_stream,void *,unsigned int *id);
-int core_hzfs_get(const struct st_storage_io *,unsigned int id,st_sample_stream,void *);
 int core_hzfs_remove(const struct st_storage_io *,unsigned int id);
+int core_hzfs_ensure_version(const struct st_storage_io *,unsigned int version);
 extern const struct st_storage_io core_hzfs_native_io;
 extern int core_hzfs_status;
 #endif

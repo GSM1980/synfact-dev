@@ -7,7 +7,8 @@ static const struct st_machine_host_api *host;
 #define MALLOC host->storage->alloc
 #define FREE host->storage->free
 #define MMC_READ host->storage->read
-#define core_hzfs_open host->hz_open
+/* 1.3.4: host API 30 opens version 3 libraries (core 2.18.0). */
+#define core_hzfs_open (host->version>=30?host->hz_open_units:host->hz_open)
 #define core_hzfs_close host->hz_close
 #define core_hzfs_native_io (*host->storage)
 #define core_pool_valid host->pool->valid

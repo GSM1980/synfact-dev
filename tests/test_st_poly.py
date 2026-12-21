@@ -53,13 +53,13 @@ def verify(folder,synfact=None):
         if layout['ddr'][0]<=at<layout['ddr'][1]:at=layout['run_load']+at-layout['ddr'][0]
         return main[at-0x40000400:at-0x40000400+n]
     assert struct.unpack('>I',read(address('core_machine_ui_api'),4))[0]==10  # UI API 10 (core 2.11: display marks)
-    names=['core_hzfs_native_io','core_hzfs_open','core_hzfs_close','core_crc_update',
+    names=['core_hzfs_native_io','core_hzfs_open_windows','core_hzfs_close','core_crc_update',
            'core_pool_read','core_pool_write','core_pool_ready','st_pool_live_sync',
            'st_pool_preview_stop','core_event_view','core_clock_snapshot','core_additem',
            'core_pool_busy','core_pool_query_owner','core_native_original','core_machine_telemetry',
            'core_native_profile','core_native_interest_set','core_native_page_view_set']
     names+=['core_parameter_provider_set','core_native','core_sample_pool_api']
-    assert read(address('core_machine_host_api'),92)==struct.pack('>23I',29,*[address(n) for n in names])
+    assert read(address('core_machine_host_api'),92)==struct.pack('>23I',30,*[address(n) for n in names])
     assert read(address('core_machine_host_api')+108,24)==struct.pack('>6I',*[address(n) for n in (
         'core_native_relation_scope','core_voice_groups','core_voice_groups_set','core_modulation_cache',
         'core_clock_peak','core_pitch_api')])

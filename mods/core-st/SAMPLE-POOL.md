@@ -210,6 +210,9 @@ firmware function/string objects are not copied or modified.
   48 bytes of both copies (sequence, count, CRC, length) read as when they were
   validated: two 512-byte reads a press instead of opening the catalogue. Any
   commit changes them; nothing is kept unless both copies were valid.
+  Core 2.18.0: the audition reads the sample through a map of its runs
+  (`core_hzfs_map`), built when it starts and freed with the preview buffers,
+  so a version 3 file in several runs plays like one in a single window.
 - A library without usable entries contains an owned `NO SAMPLES` row, with
   logical sample count zero. Native list maintenance never sees an empty vector.
 - NO uses native back/close. Save the project normally to retain assignments.

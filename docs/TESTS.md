@@ -315,6 +315,29 @@ bits refused, boot and live loads; `test_st_manager.c` the `WT ` rows (and,
 from core 2.17.2, the audition's kept catalogue: one copy keeps nothing, two
 are opened once, a changed or unreadable header opens again, closing frees it) and
 `test_st_storage.py` fsck, the listing and the C and Python constants.
+`tests/test_st_hzfs_v3.py` (the regressions' `HZFS v3 catalogue (SDK)`)
+checks the draft catalogue version 3 in the SDK on an in-memory device with
+`/hz4k/<unit>` paths: pack and unpack with runs and folders, refused headers
+and run tables, `problems`, allocation (first hole that fits, else largest
+holes, at most 64 runs, both copies, a v2 copy counted in units), `put`/`get`
+of mono, stereo and split files, a refused fragmented upload that changes
+nothing, id reuse after 7ffe, the v2 to v3 migration (data in place, tails
+freed, backup, folders kept, idempotent) and an interrupted one completed.
+Core 2.18.0 reads version 3. `test_core_st_storage.c` (`hzfs-storage`) checks
+a blank zone made version 3, put with the record's room, removal, a file in
+three runs read and CRC-checked, `core_hzfs_sector` and `core_hzfs_map`,
+CRC-valid run tables that must not mount (an overlap, an unknown file, too
+few or too many units, reserved words, next id, unit size, a first run
+below the data zone), 64 runs accepted and 65 refused, id reuse when next is
+`7fff`, a version 2 copy beside a version 3 one, and the `/hz4k/<unit>` route
+(its guards, the card's last unit, malformed numbers). `test_st_pool.c`
+(`project-pool`) boots a version 3 file split in two runs: boot pages, its
+`WAV1` record at the end of its units (written once, found on the next
+boot), the map's UI reads across the runs and a live load. `test_st_recorder.c`
+saves into a version 3 library after an extra run, with ids exhausted (id 1
+reused), and checks that with host API 29 the save is refused with nothing
+written.
+The core does not read version 3 yet.
 `tests/test_st_wavetable.py` (the regressions' `wavetable converter and
 transfer`) checks the converter against its own DFT (band limits per level,
 no DC, raw steps, 64 of 100 waves, remainders, mixing, names and messages)

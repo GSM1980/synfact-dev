@@ -209,5 +209,9 @@ struct st_machine_host_api {
     /* API 29 (core 2.17): a module's own Data objects (syntakt/data.h).
      * Register once, from init; up to four providers. 1 = registered. */
     int (*data_provider_set)(const struct st_data_provider *);
+    /* API 30 (core 2.18.0): open an HZFS library of any version, 3 included
+     * (4 KiB units and extra runs: mods/core-st/HZFS.md). From this core on,
+     * hz_open refuses a library with a version 3 copy (ST_HZ_VERSION). */
+    int (*hz_open_units)(struct st_hzfs *,const struct st_storage_io *);
 };
 #endif

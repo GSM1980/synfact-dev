@@ -1,6 +1,9 @@
 # Sample Manager (Syntakt)
 
-Desktop OS 1.42 version: **1.3.3**. The waveform icon sits one pixel lower in its menu row.
+Desktop OS 1.42 version: **1.3.4**. With core 2.18.0 (host API 30) it lists
+HZFS version 3 libraries (4 KiB units); with an older core it behaves as 1.3.3.
+
+1.3.3: the waveform icon sits one pixel lower in its menu row.
 Requires core 2.3 or later (sample-pool API 2) and a matching bank
 (SMZ4 contract `0x53594606`).
 

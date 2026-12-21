@@ -92,12 +92,12 @@ static void sam_save_add(void)
 static void sam_save_init(void)
 {
     u8 *copies[2]={0,0},*best,*e,*f;u32 lens[2]={0,0},k,i,j,len,n,id,blocks,at,end;
-    u32 best_k,windows,next,seq,again; s32 status;const char *error="INDEX ERROR";
+    u32 best_k,windows,next,seq,again,v,shift,grow,scale,lo,cnt; s32 status;const char *error="INDEX ERROR";
     if(!recorder_save_acquire()){error="TRANSFER BUSY";goto fail;}
     if(CARD_SECTORS/HZ_BLOCK_SECTORS<=HZ_DATA_FIRST)goto fail;
     {
         struct st_hzfs fs;
-        status=host->hz_open(&fs,host->storage);
+        status=(host->version>=30?host->hz_open_units:host->hz_open)(&fs,host->storage);
         if(status!=ST_HZ_OK){error=status==ST_HZ_MEMORY?"NO MEMORY":"INDEX READ ERROR";goto fail;}
         for(k=0;k<2;k++){copies[k]=fs.copy[k];lens[k]=fs.length[k];fs.copy[k]=0;}
         host->hz_close(&fs);
@@ -105,41 +105,65 @@ static void sam_save_init(void)
     if(!copies[0] && !copies[1]){error="HZFS NOT FOUND";goto fail;}
     best_k=!copies[0] || (copies[1] && be32(copies[1]+8)>be32(copies[0]+8));
     best=copies[best_k];len=lens[best_k];n=be32(best+12);seq=be32(best+8);
-    id=be32(best+28);windows=be32(best+24);
-    if(seq==0xffffffffu || !id || id>=HZ_FLAG || len>HZ_MAX_LEN-(be32(best+4)==2?68u:64u)){error="INDEX FULL";goto fail;}
+    id=be32(best+28);windows=be32(best+24);v=be32(best+4);shift=v==3?3:10;grow=v>=2?68u:64u;
+    /* Recorder 1.6: HZFS version 3 (4 KiB units, core 2.18.0). A version 3
+     * copy beside a newer older-version one is not ours to allocate around. */
+    if(v<3 && copies[!best_k] && be32(copies[!best_k]+4)==3)goto fail;
+    if(seq==0xffffffffu || !id || id>=HZ_FLAG || len>HZ_MAX_LEN-grow){error="INDEX FULL";goto fail;}
+    if(v==3 && id==0x7fff){
+        /* Ids exhausted: the lowest id neither copy uses (HZFS.md). */
+        u8 *used=MALLOC(4096);
+        if(!heap_ok(used)){error="NO MEMORY";goto fail;}
+        for(i=0;i<4096;i++)used[i]=0;
+        for(k=0;k<2;k++)if(copies[k])for(j=0;j<be32(copies[k]+12);j++){
+            u32 x=be32(copies[k]+HZ_ENTRIES+j*HZ_ENTRY);if(x<0x8000u)used[x>>3]|=(u8)(1u<<(x&7));
+        }
+        for(id=1;id<0x7fff && (used[id>>3]>>(id&7)&1);id++){}
+        FREE(used);
+        if(id==0x7fff){error="INDEX FULL";goto fail;}
+    }
     /* Index names are UTF-8; the native selector is restricted here to its
      * ASCII repertoire (16 chars), matching SAMP's 16-byte name field. */
     for(i=0;i<n;i++)if(!st_hz_member(best,i) && sam_name_equal(best+HZ_ENTRIES+i*HZ_ENTRY+32,sam_save_name)){
         error="NAME EXISTS";goto fail;
     }
-    blocks=(64+2*sam_save_channels*sam_save_frames+HZ_MAX_LEN-1)/HZ_MAX_LEN;at=HZ_DATA_FIRST;
+    /* Version 3: one run of units with room for the WAV1 record after it. */
+    blocks=v==3?(64+2*sam_save_channels*sam_save_frames+1024+ST_HZ_UNIT-1)/ST_HZ_UNIT:
+                (64+2*sam_save_channels*sam_save_frames+HZ_MAX_LEN-1)/HZ_MAX_LEN;
+    at=v==3?ST_HZ_DATA_UNIT:HZ_DATA_FIRST;
     do {
         again=0;
-        for(k=0;k<2;k++)if(copies[k])for(j=0;j<be32(copies[k]+12);j++) {
-            f=copies[k]+HZ_ENTRIES+j*HZ_ENTRY;end=be32(f+4)+be32(f+8);
-            if(at<end && be32(f+4)<at+blocks){at=end;again=1;}
+        /* First fit over both copies' runs: entries' first runs, then extra runs. */
+        for(k=0;k<2;k++)if(copies[k]){
+            cnt=be32(copies[k]+12);scale=v==3 && be32(copies[k]+4)<3?128u:1u;
+            for(j=0;j<cnt+st_hz_runs(copies[k]);j++) {
+                f=j<cnt?copies[k]+HZ_ENTRIES+j*HZ_ENTRY+4:(u8 *)st_hz_run_record(copies[k],j-cnt)+4;
+                lo=be32(f)*scale;end=lo+be32(f+4)*scale;
+                if(at<end && lo<at+blocks){at=end;again=1;}
+            }
         }
     }while(again && at<=windows && blocks<=windows-at);
     if(at>=windows || blocks>windows-at){error="eMMC FULL";goto fail;}
-    next=len+(be32(best+4)==2?68u:64u);
+    next=len+grow;
     sam_save_index=MALLOC((next+511)&~511u);
     if(!heap_ok(sam_save_index)){sam_save_index=0;error="NO MEMORY";goto fail;}
     for(i=0;i<((next+511)&~511u);i++)sam_save_index[i]=i<HZ_ENTRIES+64*n?best[i]:0;
-    if(be32(best+4)==2){
+    if(v>=2){
         for(i=0;i<4*n;i++)sam_save_index[HZ_ENTRIES+64*(n+1)+i]=best[HZ_ENTRIES+64*n+i];
-        for(i=0;i<ST_HZ_FOLDER_BYTES*st_hz_folder_count(best);i++)
+        /* Folder records, then version 3's extra runs. */
+        for(i=0;i<len-(HZ_ENTRIES+68*n);i++)
             sam_save_index[HZ_ENTRIES+68*(n+1)+i]=best[HZ_ENTRIES+68*n+i];
     }
     sam_save_io=MALLOC(SAM_IO);if(!heap_ok(sam_save_io)){sam_save_io=0;error="NO MEMORY";goto fail;}
     sam_save_check=MALLOC(SAM_IO);if(!heap_ok(sam_save_check)){sam_save_check=0;error="NO MEMORY";goto fail;}
     put32(sam_save_index+8,seq+1);put32(sam_save_index+12,n+1);
-    put32(sam_save_index+28,id+1);put32(sam_save_index+36,next);
+    if(id==be32(best+28))put32(sam_save_index+28,id+1);put32(sam_save_index+36,next);
     e=sam_save_index+HZ_ENTRIES+64*n;put32(e,id);put32(e+4,at);put32(e+8,blocks);
     /* A stereo take: interleaved L, R; frames counts samples; ST_HZ_STEREO. */
     put32(e+12,64+2*sam_save_channels*sam_save_frames);put32(e+16,sam_save_channels*sam_save_frames);
     put32(e+28,sam_save_channels==2?ST_HZ_STEREO:0);
     for(i=0;i<16 && sam_save_name[i];i++)e[32+i]=(u8)sam_save_name[i];
-    sam_save_index_len=next;sam_save_first=at*HZ_BLOCK_SECTORS;sam_save_id=id;
+    sam_save_index_len=next;sam_save_first=at<<shift;sam_save_id=id;
     /* Always replace the older/invalid copy. On equal sequences choose B;
      * A remains the valid newest copy throughout the transaction. */
     sam_save_target=best_k?HZ_INDEX_A:HZ_INDEX_B;

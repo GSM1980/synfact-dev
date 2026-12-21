@@ -27,27 +27,40 @@ static void zero(void *p,u32 n){u8 *q=p;while(n--)*q++=0;}
 static u32 rd(const u8 *p){return (u32)p[0]<<24|(u32)p[1]<<16|(u32)p[2]<<8|p[3];}
 static void error(void *out,const char *s,u32 n)
 {u8 a=0;zero(out,n);fw_string_ctor((u8 *)out+4,s,&a);}
-static u32 remaining(u32 k)
+/* A place: a window k, or UNIT|u for /hz4k/<u> (HZFS v3 draft, 4 KiB units). */
+#define UNIT 0x80000000u
+static u32 lba_of(u32 d){return d&UNIT?(d&~UNIT)<<3:d<<10;}
+static u32 id_of(u32 d){return d&UNIT?d&~UNIT:RAW_FIRST+d;}
+static u32 remaining(u32 d)
 {
-    u32 sectors=card_sectors(),lba=k<<10;
+    u32 sectors=card_sectors(),lba=lba_of(d);
     if(sectors>0x800000u)sectors=0x800000u;
-    if(k<ST_HZ_FIRST || k>=0x2000 || lba>=sectors)return 0;
+    if(lba<(ST_HZ_FIRST<<10) || lba>=sectors)return 0;
     return (sectors-lba)<<9; /* <= 0xd0000000, no byte-address wrap */
 }
-static int span(u32 k,u32 bytes){return bytes && bytes<=remaining(k);}
-static int path_window(const char *s,u32 *out)
+static int span(u32 d,u32 bytes){return bytes && bytes<=remaining(d);}
+static int path_number(const char *s,const char *prefix,u32 *out)
 {
-    const char *prefix="/samples/";u32 n=0,i;
+    u32 n=0,i;
     for(i=0;prefix[i];i++)if(!s[i] || s[i]!=prefix[i])return 0;
     s+=i;if(*s<'1' || *s>'9')return 0;
-    do{if(n>1637)return 0;n=n*10+(u32)(*s++-'0');}while(*s>='0' && *s<='9');
-    if(*s || n<RAW_FIRST+ST_HZ_FIRST || n>=RAW_FIRST+0x2000)return 0;
-    *out=n-RAW_FIRST;return 1;
+    do{if(n>=0x10000000u)return 0;n=n*10+(u32)(*s++-'0');}while(*s>='0' && *s<='9');
+    if(*s)return 0;*out=n;return 1;
+}
+static int path_window(const char *s,u32 *out)
+{
+    u32 n;
+    if(path_number(s,"/samples/",&n)){
+        if(n<RAW_FIRST+ST_HZ_FIRST || n>=RAW_FIRST+0x2000)return 0;
+        *out=n-RAW_FIRST;return 1;
+    }
+    if(!path_number(s,"/hz4k/",&n) || n<ST_HZ_DATA_UNIT || n>=0x100000u)return 0;
+    *out=n|UNIT;return 1;
 }
 void core_high_check_header(void *out,const struct fn *fn,const u8 *h)
 {
     u8 *r=out;
-    if(!h || rd(h+13)!=8 || rd(h+21)!=RAW_FIRST+fn->data || !span(fn->data,rd(h+25))){
+    if(!h || rd(h+13)!=8 || rd(h+21)!=id_of(fn->data) || !span(fn->data,rd(h+25))){
         error(out,"High-zone object exceeds destination or card",12);return;
     }
     zero(out,12);r[0]=1;*(void **)(r+4)=fw_empty_string;r[8]=1;
@@ -58,8 +71,8 @@ int core_high_route(void *router,const char *const *path,void *out)
     if(!path || !*path || !path_window(*path,&k))return 0;
     if(!card_sectors()){error(out,"eMMC unavailable",0x84);return 1;}
     n=remaining(k);zero(&info,sizeof(info));info.type=8;info.kind=2;
-    info.permissions=n?6:2;info.address=k<<19;info.bytes=n<ST_HZ_WINDOW?n:ST_HZ_WINDOW;
-    info.id=RAW_FIRST+k;info.tag=0xffffffffu;
+    info.permissions=n?6:2;info.address=lba_of(k)<<9;info.bytes=n<ST_HZ_WINDOW?n:ST_HZ_WINDOW;
+    info.id=id_of(k);info.tag=0xffffffffu;
     info.validate.data=k;info.validate.manager=core_fn_manager;info.validate.invoke=core_high_validate;
     info.written.manager=core_fn_manager;info.written.invoke=core_high_written;
     zero(out,8);r[0]=1;*(void **)(r+4)=fw_empty_string;
@@ -80,8 +93,8 @@ CORE_HOT int core_sample_write_guard(void *router,const struct info *info,void *
     if(info->validate.manager!=(void *)core_fn_manager ||
        info->validate.invoke!=(void *)core_high_validate)return 0;
     k=info->validate.data;
-    if(info->type!=8 || info->kind!=2 || info->id!=RAW_FIRST+k ||
-       address!=(k<<19) || !span(k,info->bytes)){
+    if(info->type!=8 || info->kind!=2 || info->id!=id_of(k) ||
+       address!=lba_of(k)<<9 || !span(k,info->bytes)){
         error(out,"High-zone write outside destination or card",16);return 1;
     }
     return 0;

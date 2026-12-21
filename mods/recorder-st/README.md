@@ -1,4 +1,11 @@
-# Audio Recorder for Syntakt (1.5)
+# Audio Recorder for Syntakt (1.6)
+
+Recorder **1.6.0**, core **2.18.0 / host API 30**: saves into an HZFS version 3
+library (4 KiB units, [HZFS.md](../core-st/HZFS.md)). A take gets one run of
+`ceil((bytes + 1024) / 4096)` units, the first that is free in both catalogue
+copies, extra runs included; with ids exhausted (next id `7fff`) it takes the
+lowest id neither copy uses. Version 1 and 2 libraries are saved as before.
+With a core before 2.18.0 it behaves as 1.5.
 
 Desktop OS 1.42 release: **1.4.1**, based on remote main `f48f3ab`.
 Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).

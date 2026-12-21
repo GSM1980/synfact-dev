@@ -148,6 +148,11 @@ updates. No firmware-upgrade or native project operations are exposed here.
 
 `elekloader/sdk/include/syntakt/storage.h` exports open/close, enumeration,
 ensure, streamed put/get and remove. Pass `&core_hzfs_native_io` on MAIN.
+From core 2.18.0, put, remove and `core_hzfs_ensure_version` are built only
+for the host tests (`CORE_HZFS_WRITER`); on the unit, Transfer, the SDK and
+the Recorder write the library. Modules get `host->hz_open`, which refuses a
+library with a version 3 copy (`ST_HZ_VERSION`), and from host API 30
+`host->hz_open_units`, which opens every version.
 Operations are task-only and must be serialized with Data RPC transfers.
 The API stores bodies in bounded 4 KiB chunks; catalogues can temporarily take
 about 1 MiB of heap plus validation/transaction scratch space.
@@ -249,9 +254,11 @@ the root folder `wavetables` (created; folders must be enabled) unless
 `--folder` names another. `get` of a wavetable writes its level 0 waves, 2048
 samples each.
 
-## Catalogue version 3: 4 KiB units and runs (draft)
+## Catalogue version 3: 4 KiB units and runs
 
-Status: specification agreed 2026-12-21, not implemented. Reasons and
+Status: specification agreed 2026-12-21; the SDK and core 2.18.0 (with
+Recorder 1.6.0 and Sample Manager 1.3.4) read and write it. Transfer does not
+yet. Reasons and
 estimates: [docs/HZFS-V3-STUDY.md](../../docs/HZFS-V3-STUDY.md). Version 1
 and 2 give every file whole 512 KiB windows, so a 40 KB one-shot takes
 512 KiB and a card holds at most 2,190 files. Version 3 allocates in 4 KiB
@@ -322,8 +329,22 @@ back, then commits the older copy with the next sequence. Allocation takes,
 in order: the first hole that holds the whole file, else the largest holes
 until the file fits; a file that would need more than 64 runs is refused
 ("compact high memory"). Raw access to units needs a new Data path family on
-the core next to `/samples/(8185+k)`; its path and object ids are fixed with
-the core implementation. The Recorder allocates the same way in the core.
+the core next to `/samples/(8185+k)`. The SDK uses `/hz4k/<unit>` (decimal,
+no leading zero, `30100h <= unit < 100000h`, object id = the unit): a read
+returns up to one window (512 KiB) from the unit's first byte, short at the
+card end; a write starts at the unit and must end inside the card. Core
+2.18.0 offers it (`mods/core-st/high-storage.c`). Recorder 1.6.0 takes one
+run, the first free in both copies, extra runs included; with ids exhausted it
+takes the lowest id neither copy uses.
+
+The core reads a file through a map of its runs (`core_hzfs_map`: sector and
+count pairs, ending in zero): the boot sender, live loads, the `WAV1` record
+(the last two sectors of the units), the wavetable displays and the audition.
+
+The SDK (`elekloader/sdk/syntakt/sample_catalog.py`, `long_samples.py`)
+reads, checks, writes and migrates version 3; `tests/test_st_hzfs_v3.py`
+covers it on an in-memory device. A blank zone is still created as
+version 1, by the SDK and by the core, until Transfer writes version 3.
 
 ### Migration from version 1/2
 
@@ -331,7 +352,9 @@ Explicit, from Transfer or the SDK, after the user confirms a core that reads
 version 3 is installed; never on boot or upload. No sample data moves:
 
 1. Validate both copies (`fsck`) and save them, with their metadata, to a new
-   local backup (a full sample backup is recommended).
+   local backup (a full sample backup is recommended). In the SDK:
+   `long_samples units-enable --backup <absolute new folder> --confirm-firmware
+   --yes-write-device` (`sample_catalog.enable_units`).
 2. Build version 3: each entry's run becomes `first*128` with
    `U = min(blocks*128, ceil((bytes+1024)/4096))`; ids, CRCs, names, folders,
    memberships and the association map are kept; `next id` is kept (capped at

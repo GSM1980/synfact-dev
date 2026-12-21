@@ -120,9 +120,9 @@ extern T core_crc_update(T,const B *,T);
 static int view_event_mock(T event,void *v,void *b,T id)
 {assert(event==ST_EV_DRAW);recorder_draw(v,b,id);return 0;}
 static const struct st_storage_io storage={read_mock,write_mock,sectors_mock,alloc_mock,free_mock};
-static const struct st_machine_host_api services={15,&storage,core_hzfs_open,core_hzfs_close,
+static struct st_machine_host_api services={30,&storage,core_hzfs_open_windows,core_hzfs_close,
     core_crc_update,pool_read_mock,pool_write_mock,ready_mock,apply_mock,stop_mock,view_event_mock,
-    .audio_idle=&core_audio_idle_owner};
+    .audio_idle=&core_audio_idle_owner,.hz_open_units=core_hzfs_open};
 T recorder_irq_lock(void){assert(!in_irq && !irq_depth);irq_depth=1;return 0x2000;}
 void recorder_irq_unlock(T sr){assert(irq_depth==1 && sr==0x2000);irq_depth=0;}
 static T push_mock(void *m,void *pair,T flag)
@@ -435,6 +435,47 @@ static void folder_save(void)
     assert(!memcmp(st_hz_folder_record(old,0)+8,"Takes",6));
     core_hzfs_close(&fs);sam_save_cleanup("SAVED");sampler_dispose(sam_view);
 }
+/* Recorder 1.6.0: a version 3 library (core 2.18.0). The takes become
+ * unit runs; file 2 grows a second run at 0x30101; ids are exhausted (next
+ * 7fff) and id 1 is renamed 5, so the save takes id 1 and units after the
+ * extra run, and leaves the run table as it was. */
+static void units_save(void)
+{
+    struct st_hzfs fs;struct st_sample_entry e;T n,len,k,i,u,bytes;B *v3,*old,*x;
+    assert(core_hzfs_open(&fs,&storage)==1);old=fs.copy[fs.best];n=be32(old+12);assert(n>=2);
+    len=be32(old+36)+ST_HZ_RUN;v3=calloc(1,(len+511)&~511u);assert(v3);memcpy(v3,old,len-ST_HZ_RUN);
+    put32(v3+4,3);put32(v3+16,ST_HZ_UNIT);put32(v3+20,ST_HZ_DATA_UNIT);put32(v3+24,sectors_mock()>>3);
+    put32(v3+28,0x7fff);put32(v3+36,len);put32(v3+0x30,1);
+    for(i=0;i<n;i++){x=v3+ST_HZ_ENTRIES+64*i;bytes=be32(x+12);
+        put32(x+4,be32(x+4)*128);put32(x+8,(bytes+1024+ST_HZ_UNIT-1)/ST_HZ_UNIT);}
+    x=v3+ST_HZ_ENTRIES;put32(x,5);
+    x=v3+ST_HZ_ENTRIES+64;assert(be32(x)==2 && be32(x+4)==0x30180);
+    put32(x+12,3*ST_HZ_UNIT);put32(x+16,(3*ST_HZ_UNIT-64)/2);put32(x+8,1);
+    x=v3+len-ST_HZ_RUN;put32(x,2);put32(x+4,0x30101);put32(x+8,2);
+    put32(v3+32,0);put32(v3+32,~core_crc_update(0,v3,len));
+    for(k=0;k<2;k++)memcpy(disk+k*ST_HZ_WINDOW,v3,len);
+    core_hzfs_close(&fs);
+    top(base_view,base_view);sampler_open(manager());sam_state=SAM_READY;sam_frames=3000;
+    for(i=0;i<3000;i++)sam_pcm[i]=(short)(i*11-9000);
+    sam_save_frames=3000;sam_save_start=0;sam_save_channels=1;text_set(sam_save_name,"UNIT TAKE",16);
+    /* Before host API 30 the recorder's hz_open refuses the library: nothing written. */
+    {T writes=io_writes;services.version=29;sam_save_phase=1;sam_save_step();services.version=30;
+     assert(!sam_save_phase && io_writes==writes && !strcmp(sam_save_message,"INDEX READ ERROR"));}
+    sam_save_phase=1;sam_save_step();assert(sam_save_phase==2);
+    while(sam_save_phase==2 || sam_save_phase==3)sam_save_step();
+    assert(sam_save_phase==4 && sam_saved_id==1);
+    assert(core_hzfs_open(&fs,&storage)==1);old=fs.copy[fs.best];
+    assert(be32(old+4)==3 && be32(old+12)==n+1 && be32(old+28)==0x7fff && st_hz_runs(old)==1);
+    x=(B *)st_hz_run_record(old,0);assert(be32(x)==2 && be32(x+4)==0x30101 && be32(x+8)==2);
+    assert(st_hz_folder_count(old)==1 && st_hz_member(old,0)==1 && st_hz_member(old,n)==0);
+    assert(core_hzfs_entry(&fs,n,&e)==1 && e.id==1 && e.first==0x30103 && e.blocks==(64+6000+1024+ST_HZ_UNIT-1)/ST_HZ_UNIT);
+    core_hzfs_close(&fs);
+    u=e.first-(ST_HZ_FIRST<<7);{B *body=disk+u*ST_HZ_UNIT;
+     assert(be32(body)==0x53414d50u && be32(body+8)==3000);
+     for(i=0;i<3000;i++)assert((short)((T)body[64+2*i]<<8|body[65+2*i])==sam_pcm[i]);
+     assert(~core_crc_update(0,body,e.bytes)==e.crc);}
+    sam_save_cleanup("SAVED");sampler_dispose(sam_view);
+}
 static void storage_arbitration(void)
 {
     T info[32]={0},out[4]={0};B header[32]={0},status[12]={1};T reads=io_reads,writes=io_writes;
@@ -552,9 +593,9 @@ int main(void)
     struct st_machine_ui_api ui={0};struct st_smz_api api={2,&ui};
     assert(initialize(&api));ui.version=5;ui.host=&services;assert(initialize(&api));ui.version=6;assert(!initialize(&api));
     assert(recorder_module.count==7 && core_hzfs_ensure(&storage)==1);
-    gesture();capture();capture_wet();normalize();step_stop();editor_save();folder_save();storage_arbitration();stereo();assert(!irq_depth);
+    gesture();capture();capture_wet();normalize();step_stop();editor_save();folder_save();storage_arbitration();stereo();units_save();assert(!irq_depth);
     for(T i=0;i<64;i++)if(allocs[i])free_mock(allocs[i]);free(disk);VirtualFree((void *)0x80000000u,0,MEM_RELEASE);
     VirtualFree((void *)ST_HIGH_RAM_RECORDER,0,MEM_RELEASE);
-    puts("PASS: SOUND double tap/native release; shared key/encoder/draw/tick/mix; knob travel (16 a choice, 4 a THR unit or trim pixel); capture differentials incl. FX TRK and isolated stereo/mono effects; 56 normalization cases; trim/zoom; step-length sequencer STOP; preview bus level; naming/assignment; real HZFS save/CRC/verify/errors; slots 1-64 protected; take in its high-RAM window; no IRQ allocation/IO; STEREO controls/capture/normalize/audition/save");
+    puts("PASS: SOUND double tap/native release; shared key/encoder/draw/tick/mix; knob travel (16 a choice, 4 a THR unit or trim pixel); capture differentials incl. FX TRK and isolated stereo/mono effects; 56 normalization cases; trim/zoom; step-length sequencer STOP; preview bus level; naming/assignment; real HZFS save/CRC/verify/errors; slots 1-64 protected; take in its high-RAM window; no IRQ allocation/IO; STEREO controls/capture/normalize/audition/save; HZFS version 3 save (units after an extra run, id reuse)");
     return 0;
 }

@@ -213,7 +213,7 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
         cases['arp-ui']=['tests/test_st_arp_ui.c','mods/arp-st/ui.c']
     for name,sources in cases.items():
         exe=out/(name+'.exe')
-        run('compile '+name,[cc,'-O2','-Wl,--large-address-aware','-I','elekloader/sdk/include',*sources,'-o',exe])
+        run('compile '+name,[cc,'-O2','-DCORE_HZFS_WRITER','-Wl,--large-address-aware','-I','elekloader/sdk/include',*sources,'-o',exe])
         args=[out/'synfact-machines.smz4'] if name in ('smz-parser','smz-boot','trial-boot') else []
         # Core 2.0 refuses old/untagged banks. The parser's checksummed negative
         # controls cover both; only current-contract banks belong in its argv.
@@ -247,6 +247,7 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
     run('SP GRAIN engine',[sys.executable,'tests/test_grain_st.py','--cc',cc,'--out',out/'grain-st-tests'])
     run('folder catalogue',[sys.executable,'tests/test_st_sample_folders.py'])
     run('wavetable converter and transfer',[sys.executable,'tests/test_st_wavetable.py'])
+    run('HZFS v3 catalogue (SDK)',[sys.executable,'tests/test_st_hzfs_v3.py'])
     run('folder C/Python round trip',[sys.executable,'tests/test_st_sample_folders.py','--cc',cc,'--out',out/'folder-tests'])
     run('units',[sys.executable,'tests/test_units.py'])
     run('instruction audit',[sys.executable,'tests/test_st_instruction_audit.py'])
