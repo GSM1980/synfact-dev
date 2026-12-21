@@ -1,10 +1,15 @@
 # Changelog: Chorus
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.7.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.8.
+
+## 1.3.8 (2026-12-21)
+
+- SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5: pre-release fixes (`9499fc0`, 2026-12-21)
 
 ## 1.3.7 (2026-12-17)
 
 - Changelogs: core 2.17.2, MD 0.4.2/0.4.3, SY MnM 0.9.2 and the 2.17.1 work (`49338dc`, 2026-12-21)
+- Changelogs: core 2.18.0, Audio Recorder 1.6.0, Sample Manager 1.3.4 (HZFS v3) (`4f28775`, 2026-12-21)
 - Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3 (`d2426e3`, 2026-12-18)
 - Add isolated effects to the Audio Recorder (`d5a4390`, 2026-12-17)
 - Record the Recorder 1.5.0 and Chorus 1.3.7 changelogs (`843ec13`, 2026-12-17)

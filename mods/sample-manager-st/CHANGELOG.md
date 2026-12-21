@@ -1,10 +1,15 @@
 # Changelog: Sample Manager
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.4.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.5.
+
+## 1.3.5 (2026-12-21)
+
+- SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5: pre-release fixes (`9499fc0`, 2026-12-21)
 
 ## 1.3.4 (2026-12-21)
 
 - Core 2.18.0: HZFS catalogue version 3 (4 KiB units, runs) (`a07c62a`, 2026-12-21)
+- Changelogs: core 2.18.0, Audio Recorder 1.6.0, Sample Manager 1.3.4 (HZFS v3) (`4f28775`, 2026-12-21)
 
 ## 1.3.3 (2026-12-07)
 
