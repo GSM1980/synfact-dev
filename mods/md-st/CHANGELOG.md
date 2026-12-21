@@ -1,6 +1,10 @@
 # Changelog: MD MACHINEDRUM
 
-Generated from git history by `tools/changelog.py`. Latest version: 0.4.2.
+Generated from git history by `tools/changelog.py`. Latest version: 0.4.3.
+
+## 0.4.3 (2026-12-21)
+
+- Changelogs: core 2.17.2, MD 0.4.2/0.4.3, SY MnM 0.9.2 and the 2.17.1 work (`49338dc`, 2026-12-21)
 
 ## 0.4.2 (2026-12-16)
 

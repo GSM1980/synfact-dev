@@ -1,12 +1,28 @@
 {
   "id": "sample-manager-st",
   "title": "Sample Manager",
-  "latest": "1.3.3",
+  "latest": "1.3.4",
   "entries": [
+    {
+      "version": "1.3.4",
+      "date": "2026-12-21",
+      "commits": [
+        {
+          "sha": "a07c62a",
+          "date": "2026-12-21",
+          "subject": "Core 2.18.0: HZFS catalogue version 3 (4 KiB units, runs)"
+        }
+      ]
+    },
     {
       "version": "1.3.3",
       "date": "2026-12-07",
       "commits": [
+        {
+          "sha": "49338dc",
+          "date": "2026-12-21",
+          "subject": "Changelogs: core 2.17.2, MD 0.4.2/0.4.3, SY MnM 0.9.2 and the 2.17.1 work"
+        },
         {
           "sha": "1854cf0",
           "date": "2026-12-18",

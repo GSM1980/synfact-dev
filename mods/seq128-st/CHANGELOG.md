@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.0.1.
 
 ## 1.0.1 (2026-12-18)
 
+- Changelogs: core 2.17.2, MD 0.4.2/0.4.3, SY MnM 0.9.2 and the 2.17.1 work (`49338dc`, 2026-12-21)
 - Allow 128-step track lengths independently of master length (`971a265`, 2026-12-18)
 - Record 128 steps 1.0.1 release metadata (`6209386`, 2026-12-18)
 

@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.2.1.
 
 ## 0.2.1 (2026-12-18)
 
+- Changelogs: core 2.17.2, MD 0.4.2/0.4.3, SY MnM 0.9.2 and the 2.17.1 work (`49338dc`, 2026-12-21)
 - Optimize Syntakt MAIN analog rendering and I-cache locks (`e1dd058`, 2026-12-18)
 - Retune MAIN I-cache lock for the complete 2.17 bank (`638a5a4`, 2026-12-18)
 

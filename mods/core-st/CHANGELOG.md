@@ -6,6 +6,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.17.2.
 
 - Core 2.17.2: Sample Manager auditions reuse the validated catalogue (`6d0f08c`, 2026-12-21)
 - HZFS catalogue version 3 draft: 4 KiB units, runs, id reuse, migration (`b71f166`, 2026-12-21)
+- Changelogs: core 2.17.2, MD 0.4.2/0.4.3, SY MnM 0.9.2 and the 2.17.1 work (`49338dc`, 2026-12-21)
 
 ## 2.17.1 (2026-12-18)
 
@@ -13,6 +14,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.17.2.
 
 ## 2.17.0 (2026-12-16)
 
+- Core 2.18.0: HZFS catalogue version 3 (4 KiB units, runs) (`a07c62a`, 2026-12-21)
 - Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
 - Changelogs: POLY 1.11.3, seq128-st 1.0.0 (`c472bf0`, 2026-12-18)
 - Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3 (`d2426e3`, 2026-12-18)

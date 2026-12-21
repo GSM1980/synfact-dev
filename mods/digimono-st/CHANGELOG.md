@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.9.2.
 
 ## 0.9.2 (2026-12-16)
 
+- Changelogs: core 2.17.2, MD 0.4.2/0.4.3, SY MnM 0.9.2 and the 2.17.1 work (`49338dc`, 2026-12-21)
 - MD 0.4.2, SY MnM 0.9.2: the subtype list takes 8 encoder steps a row; a TYPE past the last plays SAW (`a157d9d`, 2026-12-16)
 
 ## 0.9.1 (2026-12-15)
