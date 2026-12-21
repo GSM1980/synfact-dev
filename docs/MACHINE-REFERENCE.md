@@ -211,6 +211,9 @@ multimode's memory, the multimode takes its coefficients without a ramp, and
 the AMP envelope (`0x40001476`, its row byte `0x82`) restarts on a trig
 (MAIN's frame byte `0x1a8`, bit `t`, restarts it too, with a short fade,
 stage 6). A machine must leave it: writing it to 0 takes AENR away.
+SY ACID 0.4.0 writes it to 0 on purpose for the block of a slide trig over a
+sounding note (legato; `mods/acid-st/README.md`); the next block's copy puts
+it back.
 
 **The trig words of a voice.** The scheduler (`0x40004324`) writes this
 block's trig bit to `+0x34` and the held bit to `+0x3c` before the update,
