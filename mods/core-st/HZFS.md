@@ -248,3 +248,99 @@ it: no interpolation) or with `--wavetable`, converting it as
 the root folder `wavetables` (created; folders must be enabled) unless
 `--folder` names another. `get` of a wavetable writes its level 0 waves, 2048
 samples each.
+
+## Catalogue version 3: 4 KiB units and runs (draft)
+
+Status: specification agreed 2026-12-21, not implemented. Reasons and
+estimates: [docs/HZFS-V3-STUDY.md](../../docs/HZFS-V3-STUDY.md). Version 1
+and 2 give every file whole 512 KiB windows, so a 40 KB one-shot takes
+512 KiB and a card holds at most 2,190 files. Version 3 allocates in 4 KiB
+units, and a file may lie in up to 64 runs of contiguous units.
+
+### Units
+
+A unit is 4 KiB (8 sectors). Units are numbered from the start of the card:
+unit `u` is LBA `8u`, byte address `u << 12`. The catalogue windows stay at
+blocks `600`/`601` (units `30000..300ff`); data units are `30100` up to the
+card's last complete unit (byte addressing stays limited to the first 4 GiB,
+so at most `100000` units). A window of version 1/2 is exactly 128 units.
+
+### Header
+
+As version 2, with these differences:
+
+| Offset | Field |
+|---|---|
+| `04` | version 3 |
+| `10` | unit bytes `1000` |
+| `14` | first data unit `30100` |
+| `18` | card units (complete 4 KiB units, capped at `100000`) |
+| `1c` | next file id, `1..7fff` (below) |
+| `24` | logical bytes, `140 + 68*n + 48*f + 12*r` |
+| `28` | folder count f (as version 2) |
+| `2c` | next folder id (as version 2) |
+| `30` | extra-run count r |
+| `34..40` | zero |
+
+### Entries, runs and space
+
+Entries keep the version 2 layout (64 bytes at `140h`, then n folder
+memberships, then f folder records). In an entry, `first` is the first unit
+of the file's **first run** and `blocks` its length in units. After the
+folder records come r 12-byte **extra runs**: u32 file id, u32 first unit,
+u32 units, grouped by file in the order of the entries, each file's runs in
+the order its data uses them; a file has at most 63 (64 runs in all).
+
+A file's units, in run order, hold its body (SAMP header and PCM, as
+version 2) from its first byte. Its unit total U must satisfy
+`ceil(bytes / 4096) <= U <= ceil((bytes + 1024) / 4096)`. A writer always
+allocates the upper value, so a new file keeps 1024 bytes for its waveform
+record: the `WAV1` record lies in the **last 1024 bytes of the file's
+units** (logical offset `4096*U - 1024`), only when `4096*U - bytes >= 1024`.
+The record's rules are otherwise unchanged; it is a cache.
+
+Checks, in addition to version 2's: every run has at least one unit and lies
+in `[30100, card units)`; no two runs of any files overlap; extra runs name
+existing files, each file at most 63, in the order above; U is within the
+bounds above.
+
+### File ids
+
+Ids are `1..7ffe`; `7fff` is the pool's MISSING code and is never assigned.
+While `next id < 7fff` a new file takes `next id` and the field grows. Once
+it reaches `7fff` it stays there and a new file takes the lowest id used by
+no file in **either** valid copy. Every id in use is below `next id` except
+in that exhausted state. Pool records version 2 name files by body CRC and
+do not depend on ids; a version 1 record may name a reused id, as after a
+factory erase today.
+
+### Writing
+
+Unchanged in principle: the host (Transfer, the SDK) chooses units free in
+**both** valid copies, writes the body and the zeroed record area, reads them
+back, then commits the older copy with the next sequence. Allocation takes,
+in order: the first hole that holds the whole file, else the largest holes
+until the file fits; a file that would need more than 64 runs is refused
+("compact high memory"). Raw access to units needs a new Data path family on
+the core next to `/samples/(8185+k)`; its path and object ids are fixed with
+the core implementation. The Recorder allocates the same way in the core.
+
+### Migration from version 1/2
+
+Explicit, from Transfer or the SDK, after the user confirms a core that reads
+version 3 is installed; never on boot or upload. No sample data moves:
+
+1. Validate both copies (`fsck`) and save them, with their metadata, to a new
+   local backup (a full sample backup is recommended).
+2. Build version 3: each entry's run becomes `first*128` with
+   `U = min(blocks*128, ceil((bytes+1024)/4096))`; ids, CRCs, names, folders,
+   memberships and the association map are kept; `next id` is kept (capped at
+   `7fff`); sequence = the newer copy's + 1.
+3. Publish into the older copy and read it back, then into the other.
+
+The rest of every old window becomes free at once. A migrated file's old
+`WAV1` record lies in that freed space: the boot sender rebuilds it in the
+new place when those sectors are blank, or computes the peaks from the PCM.
+An older core reads version 3 as corrupt, keeps the high zone unmounted and
+never formats it (`core_hzfs_ensure`). Going back to version 2 needs a full
+backup and restore.
