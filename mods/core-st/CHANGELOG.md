@@ -1,6 +1,12 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.17.2.
+Generated from git history by `tools/changelog.py`. Latest version: 2.18.0.
+
+## 2.18.0 (2026-12-21)
+
+- Core 2.18.0: HZFS catalogue version 3 (4 KiB units, runs) (`a07c62a`, 2026-12-21)
+- Changelogs: core 2.18.0, Audio Recorder 1.6.0, Sample Manager 1.3.4 (HZFS v3) (`4f28775`, 2026-12-21)
+- Changelogs: SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5 (`4af7bee`, 2026-12-21)
 
 ## 2.17.2 (2026-12-21)
 
@@ -14,8 +20,6 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.17.2.
 
 ## 2.17.0 (2026-12-16)
 
-- Core 2.18.0: HZFS catalogue version 3 (4 KiB units, runs) (`a07c62a`, 2026-12-21)
-- Changelogs: core 2.18.0, Audio Recorder 1.6.0, Sample Manager 1.3.4 (HZFS v3) (`4f28775`, 2026-12-21)
 - Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
 - Changelogs: POLY 1.11.3, seq128-st 1.0.0 (`c472bf0`, 2026-12-18)
 - Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3 (`d2426e3`, 2026-12-18)

@@ -1,8 +1,29 @@
 {
   "id": "core",
   "title": "core",
-  "latest": "2.17.2",
+  "latest": "2.18.0",
   "entries": [
+    {
+      "version": "2.18.0",
+      "date": "2026-12-21",
+      "commits": [
+        {
+          "sha": "a07c62a",
+          "date": "2026-12-21",
+          "subject": "Core 2.18.0: HZFS catalogue version 3 (4 KiB units, runs)"
+        },
+        {
+          "sha": "4f28775",
+          "date": "2026-12-21",
+          "subject": "Changelogs: core 2.18.0, Audio Recorder 1.6.0, Sample Manager 1.3.4 (HZFS v3)"
+        },
+        {
+          "sha": "4af7bee",
+          "date": "2026-12-21",
+          "subject": "Changelogs: SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5"
+        }
+      ]
+    },
     {
       "version": "2.17.2",
       "date": "2026-12-21",
@@ -39,16 +60,6 @@
       "version": "2.17.0",
       "date": "2026-12-16",
       "commits": [
-        {
-          "sha": "a07c62a",
-          "date": "2026-12-21",
-          "subject": "Core 2.18.0: HZFS catalogue version 3 (4 KiB units, runs)"
-        },
-        {
-          "sha": "4f28775",
-          "date": "2026-12-21",
-          "subject": "Changelogs: core 2.18.0, Audio Recorder 1.6.0, Sample Manager 1.3.4 (HZFS v3)"
-        },
         {
           "sha": "1854cf0",
           "date": "2026-12-18",
