@@ -1,8 +1,24 @@
 {
   "id": "icache-lock-st",
   "title": "I-cache lock: stock audio code kept in MAIN's instruction cache",
-  "latest": "0.2.0",
+  "latest": "0.2.1",
   "entries": [
+    {
+      "version": "0.2.1",
+      "date": "2026-12-18",
+      "commits": [
+        {
+          "sha": "e1dd058",
+          "date": "2026-12-18",
+          "subject": "Optimize Syntakt MAIN analog rendering and I-cache locks"
+        },
+        {
+          "sha": "638a5a4",
+          "date": "2026-12-18",
+          "subject": "Retune MAIN I-cache lock for the complete 2.17 bank"
+        }
+      ]
+    },
     {
       "version": "0.2.0",
       "date": "2026-12-15",
@@ -16,6 +32,11 @@
           "sha": "c472bf0",
           "date": "2026-12-18",
           "subject": "Changelogs: POLY 1.11.3, seq128-st 1.0.0"
+        },
+        {
+          "sha": "d2426e3",
+          "date": "2026-12-18",
+          "subject": "Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3"
         },
         {
           "sha": "5ef0baf",

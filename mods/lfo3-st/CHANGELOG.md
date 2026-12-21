@@ -6,6 +6,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.0.0.
 
 - Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
 - Changelogs: POLY 1.11.3, seq128-st 1.0.0 (`c472bf0`, 2026-12-18)
+- Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3 (`d2426e3`, 2026-12-18)
 - 128-step prototype 0.12: 158 lanes per 64 steps (state-st 1.1) (`ae9dc0a`, 2026-12-16)
 - 128-step prototype 0.17: LFO3 and ARP lanes of steps 65..128 (`c391cd8`, 2026-12-16)
 - Changelogs: core 2.15.0, Performance FX 0.8.0, Samplers 1.6.3, System info 1.3.1, ICACHE LOCK 0.2.0, Chorus 1.2.4, MD 0.4.1, SY MnM 0.9.1, SP WAVETBL 0.1.1 (`16a5f6f`, 2026-12-15)

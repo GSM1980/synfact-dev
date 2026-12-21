@@ -11,6 +11,11 @@
           "sha": "971a265",
           "date": "2026-12-18",
           "subject": "Allow 128-step track lengths independently of master length"
+        },
+        {
+          "sha": "6209386",
+          "date": "2026-12-18",
+          "subject": "Record 128 steps 1.0.1 release metadata"
         }
       ]
     },

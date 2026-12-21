@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.0.1.
 ## 1.0.1 (2026-12-18)
 
 - Allow 128-step track lengths independently of master length (`971a265`, 2026-12-18)
+- Record 128 steps 1.0.1 release metadata (`6209386`, 2026-12-18)
 
 ## 1.0.0 (2026-12-18)
 

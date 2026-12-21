@@ -8,6 +8,11 @@
       "date": "2026-12-17",
       "commits": [
         {
+          "sha": "d2426e3",
+          "date": "2026-12-18",
+          "subject": "Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3"
+        },
+        {
           "sha": "d5a4390",
           "date": "2026-12-17",
           "subject": "Add isolated effects to the Audio Recorder"

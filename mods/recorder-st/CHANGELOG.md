@@ -4,6 +4,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.5.0.
 
 ## 1.5.0 (2026-12-17)
 
+- Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3 (`d2426e3`, 2026-12-18)
 - Add isolated effects to the Audio Recorder (`d5a4390`, 2026-12-17)
 - Record the Recorder 1.5.0 and Chorus 1.3.7 changelogs (`843ec13`, 2026-12-17)
 

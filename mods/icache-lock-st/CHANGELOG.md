@@ -1,11 +1,17 @@
 # Changelog: I-cache lock: stock audio code kept in MAIN's instruction cache
 
-Generated from git history by `tools/changelog.py`. Latest version: 0.2.0.
+Generated from git history by `tools/changelog.py`. Latest version: 0.2.1.
+
+## 0.2.1 (2026-12-18)
+
+- Optimize Syntakt MAIN analog rendering and I-cache locks (`e1dd058`, 2026-12-18)
+- Retune MAIN I-cache lock for the complete 2.17 bank (`638a5a4`, 2026-12-18)
 
 ## 0.2.0 (2026-12-15)
 
 - Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
 - Changelogs: POLY 1.11.3, seq128-st 1.0.0 (`c472bf0`, 2026-12-18)
+- Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3 (`d2426e3`, 2026-12-18)
 - ICACHE LOCK 0.2.0: its own lock lists while the USB SRAM is lent (`5ef0baf`, 2026-12-15)
 - Changelogs: core 2.15.0, Performance FX 0.8.0, Samplers 1.6.3, System info 1.3.1, ICACHE LOCK 0.2.0, Chorus 1.2.4, MD 0.4.1, SY MnM 0.9.1, SP WAVETBL 0.1.1 (`16a5f6f`, 2026-12-15)
 - Changelogs: Performance FX 0.8.1 (`c7a79a3`, 2026-12-15)

@@ -1,8 +1,35 @@
 {
   "id": "core",
   "title": "core",
-  "latest": "2.17.0",
+  "latest": "2.17.2",
   "entries": [
+    {
+      "version": "2.17.2",
+      "date": "2026-12-21",
+      "commits": [
+        {
+          "sha": "6d0f08c",
+          "date": "2026-12-21",
+          "subject": "Core 2.17.2: Sample Manager auditions reuse the validated catalogue"
+        },
+        {
+          "sha": "b71f166",
+          "date": "2026-12-21",
+          "subject": "HZFS catalogue version 3 draft: 4 KiB units, runs, id reuse, migration"
+        }
+      ]
+    },
+    {
+      "version": "2.17.1",
+      "date": "2026-12-18",
+      "commits": [
+        {
+          "sha": "e1dd058",
+          "date": "2026-12-18",
+          "subject": "Optimize Syntakt MAIN analog rendering and I-cache locks"
+        }
+      ]
+    },
     {
       "version": "2.17.0",
       "date": "2026-12-16",
@@ -16,6 +43,11 @@
           "sha": "c472bf0",
           "date": "2026-12-18",
           "subject": "Changelogs: POLY 1.11.3, seq128-st 1.0.0"
+        },
+        {
+          "sha": "d2426e3",
+          "date": "2026-12-18",
+          "subject": "Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3"
         },
         {
           "sha": "7188227",

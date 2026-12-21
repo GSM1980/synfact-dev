@@ -1,11 +1,21 @@
 # Changelog: core
 
-Generated from git history by `tools/changelog.py`. Latest version: 2.17.0.
+Generated from git history by `tools/changelog.py`. Latest version: 2.17.2.
+
+## 2.17.2 (2026-12-21)
+
+- Core 2.17.2: Sample Manager auditions reuse the validated catalogue (`6d0f08c`, 2026-12-21)
+- HZFS catalogue version 3 draft: 4 KiB units, runs, id reuse, migration (`b71f166`, 2026-12-21)
+
+## 2.17.1 (2026-12-18)
+
+- Optimize Syntakt MAIN analog rendering and I-cache locks (`e1dd058`, 2026-12-18)
 
 ## 2.17.0 (2026-12-16)
 
 - Changelogs: seq128-st 1.0.0, POLY 1.11.3, core 2.17-2.19, state-st 1.1 (`1854cf0`, 2026-12-18)
 - Changelogs: POLY 1.11.3, seq128-st 1.0.0 (`c472bf0`, 2026-12-18)
+- Changelogs: core 2.17.0 (the branch's test builds folded), seq128-st 1.0.0, POLY 1.11.3 (`d2426e3`, 2026-12-18)
 - Core 2.19.0 project manager notification; 128-step prototype 0.22 copies and drops project files (`7188227`, 2026-12-17)
 - Core 2.17.0 project save/load notifications; 128-step prototype 0.10 project file (`d965114`, 2026-12-16)
 - Core 2.18.0 module Data objects; 128-step prototype 0.13 Transfer paths (`0109630`, 2026-12-16)
