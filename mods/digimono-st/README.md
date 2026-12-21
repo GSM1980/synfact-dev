@@ -1,4 +1,34 @@
-# SY MnM 0.9.1
+# SY MnM 0.9.2
+
+## The TYPE list's encoder takes 8 steps a TYPE (0.9.2)
+
+Until 0.9.1 the TYPE list moved one TYPE for every encoder event, whatever its
+size (`stp_enc_global` in the shared `<syntakt/subtype-picker.h>` used the sign
+of the event's delta), which the owner found too fast on the unit. Since 0.9.2
+an encoder moves the cursor one TYPE per 8 raw encoder steps, counted as the
+samplers count their discrete choices (`mods/samplers-st/input.c`): the event's
+signed step count, without acceleration and whether or not the encoder is
+pressed. An event counts its whole distance; a reversal, and opening the list,
+drop the partial TYPE. UP/DOWN and FUNC+UP/DOWN are unchanged. MD KIT's list is
+the same code (MD KIT 0.4.3).
+
+**Not checked on a unit:** the feel of 8 steps a TYPE. `STP_ENC_STEPS` in
+`subtype-picker.h` (default 8) is the one number to tune there.
+`tests/test_st_digimono_picker.c` checks that 8 single steps move one TYPE and
+fewer do not; it fails on 0.9.1. `tests/md_st_picker_check.c` checks the rest of
+the rule on the same code.
+
+## A stored TYPE past the last plays SAW (0.9.2)
+
+The list and the TYPE control
+reach only 0..14, so a higher value comes from a Sound word written some
+other way. The picker showed the configured default, SAW, for it, while the
+audio, the SYN labels, the LFO destination list and the TYPE's name used the
+last TYPE, DPRO DENS. All of them follow the picker now (`dm_clamp_type` in
+`types.h`). Not checked on a unit. `tests/test_st_digimono.c` checks that
+a TYPE past the last loads and shows as SAW, and `tests/test_st_digimono_picker.c`
+compares `dm_clamp_type` with the picker's own rule over the 16-bit range in
+steps of `0x80`.
 
 ## The native drive stays dry (0.9.1)
 
@@ -120,9 +150,10 @@ comparison; the previous 0.6.1 bank also remains usable without a core change.
 SYN has one page with eight positions: TUNE and seven engine parameters.
 Unused positions are empty. TYPE stays in its existing Sound slot but has no
 dial. Double-tap SYN, highlight **SY MnM**, then press **YES** to open
-**CHOOSE A TYPE**. Encoders or UP/DOWN select a subtype; YES loads the machine
-with that subtype, NO returns to the native machine list. FUNC+UP/DOWN jumps
-seven rows. The fifteen TYPE values and all existing saved Sounds keep their IDs.
+**CHOOSE A TYPE**. Encoders (8 raw steps a subtype) or UP/DOWN select a subtype;
+YES loads the machine with that subtype, NO returns to the native machine list.
+FUNC+UP/DOWN jumps seven rows. The fifteen TYPE values and all existing saved
+Sounds keep their IDs.
 Right of the names the list shows a small drawing of a Monomachine of our own
 (no Elektron artwork or logo): `mnm-icon.h`, written by
 `python mods/digimono-st/tools/mnm_icon.py` (`--preview out.png` also writes it

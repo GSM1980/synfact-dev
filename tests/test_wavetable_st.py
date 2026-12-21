@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """SP WAVETBL (mods/wavetable-st): the engine built for the host against its
 Python reference (tests/wavetable_st_reference.py), the generated tables, the
-descriptor's shape and the sound's basic behaviour. No device, no firmware.
+descriptor's shape, the sound's basic behaviour and the AUDIO glue's row words
+(tests/wavetable_st_audio_host.c). No device, no firmware.
 
     python tests/test_wavetable_st.py --cc "$LLVM_MINGW_BIN/i686-w64-mingw32-clang.exe" --out out/wavetable-st-tests
 """
@@ -129,6 +130,18 @@ def check_descriptor():
     assert '{0x4000,0,0,0x4000,0x4000,0x4000,0x4000,0,WT_TEMPO_DEFAULT}' in audio
 
 
+def check_audio_glue(cc, out):
+    """audio.c with only the firmware boundaries substituted (tests/wavetable_st_audio_host.c):
+    A.POS is Sound word 1a, the native drive's mix; the update reads it, then leaves 0 in the row."""
+    exe = out / 'wavetable-audio-host.exe'
+    subprocess.run([cc, '-O2', '-Wall', '-Werror', '-I', str(ROOT / 'elekloader/sdk/include'),
+                    str(ROOT / 'tests/wavetable_st_audio_host.c'), str(ROOT / 'mods/wavetable-st/engine.c'), '-o', str(exe)],
+                   check=True)
+    run = subprocess.run([str(exe)], capture_output=True, text=True)
+    print(run.stdout, end='')
+    assert run.returncode == 0 and run.stdout.startswith('ok'), 'AUDIO glue'
+
+
 def check_sound():
     """Behaviour the design promises, on the reference."""
     pcm = table(2, 7)
@@ -196,9 +209,11 @@ def main():
     # A plain sample's waves: 64 of 100 evenly spaced (first and last), all of 5, none under 2048.
     assert R.sample_starts(2048 * 100 + 77, False)[:2] == [0, 2048 * 2] and R.sample_starts(2048 * 100 + 77, False)[-1] == 99 * 2048
     assert R.sample_starts(2048 * 5 + 3, True) == [i * 4096 for i in range(5)] and R.sample_starts(1500, False) == []
+    check_audio_glue(a.cc, out)
     print('PASS: SP WAVETBL engine equals its Python reference (12 table and 8 plain-sample scenarios x 400 blocks, '
           'mono and stereo samples, tables, pitch, levels); '
-          'tables.h generated; descriptor; level, position, ANIM loop/one-shot timing')
+          'tables.h generated; descriptor; level, position, ANIM loop/one-shot timing; '
+          'AUDIO glue (row word 1a, the native drive\'s mix, left at 0 after A.POS is read)')
 
 
 if __name__ == '__main__':

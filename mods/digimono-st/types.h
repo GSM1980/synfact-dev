@@ -51,6 +51,8 @@ static const char *const dm_labels[DM_TYPES][8] = {
     {64,0,0,127,0,0,0,64}, {64,61,64,80,32,82,64,64}, \
     {64,61,64,82,64,104,80,64}, {64,64,64,64,0,74,80,32}, \
     {64,0,0,0,96,0,0,0}, {64,0,64,0,0,0,0,0}, {64,63,63,63,0,0,0,0} }
+/* A stored TYPE past the last one is the default, as the picker shows it
+ * (subtype-picker.h, stp_type_of): what plays is what the SYN page names. */
 static inline unsigned dm_clamp_type(unsigned raw)
-{ unsigned t = raw >> 8; return t < DM_TYPES ? t : DM_TYPES - 1u; }
+{ unsigned t = raw >> 8; return t < DM_TYPES ? t : DM_DEFAULT_TYPE; }
 #endif

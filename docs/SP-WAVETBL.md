@@ -4,7 +4,8 @@
 
 Status: **design agreed 2026-11-23; core 2.8.0 (section 5), the import tools
 (section 6) and the machine 0.1.0 (section 3, `mods/wavetable-st`) are
-written.** Nothing here has run on a unit.
+written.** What a unit has shown is listed in `mods/wavetable-st/README.md`,
+"On a unit"; nothing else here has run on one.
 
 SP WAVETBL is a Syntakt machine that does what the Tonverk's Wavefinder SRC
 machine (Tonverk OS 1.3.0 and later) does: two independent wavetable
