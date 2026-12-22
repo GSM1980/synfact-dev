@@ -1,6 +1,9 @@
 # Sample Manager (Syntakt)
 
-Desktop OS 1.42 version: **1.3.5**. Folders browse as on the Digitakt and
+Desktop OS 1.42 version: **1.3.6**. FUNC+YES on a folder or on ".." does
+nothing; it used to try to audition it and could play a stock sample.
+
+1.3.5: folders browse as on the Digitakt and
 Analog Rytm: YES or FUNC+RIGHT enters the folder on the cursor; ".." with YES,
 or FUNC+LEFT from any row, goes up, and the cursor then sits on the folder
 just left. Without FUNC, LEFT/RIGHT still move between the panes, as does

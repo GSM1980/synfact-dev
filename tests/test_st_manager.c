@@ -129,6 +129,14 @@ static u32 fake_push(void *m,void *pair,u32 flags)
 {(void)flags;assert(m==manager && *(void **)pair==fake_view+0x38);*(u8 **)(manager+0x1c)=node;*(u8 **)(node+8)=fake_view+0x38;return 1;}
 static void key(u32 id,u32 flags){u8 ev[20]={0};put32(ev+12,id);put32(ev+16,flags);st_pool_ui_event(ev);}
 static void pre(u32 id,u32 flags){u8 ev[20]={0};put32(ev+12,id);put32(ev+16,flags);assert(!st_pool_ui_pre_event(0,ev));}
+/* 1.3.6: FUNC+YES on a folder or ".." starts nothing and says nothing. */
+static void folder_audition(u32 row)
+{
+    u32 reads=io_reads;
+    UI_LIST_SELECT(ui_view,row,0);ui_message("SAMPLE MANAGER");key(12,3);
+    assert(!preview_length && io_reads==reads && !ui_fine_step && !strcmp(ui_status,"SAMPLE MANAGER"));
+    key(12,0x12);assert(!ui_yes_down);
+}
 static void close_view(void){u8 *v=ui_view;st_pool_ui_dispose(v);fake_view=0;assert(!ui_view && !preview_length && !ui_codes && !ui_selected && !ui_index);}
 
 static void test_library_order(void)
@@ -301,9 +309,13 @@ int main(void)
     st_pool_ui_open(menu);assert(ui_count==1 && ui_codes[0]==1);
     {char label[48],size[16];struct row_capture c={ROW_FILE,0,0};struct fn_capture fn={&c};
      st_pool_item_label(label,&fn);assert(!strcmp(label,"[Drums]") && !row_size(&c,size));}
+    folder_audition(0);
     {struct row_capture c={ROW_FILE,0,0};struct fn_capture fn={&c};u16 before[128];
      memcpy(before,record,sizeof before);row_action(&fn);assert(ui_folder==1 && ui_count==2 && ui_codes[0]==UI_PARENT_FOLDER && ui_codes[1]==2);
+     folder_audition(0);folder_audition(1);
      c.code=1;row_action(&fn);assert(ui_folder==2 && ui_count==2 && ui_codes[1]==0x8001);
+     UI_LIST_SELECT(ui_view,1,0);key(12,3);assert(preview_length==100000 && ui_fine_step);
+     key(12,0x12);assert(!preview_length);pre(1,0x10);
      c.code=0;row_action(&fn);assert(ui_folder==1);row_action(&fn);assert(ui_folder==0);
      assert(!memcmp(before,record,sizeof before));}
     close_view();

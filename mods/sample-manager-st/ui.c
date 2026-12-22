@@ -734,7 +734,10 @@ u32 st_pool_ui_event(const u8 *ev)
     if(ui_mode && row<ui_count) code=ui_codes[row];
     else if(!ui_mode && row<SLOTS) { st_pool_read(WORKING_PROJECT,st_pool_now);code=st_pool_now[row]; }
     if(key==12 && (flags&2)) {
-        if(code && !(ui_mode && library_folder(code))) ui_fine_step=1;
+        /* 1.3.6: a folder (or "..") has no audio. Its record number was read
+         * as a stock slot, so one of 1..64 played that stock sample. */
+        if(ui_mode && library_folder(code)) return 1;
+        if(code) ui_fine_step=1;
         st_pool_ui_preview(code);return 1;
     }
     if(key==13 && (flags&2)) return 1;
