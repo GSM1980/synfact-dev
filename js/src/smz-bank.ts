@@ -4,8 +4,9 @@
 import {linkSmzImage, type SmzObject} from './smz-link.ts'
 
 export type SmzMachine = {descriptor:string; ui:string; update:string; render:string}
-/** modInfo: [id, version] of each mod folder, for the mod-info directory (feature bit 3, SMZ4.md). */
-export type SmzBankSpec = {main:SmzObject[]; audio:SmzObject[]; machines:SmzMachine[]; modules:string[]; samplePool:boolean; modInfo?:[string,string][]}
+/** modInfo: [id, version] of each mod folder, for the mod-info directory (feature bit 3, SMZ4.md).
+ * audioInits: the modules' AUDIO initializers, in bank order (core 2.19, SMZ4.md). */
+export type SmzBankSpec = {main:SmzObject[]; audio:SmzObject[]; machines:SmzMachine[]; modules:string[]; samplePool:boolean; modInfo?:[string,string][]; audioInits?:string[]}
 const align=(n:number,a:number)=>Math.ceil(n/a)*a
 const AUDIO=0x4204f750, AUDIO_MAX=0x400000 // core 2.2: 4 MiB, pages 4000..47ff
 export const SMZ_CORE_CONTRACT=0x53594606 // mods/core-st/smz.h
@@ -51,7 +52,8 @@ export function buildSmzBank(spec:SmzBankSpec):Uint8Array {
  spec.modules.forEach((name,i)=>descriptor(name,moduleAt+16*i,16))
  const start=AUDIO+400+16*n, audio=spec.audio.length?linkSmzImage(spec.audio,start,0,true):
    {image:new Uint8Array(),symbols:new Map<string,number>()}
- const audioSize=400+16*n+audio.image.length
+ const inits=spec.audioInits??[], codeSize=inits.length?align(audio.image.length,4):audio.image.length
+ const audioSize=400+16*n+codeSize+(inits.length?4*(inits.length+1):0)
  if(audioSize>AUDIO_MAX)throw Error('SMZ AUDIO exceeds reserve')
  const section=new Uint8Array(audioSize);section.set([0x53,0x4d,0x41,0x33]);put(section,4,n);put(section,8,audioSize)
  spec.machines.forEach((m,i)=>{
@@ -60,7 +62,16 @@ export function buildSmzBank(spec:SmzBankSpec):Uint8Array {
      throw Error('Invalid SMZ AUDIO entry')
    const at=16+16*i;put(section,at,types[i]);put(section,at+4,update);put(section,at+8,render)
  })
- section.set(audio.image,400+16*n);put(section,12,adler(section.subarray(16)))
+ section.set(audio.image,400+16*n)
+ if(inits.length){
+   put(section,16+16*n,start+codeSize)
+   inits.forEach((name,i)=>{
+     const entry=audio.symbols.get(name)
+     if(entry===undefined||entry%2||entry<start||entry>=start+codeSize)throw Error('Invalid SMZ AUDIO initializer')
+     put(section,400+16*n+codeSize+4*i,entry)
+   })
+ }
+ put(section,12,adler(section.subarray(16)))
  rels.sort((a,b)=>a-b)
  for(let i=0;i<rels.length;i++){
    const r=rels[i]

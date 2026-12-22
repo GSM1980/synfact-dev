@@ -1,4 +1,20 @@
-# Syntakt core 2.18.0
+# Syntakt core 2.19.0
+
+A bank's modules can run code of their own on the AUDIO CPU. The bank lists
+**AUDIO initializers** and the core calls each one once at boot, after it has
+checked and published the bank ([SMZ4.md](SMZ4.md), "AUDIO initializers"). A
+bank of modules alone can carry AUDIO code too; before, one without machines
+published none.
+
+- Host API 31: the version alone says that initializers run. No new entry. A
+  module that needs one refuses an older core.
+- The installer's boot-only functions in `audio-machines.c` are compiled for
+  size, to fit the AUDIO companion's reserve.
+- The SMZ4 contract, the project record and the sample library are unchanged.
+  Banks without initializers install as before.
+- First user: [Digital Filters](../filter-st/README.md).
+
+## Core 2.18.0
 
 The core reads HZFS catalogue version 3: 4 KiB units instead of 512 KiB
 windows, and a file in up to 64 runs ([HZFS.md](HZFS.md), "Catalogue version

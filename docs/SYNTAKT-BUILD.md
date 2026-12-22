@@ -89,11 +89,15 @@ and `memcpy` calls, which the freestanding core does not have).
   helper now calls it instead of inlining it (a few bytes either way).
 - Other code keeps the usual settings. Machines, pages, parameters, the UI (`sample-wave.c`,
   `sample-manager.c`), the native routes and every `.s` stay at `-O3`. The SMZ
-  banks and the AUDIO code are not affected.
+  banks are not affected.
 - Adding a file to the list, or a function to `CORE_HOT`, is a change to this
   rule: write it here. A struct assignment in an `-Os` file can still become a
   `memcpy` call; the link then refuses the core (`imports memcpy`): copy field by
   field (`storage.c`, `slot_copy`).
+- The AUDIO companion's `audio-machines.c` (2.19) marks its boot-only
+  installer functions `BOOT`, the same two options per function, so that the
+  AUDIO initializers fit its reserve. They run once, before audio starts; its
+  other functions keep `-O3`.
 - Host builds (clang, the tests) ignore `cold.h`.
 
 ## Commands
@@ -166,6 +170,10 @@ or after Chorus, without it). See [livemute-st](../mods/livemute-st/README.md).
 
 Optional Microtune (core 2.13+) goes before the three MAIN optimization
 modules. Append `--module mods/microtune-st` there to build it into the bank.
+
+Optional Digital Filters (core 2.19+): append `--module mods/filter-st` after
+Microtune (or where Microtune goes) and before 128 steps. See
+[Digital Filters](../mods/filter-st/README.md).
 
 Optional 128 steps (core 2.17+): append `--module mods/seq128-st` after
 Microtune (or where Microtune goes), before the three MAIN optimization

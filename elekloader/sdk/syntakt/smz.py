@@ -125,7 +125,7 @@ def build(directories,stock_path=None,output=None,module_directories=()):
         stock,dev,release=formats.load(stock_path)
         if dev.key!='syntakt' or release.version!='1.42':raise ValueError('requires Syntakt OS 1.42')
     prefix=os.environ.get('ELEKLOADER_CROSS',dev.toolchain['prefix'])
-    descriptors=[];uis=[];modules=[];main_objs=[];audio_objs=[];audio_exports=[];types=set();features=0;inputs={};audits={};mod_records=[]
+    descriptors=[];uis=[];modules=[];main_objs=[];audio_objs=[];audio_exports=[];types=set();features=0;inputs={};audits={};mod_records=[];audio_inits=[]
     api_header=Path(sdk.INCLUDE)/'syntakt/machines.h'
     inputs[str(api_header)]=hashlib.sha256(api_header.read_bytes()).hexdigest()
     modules_header=Path(sdk.INCLUDE)/'syntakt/modules.h'
@@ -145,6 +145,7 @@ def build(directories,stock_path=None,output=None,module_directories=()):
         if any(f not in ('sample-pool-v1','machine-ui-v1') for f in requested):raise ValueError('unknown SMZ feature')
         if 'sample-pool-v1' in requested:features|=1
         if 'machine-ui-v1' in requested:features|=2
+        if audio.get('init'):audio_inits.append(audio['init'])
         if is_module:modules.append(config['descriptor']);features|=4;entries=[]
         else:
             entries=config.get('machines') or [dict(descriptor=config['descriptor'],update=audio['update'],render=audio['render'])]
@@ -231,7 +232,14 @@ def build(directories,stock_path=None,output=None,module_directories=()):
         code=audio_raw.read_bytes()
     size=code_start-AUDIO+len(code)
     entries=b''.join(be32(t,asym[u],asym[r],0) for t,(u,r) in zip(machine_types,audio_exports))
-    section=b'SMA3'+be32(n,size,0)+entries+bytes(384)+code
+    # Core 2.19: the modules' AUDIO initializers, a zero-terminated list after
+    # the code; the first word of the parameter state names it (SMZ4.md).
+    state=bytes(384)
+    if audio_inits:
+        code+=bytes(-len(code)%4);inits=[asym[name] for name in audio_inits]
+        if any(a&1 or not code_start<=a<code_start+len(code) for a in inits):raise ValueError('AUDIO initializer outside the bank code')
+        state=be32(code_start+len(code))+bytes(380);code+=be32(*inits,0);size=code_start-AUDIO+len(code)
+    section=b'SMA3'+be32(n,size,0)+entries+state+code
     # Feature 8: the mods' versions, a zero-terminated directory in the MAIN image (SMZ4.md).
     image+=bytes(-len(image)%4);info=len(image);image+=mod_info_directory(mod_records);features|=8|16
     data=pack(bytes(image),rels,descriptors,section,features,40*n if features&2 else 0,

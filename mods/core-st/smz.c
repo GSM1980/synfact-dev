@@ -200,6 +200,15 @@ summed:
             if((y&1) || y<CORE_SMZ_AUDIO+code_lo || y>CORE_SMZ_AUDIO+asz-2){core_smz_failure=__LINE__;return 0;}}
     }
     if(types!=audio_types){core_smz_failure=__LINE__;return 0;}
+    /* Core 2.19: the modules' AUDIO initializers, the state's first word
+     * (audio-machines.c): 0, or a zero-terminated list of code addresses. */
+    if(!word(r,v->audio+16+16*count,&x)){core_smz_failure=__LINE__;return 0;}
+    while(x){
+        x-=CORE_SMZ_AUDIO;
+        if((x&3) || x<code_lo || !span(x,4,asz) || !word(r,v->audio+x,&y) ||
+           (y && ((y&1) || y<CORE_SMZ_AUDIO+code_lo || y>CORE_SMZ_AUDIO+asz-2))){core_smz_failure=__LINE__;return 0;}
+        x=y?x+4+CORE_SMZ_AUDIO:0;
+    }
     if(v->ui!=CORE_SMZ_NONE){
         if((v->ui&3) || !span(v->ui,32*count,v->bytes)){core_smz_failure=__LINE__;return 0;}
         for(i=0;i<count;i++){

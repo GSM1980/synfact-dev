@@ -213,5 +213,7 @@ struct st_machine_host_api {
      * (4 KiB units and extra runs: mods/core-st/HZFS.md). From this core on,
      * hz_open refuses a library with a version 3 copy (ST_HZ_VERSION). */
     int (*hz_open_units)(struct st_hzfs *,const struct st_storage_io *);
+    /* Host API 31 (core 2.19) adds no field: AUDIO runs the bank's module
+     * initializers at boot (mod.json `audio.init`, mods/core-st/SMZ4.md). */
 };
 #endif

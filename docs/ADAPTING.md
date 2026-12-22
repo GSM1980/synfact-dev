@@ -759,7 +759,7 @@ blocks: `ST_MODULE_ID` (engine `0x3f9`) and `ST_MODULE_UI` (UI `0x4e0`), 128
 of each (`<syntakt/machines.h>`). The core sends them to the providers,
 lets the native relative edit and range check reach them (its bound is now
 `0x478`) and passes their Sound stores to query 24. Taken: LFO3 +0..+9, the
-chorus +10..+16; take the next free ones and list yours there. Every
+chorus +10..+16 and +24, +25, COMP +17..+23, Digital Filters +26; take the next free ones and list yours there. Every
 machine type 64-79 stays free for machines. The core's lookups run only
 while a bank's machines are bound, so a provider's IDs need a bank with
 machines.
@@ -849,6 +849,16 @@ page actions; restoring its fixed control index restores the control. Storage
 and parameter IDs do not change. Static layouts keep the same behavior. No new
 site, event, service, feature bit or ABI field is needed. Digi Mono 0.1.1 needs
 this core for its dynamic controls; see `tests/test_st_digimono_pages.c`.
+
+## Syntakt: a stage in the digital tracks' chain (core 2.19)
+
+Word 3 of the chain directory (`40040f3c`) is the per-track multimode routine.
+A module takes it from an AUDIO initializer (SMZ4.md) and passes on what it does
+not handle. `mods/filter-st/audio.c` is the example. The samplers' stereo engine
+(1.6.6 and later) goes in front of the entry it finds at its first claim. For a
+TYPE of 8 or more it calls that entry on L, then on R with R's buffer
+(`8000f400 + 128t`), both from the same reset flag. When it runs a stock type
+itself it calls the entry once with a null buffer: drop your state for the track.
 
 ## Syntakt: stereo tracks (core 1.8, 2.5)
 

@@ -99,6 +99,7 @@ def main():
               'main':convert('main',doc.get('sources',[])),'audio':convert('audio',audio.get('sources',[])),
               'machines':machines,'modules':[cfg['descriptor']] if module else cfg.get('modules',[]),
               'samplePool':'sample-pool-v1' in cfg.get('features',[])}
+        if audio.get('init'):item['audioInit']=audio['init']
         if recipe:
             if seen_symbols!=set(recipe.get('symbol_copies',{})):raise ValueError('A required donor symbol was not exported')
             item['donor']=dict(donor.spec(recipe),fills=donor_fills);schema=max(schema,3 if recipe.get('schema',1)==2 else 2)

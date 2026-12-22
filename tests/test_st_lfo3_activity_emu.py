@@ -59,6 +59,10 @@ class Activity(Patchers):
             # interest (perffx-st/main.c) and asks for pitch or mute
             # operations only while such an effect is on.
             self.call('core_native_interest_set',self.bs['pf_native'],0)
+        if 'filter_native' in self.bs:
+            # Digital Filters' init needs the OS's page constructors (its own
+            # test runs them); its one real interest is PUBLISH (3).
+            self.call('core_native_interest_set',self.bs['filter_native'],1<<3)
         for i,(name,init,subscriptions) in enumerate(self.modules):
             if name=='COMP' and not full_catalog:
                 # Match the reference's observer set for this isolated LFO
@@ -78,6 +82,8 @@ class Activity(Patchers):
             self.call('core_native_interest_set',self.bs['comp_native'],(1<<9)|(1<<10)|(1<<11))
         if 'pf_native' in self.bs:
             self.call('core_native_interest_set',self.bs['pf_native'],0)
+        if 'filter_native' in self.bs:
+            self.call('core_native_interest_set',self.bs['filter_native'],1<<3)
         self.lfo_route_bit=self.route_bit('lfo3_native')
         if 'chorus_native' in self.bs:
             # Chorus initialization is a boundary in Patchers. Its real UI

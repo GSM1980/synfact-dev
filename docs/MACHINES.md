@@ -295,7 +295,10 @@ feature names the builder accepts.
 
 ## 7. Modules (no sound)
 
-A module is a MAIN object. It subscribes to events and has no AUDIO code. The events
+A module is a MAIN object. It subscribes to events and usually has no AUDIO code.
+From core 2.19 it may bring some, started by an AUDIO initializer
+([SMZ4.md](../mods/core-st/SMZ4.md), "AUDIO initializers"; `mods/filter-st` is the
+example). The events
 are in `elekloader/sdk/include/syntakt/modules.h` (reference, section 8). The
 example is `examples/smz-test-st`. It draws a counter on the tick and draw events,
 and nothing else. Its `mod.json` uses `smz_module` in place of `smz`:
@@ -321,7 +324,7 @@ and sets up private state only.
 | `sources` | the MAIN sources (C and assembly, relative to the folder) |
 | `cflags`, `asflags` | optional extra flags. The example adds `"-fno-jump-tables"`. The profile's own flags are fixed (see the Flags section of [SYNTAKT-BUILD.md](SYNTAKT-BUILD.md)); do not change them here |
 | `smz` | the bank description (below), for a machine or a module built into MAIN |
-| `smz_module` | the module description (section 7), instead of `smz` |
+| `smz_module` | the module description (section 7), instead of `smz`. `audio.sources` and `audio.init` (core 2.19) add AUDIO code and the function the core calls once at boot |
 
 Inside `smz`:
 

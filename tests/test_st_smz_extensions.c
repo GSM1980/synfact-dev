@@ -9,6 +9,9 @@
 static void put(unsigned char *p,unsigned n){p[0]=n>>24;p[1]=n>>16;p[2]=n>>8;p[3]=n;}
 static void sum(unsigned char *b,unsigned size,const struct core_smz_view *v)
 {unsigned i,s=0;for(i=80;i<v->image+v->bytes;i+=4)s+=core_smz_be(b+i);put(b+68,s);put(b+16,core_smz_adler(1,b+20,size-20));}
+/* Core 2.19: the AUDIO section's own checksum too. */
+static int audio_ok(unsigned char *b,unsigned size,struct core_smz_reader *r,const struct core_smz_view *v)
+{struct core_smz_view w;put(b+v->audio+12,core_smz_adler(1,b+v->audio+16,v->audio_bytes-16));sum(b,size,v);return core_smz_validate(r,&w);}
 int main(int argc,char **argv)
 {
     unsigned k,n,at;unsigned char *b,*bad;FILE *f;struct core_smz_reader r;struct core_smz_view v;
@@ -44,6 +47,23 @@ int main(int argc,char **argv)
             memcpy(bad,b,n);put(bad+at,0);sum(bad,n,&v);assert(!core_smz_validate(&r,&v));
             memcpy(bad,b,n);at=v.image+core_smz_be(b+v.image+v.ui+8);put(bad+at,32);sum(bad,n,&v);assert(!core_smz_validate(&r,&v));
         }
+        /* The modules' AUDIO initializers (core 2.19): the first word after the
+         * directory is 0 or a zero-terminated list of even code addresses. */
+        at=v.audio+16+16*v.count;
+        if(v.audio_bytes>16+16*v.count+CORE_SMZ_EXT_STATE+8){
+            unsigned lo=16+16*v.count+CORE_SMZ_EXT_STATE,end=v.audio_bytes,list=(end-8)&~3u;
+            unsigned bad_list[]={CORE_SMZ_AUDIO+lo-4,CORE_SMZ_AUDIO+list+1,CORE_SMZ_AUDIO+list+2,CORE_SMZ_AUDIO+end,1,0xfffffffcu};
+            unsigned bad_entry[]={CORE_SMZ_AUDIO+lo-2,CORE_SMZ_AUDIO+lo+1,CORE_SMZ_AUDIO+end,4,0xfffffffeu};
+            memcpy(bad,b,n);put(bad+at,0);assert(audio_ok(bad,n,&r,&v));
+            put(bad+at,CORE_SMZ_AUDIO+list);put(bad+v.audio+list,CORE_SMZ_AUDIO+lo);put(bad+v.audio+list+4,0);assert(audio_ok(bad,n,&r,&v));
+            put(bad+v.audio+list+4,CORE_SMZ_AUDIO+lo);assert(!audio_ok(bad,n,&r,&v));   /* no terminator */
+            put(bad+v.audio+list+4,0);
+            for(unsigned q=0;q<sizeof(bad_entry)/sizeof(bad_entry[0]);q++){
+                put(bad+v.audio+list,bad_entry[q]);assert(!audio_ok(bad,n,&r,&v));}
+            put(bad+v.audio+list,CORE_SMZ_AUDIO+lo);
+            for(unsigned q=0;q<sizeof(bad_list)/sizeof(bad_list[0]);q++){
+                put(bad+at,bad_list[q]);assert(!audio_ok(bad,n,&r,&v));}
+        }
         if(v.nmods){
             /* Core 2.6.1: up to CORE_SMZ_MODULES (32) modules, never more. */
             memcpy(bad,b,n);put(bad+36,CORE_SMZ_MODULES+1);sum(bad,n,&v);assert(!core_smz_validate(&r,&v));
@@ -76,5 +96,5 @@ int main(int argc,char **argv)
         }
         free(bad);free(b);
     }
-    puts("PASS: OS 1.42 banks, configuration and tempo alias bounds, old/untagged bank refusal, UI layouts/callbacks and checksummed invalid metadata");return 0;
+    puts("PASS: OS 1.42 banks, AUDIO initializers, configuration and tempo alias bounds, old/untagged bank refusal, UI layouts/callbacks and checksummed invalid metadata");return 0;
 }
