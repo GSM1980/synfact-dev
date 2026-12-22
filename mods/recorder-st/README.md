@@ -1,5 +1,9 @@
 # Audio Recorder for Syntakt (1.6)
 
+Recorder **1.6.1**: TRIG, SYN, FLTR, AMP and LFO do nothing while the Recorder,
+its naming editor or its track popup is shown. They reached the OS underneath,
+so a double tap on SYN opened the machine selector on top of the Recorder.
+
 Recorder **1.6.0**, core **2.18.0 / host API 30**: saves into an HZFS version 3
 library (4 KiB units, [HZFS.md](../core-st/HZFS.md)). A take gets one run of
 `ceil((bytes + 1024) / 4096)` units, the first that is free in both catalogue

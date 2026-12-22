@@ -731,12 +731,31 @@ static u8 *sam_top(void *app)
     u8 *manager=(u8 *)app+0x40,*node=*(u8 **)(manager+0x1c);
     return node && node!=manager+0x14?*(u8 **)(node+8):0;
 }
+/* 1.6.1: TRIG, SYN, FLTR, AMP and LFO (0x13..0x17) are native shortcuts, run
+ * before any view: under RECORDER they changed the hidden page, and SYN's
+ * double tap opened the machine selector on top. While RECORDER, its naming
+ * editor or its track popup is shown they do nothing. A release follows its
+ * press: one whose press went native before opening stays native. */
+static u32 sam_pages_down DATA=0;
+static u32 sam_page_key(void *app,u32 key,u32 flags)
+{
+    u32 bit,held;
+    if(key<0x13u || key>0x17u)return 0;
+    bit=1u<<(key-0x13u);held=sam_pages_down&bit;
+    if(!(flags&1)){sam_pages_down&=~bit;return held!=0;}
+    if(flags&8)return held!=0;
+    if(sam_foreground() || (sam_view && sam_name_view && sam_top(app)==sam_name_view)){
+        sam_pages_down|=bit;return 1;
+    }
+    sam_pages_down&=~bit;return 0;
+}
 /* Existing App key hook. SOUND is native key 5 (MainScreenView case 5).
  * Audio-frame clock measures the 350 ms window without a new timer hook.
  * First press retains the native action; only the second press/release is ours. */
 u32 sampler_pre_event(void *app,const u8 *ev)
 {
     u32 key=be32(ev+12),flags=be32(ev+16),now=sam_clock;
+    if(sam_page_key(app,key,flags))return 1;
     /* PLAY is unavailable for the whole post-take preview session, including
      * its naming/assignment modals. Consume
      * both edges; a release after closing must not leak an orphan edge. */

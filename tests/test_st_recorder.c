@@ -230,6 +230,26 @@ static void gesture(void)
     assert(encoder_event(2,-16) && !sam_post);
     chorus_available=0;
 }
+/* 1.6.1: the page keys (TRIG, SYN, FLTR, AMP, LFO) stay off the native shortcuts. */
+static void page_keys(void)
+{
+    B *name=browser;T key;
+    for(key=0x13;key<=0x17;key++){
+        top(sam_view,sam_view);
+        for(T tap=0;tap<2;tap++)assert(key_event(key,1) && key_event(key,9) && key_event(key,16)); /* double tap */
+        assert(key_event(key,3) && key_event(key,18));   /* with FUNC */
+        top(base_view,sam_view);assert(key_event(key,1) && key_event(key,16));   /* track popup over it */
+        sam_name_view=name;top(name,name);assert(key_event(key,1) && key_event(key,16));sam_name_view=0;
+        /* Another view on top, or none of ours: native, both edges. */
+        top(base_view,base_view);assert(!key_event(key,1) && !key_event(key,9) && !key_event(key,16));
+        /* Held across opening and across closing: the release goes with its press. */
+        assert(!key_event(key,1));top(sam_view,sam_view);assert(!key_event(key,9) && !key_event(key,16));
+        assert(key_event(key,1));top(base_view,base_view);assert(key_event(key,9) && key_event(key,16));
+        assert(!key_event(key,1) && !key_event(key,16));
+        top(sam_view,sam_view);
+    }
+    assert(!sam_pages_down && !key_event(0x12,1) && !key_event(0x12,16) && !key_event(0x18,1) && !key_event(0x18,16));
+}
 static void buses(void)
 {
     int *in=(int *)0x80003b50u,*tracks=(int *)0x80003d50u,*analog=(int *)0x80003950u,*usb=(int *)0x80004760u;
@@ -593,7 +613,7 @@ int main(void)
     struct st_machine_ui_api ui={0};struct st_smz_api api={2,&ui};
     assert(initialize(&api));ui.version=5;ui.host=&services;assert(initialize(&api));ui.version=6;assert(!initialize(&api));
     assert(recorder_module.count==7 && core_hzfs_ensure(&storage)==1);
-    gesture();capture();capture_wet();normalize();step_stop();editor_save();folder_save();storage_arbitration();stereo();units_save();assert(!irq_depth);
+    gesture();page_keys();capture();capture_wet();normalize();step_stop();editor_save();folder_save();storage_arbitration();stereo();units_save();assert(!irq_depth);
     for(T i=0;i<64;i++)if(allocs[i])free_mock(allocs[i]);free(disk);VirtualFree((void *)0x80000000u,0,MEM_RELEASE);
     VirtualFree((void *)ST_HIGH_RAM_RECORDER,0,MEM_RELEASE);
     puts("PASS: SOUND double tap/native release; shared key/encoder/draw/tick/mix; knob travel (16 a choice, 4 a THR unit or trim pixel); capture differentials incl. FX TRK and isolated stereo/mono effects; 56 normalization cases; trim/zoom; step-length sequencer STOP; preview bus level; naming/assignment; real HZFS save/CRC/verify/errors; slots 1-64 protected; take in its high-RAM window; no IRQ allocation/IO; STEREO controls/capture/normalize/audition/save; HZFS version 3 save (units after an extra run, id reuse)");
