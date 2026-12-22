@@ -55,6 +55,25 @@ class BankModules(unittest.TestCase):
             report,raw=fixture(bad)
             with self.assertRaises(AssertionError):check_bank_modules(report,raw,ALLOWED)
 
+    def test_digital_filters_have_one_native_event_and_an_audio_initializer(self):
+        names=['sp_sampler_input_module',*ALLOWED[0]]
+        def bank(modules,name=b'DIGITAL FILTERS\0',events=1,subs=672,event=11,init=1):
+            report,raw=fixture(modules);i=modules.index('filter_module')
+            raw[80+640:80+640+len(name)]=name
+            struct.pack_into('>4I',raw,80+16*i,640,128,subs,events)
+            struct.pack_into('>2I',raw,80+672,event,0)          # its subscription: ST_EV_NATIVE
+            struct.pack_into('>2I',raw,72,1056-48,512)          # the AUDIO section, no machines
+            raw+=bytes(1056+512-len(raw));struct.pack_into('>I',raw,1056+16,init)
+            return report,raw
+        for good in [names+['filter_module'],names+['filter_module','mix_fast_module','modulation_skip_module']]:
+            check_bank_modules(*bank(good),ALLOWED)
+        for bad in [bank(['filter_module',*names]),bank(names+['mix_fast_module','filter_module']),
+                    bank(names+['filter_module','filter_module']),bank(names+['filter_module'],b'OTHER\0'),
+                    bank(names+['filter_module'],events=0,subs=0xffffffff),bank(names+['filter_module'],events=2),
+                    bank(names+['filter_module'],event=7),
+                    bank(names+['filter_module'],init=0)]:
+            with self.assertRaises(AssertionError):check_bank_modules(*bad,ALLOWED)
+
     def test_unknown_duplicate_or_reordered_modules_are_rejected(self):
         names=['sp_sampler_input_module',*ALLOWED[0]]
         for bad in [names+['unknown'],names+['sp_sampler_input_module'],

@@ -60,6 +60,10 @@ and change with the code, so a commit's docs match its code.
   the Tonverk's Wavefinder, its canonical wavetable layout and the core change.
 - **[SP GRAIN](../mods/grain-st/README.md)**: a granular sample machine like
   the Tonverk's Grainer, up to seven grains a track, four stereo-panned.
+- **[Digital Filters](../mods/filter-st/README.md)**: fifteen filter types after
+  the stock ones for the digital tracks, a RESO for BASE/WDTH, and what each costs.
+- **[Resonance for BASE/WDTH](BASE-WIDTH-RESONANCE.md)** (Spanish): the
+  evaluation behind that RESO: options and prototype figures.
 - **[Parallel agents on this workstation](PARALLEL-AGENTS.md)**: one worktree
   per agent.
 - **[Safe core/SMZ4 startup proposal](SAFE-BOOT-SMZ4-07-16.md)**: compatibility

@@ -133,6 +133,8 @@ def check_bank_modules(report, raw, allowed):
     expected += [names+['livemute_module'] for names in list(expected)]
     expected += [names+['playhead_module'] for names in list(expected)]
     expected += [names+['microtune_module'] for names in list(expected)]
+    # filter-st (core 2.19): after Microtune.
+    expected += [names+['filter_module'] for names in list(expected)]
     # seq128-st (core 2.17): after Microtune, before the MAIN optimization modules.
     expected += [names+['seq128_module'] for names in list(expected)]
     expected += [names+['br_module'] for names in list(expected)]
@@ -204,6 +206,18 @@ def check_bank_modules(report, raw, allowed):
         assert n==1 and subs+8<=report['main_bytes'] and not subs&3
         event,fn=struct.unpack_from('>II',raw,image+subs)
         assert event==4 and fn<report['main_bytes'] and not fn&1
+    if 'filter_module' in modules:
+        # One event, NATIVE (11): Q in each published block. The AUDIO list runs its own initializer.
+        image=80+4*struct.unpack_from('>I',raw,56)[0]
+        at=image+directory+16*report['modules'].index('filter_module')
+        name,init,subs,n=struct.unpack_from('>4I',raw,at)
+        assert raw[image+name:raw.index(0,image+name)]==b'DIGITAL FILTERS'
+        assert init<report['main_bytes'] and not init&1
+        assert n==1 and subs+8<=report['main_bytes'] and not subs&3
+        event,fn=struct.unpack_from('>II',raw,image+subs)
+        assert event==11 and fn<report['main_bytes'] and not fn&1
+        audio=48+struct.unpack_from('>I',raw,72)[0];machines=struct.unpack_from('>I',raw,44)[0]
+        assert struct.unpack_from('>I',raw,audio+16+16*machines)[0], 'filter-st without its AUDIO initializer'
     if 'sp_sampler_input_module' not in modules:return
     assert any(Path(name).as_posix().endswith('/mods/samplers-st/input.c')
                for name in report['source_sha256']), 'sampler input source not pinned'

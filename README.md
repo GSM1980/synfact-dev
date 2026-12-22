@@ -42,6 +42,7 @@ bank that can change without reinstalling the firmware:
 | [Third LFO](mods/lfo3-st) | a third LFO on every track |
 | [Arpeggiator](mods/arp-st) | a Digitone-style arpeggiator on the audio tracks |
 | [POLY](mods/poly-st) | polyphonic play for digital and compatible analog tracks |
+| [Digital Filters](mods/filter-st) | fifteen more filter types for the digital tracks, on the FLTR page's TYPE, and a RESO knob for BASE/WDTH |
 | [Microtune](mods/microtune-st) | per-track microtuning and A4 reference, with POLY group support |
 | [System info](mods/system-info-smz-st) | CPU and memory pages |
 | [Sample Manager](mods/sample-manager-st) | the sample pool and library, in folders |

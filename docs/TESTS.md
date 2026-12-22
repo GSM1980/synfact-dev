@@ -263,6 +263,28 @@ the fixture supplies preference records. It reports executed instructions
 per block and during IRQ exclusion. Physical CPU percentage requires
 measurement on the instrument.
 
+`test_st_filters_cfbench.py --core BUILD --cfbench CFBENCH` builds
+`mods/filter-st`'s AUDIO side and runs it in analog-emu, which models the EMAC,
+after the build's own AUDIO image: every type's instructions against the stock
+types', responses and effects against their formulas, COMB's tuning and decay,
+what FOLD and CRSH alias, overflow, tails, silence,
+the step at a change of type, the stock types word for word, BASE/WDTH's Q (cost,
+both peaks, slopes, levels), and stereo tracks against two mono runs. `test_st_filters_emu.py` runs its MAIN module over the
+stock image (`SYNTAKT_STOCK`): TYPE's range, labels and curves, stock pictures
+unchanged, refusals, and the OS's Sound decoder. `test_st_filters_q_emu.py --core
+BUILD --bank BANK` runs Q on the build's own core and bank: the OS's page
+constructors, the knob, the native lookups, text, setter and Sound codec, and the
+byte published to AUDIO, with POLY's groups in both module orders. It also draws
+whole FLTR pages with the OS's routines and pictures (`st_filter_pages.py`): the
+stock types' pages stay the stock's, the 15 new icons differ, RESO's icon and peaks
+grow and stay in their places. And it turns TYPE through its order, with every
+other parameter's step equal to the stock's. `--show FILE.png` writes the pages.
+`test_st_audio_init_emu.py
+--core BUILD --bank BANK` runs the core's real AUDIO installer: machines
+published, initializers run once in order, and bad lists or checksums install
+nothing. The regressions run all four when the bank holds the module; the
+first needs `CFBENCH`.
+
 `test_st_microtune.py` compares the factory tables and interpolation against
 an independent reference. `test_st_microtune_module.py` checks SETTINGS,
 preference records, whole-group selection, signed pitch excursions and the

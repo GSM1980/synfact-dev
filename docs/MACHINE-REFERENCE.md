@@ -59,8 +59,12 @@ the layout (`MACHINES.md`, section 6). A layout entry is a control index, and
 - The parameter providers for modules use `ST_MODULE_ID` (`0x3f9`) and
   `ST_MODULE_UI` (`0x4e0`), 128 of each (`machines.h`).
 - Allocations: LFO3 +0..+9, Chorus +10..+16, COMP +17..+23
-  (engine `40a..410`, UI `4f1..4f7`; +23 is SCF, COMP 0.3). COMP uses page 39
-  after FX DRIVE (32).
+  (engine `40a..410`, UI `4f1..4f7`; +23 is SCF, COMP 0.3), Chorus sends +24, +25,
+  Digital Filters' Q +26 (engine `413`, UI `4fa`). COMP uses page 39 after FX DRIVE (32).
+- Q's Sound slot is **0**, the "None" slot: native storage, codec and lock lane 0.
+  The OS adds the modulation of an LFO routed to None to the working word 0, so
+  read the mirror (`0x800021cc + 8e * track`), and it cannot be a modulation
+  destination. A machine's control 24 is the same word (section 2).
 
 The numbers next to a range are not free because they look free. Check every
 consumer of an ID before you assign it: arrays, comparisons, maps, the codec,
@@ -211,6 +215,48 @@ multimode's memory, the multimode takes its coefficients without a ramp, and
 the AMP envelope (`0x40001476`, its row byte `0x82`) restarts on a trig
 (MAIN's frame byte `0x1a8`, bit `t`, restarts it too, with a short fade,
 stage 6). A machine must leave it: writing it to 0 takes AENR away.
+
+Its arguments: the row's `+0x52` holds TYPE (a byte) and `+0x56` RESO
+(`0..0x7fff`); `*(0x80008188 + 4t)` is the cutoff, 31 bits, the filter envelope
+and modulation included. A TYPE above 7 plays as OFF in the stock routine.
+
+**The filter's TYPE on MAIN.** Three parameters are called filter type: ID 62 is
+the digital tracks', 61 the analog tracks', 135 the FX block's. Their records
+are 52 bytes from `0x4022d83c`. For ID 62, the largest value is at
+`0x4022e4e0` (`0x0700` in stock) and its formatter pointer is `0x41ba1e9c`
+(`0x40078248`). The FLTR page draws its curve through `jsr 0x4003a674` at
+`0x400426fe` (the analog one: `0x400394ea` at `0x400426d4`). The line routine is
+`0x400f78bc(bitmap, x0, y0, x1, y1, on)`, y upwards.
+The digital FLTR page is layout 11, `0x41ba0580` (44 bytes a layout from
+`0x41ba039c`, RAM built by the static constructors): two text pointers, eight
+knobs `[63, 0, 69, 0, 70, 71, 0, 0]`, the page index 10. Knob G (`0x41ba05a0`),
+right of WDTH, was the free one; `mods/filter-st` puts its RESO there. `0x4004291c`
+draws the pages: `0x400424fe` layout 10 (FLTR 1), `0x40042264` layout 11 (FLTR 2).
+FLTR 2 knows its IDs one by one:
+- `0x400424d4` (`cmpi.l #137,d2`): an ID past 71 gets a dial (at `0x400424c2`) only
+  if listed there; the rest go on without one.
+- `0x40042364` (`jsr 0x400f8bd0`): the name shown while a trig without locks is
+  held. It comes from the 505-entry table alone; an ID past it is 0 by then (d2,
+  and the knob in d5), which reads `ERR`.
+- `0x4004239e` (`jsr 0x4003a974`: view, bitmap, cell x, cell y, BASE, WDTH): the
+  graph. Its band's top is at y `44 - 27 * cell y`, BASE's column
+  `20 + 26 * cell x + BASE * 52 / 32768`, the upper one `WDTH * 52 / 32768` further.
+
+**TYPE's icon and knob.** The record of parameter `id` that the static
+constructors build is at `0x41ba0a24 + 84 * id`; its icon function is at `+44`
+(for 62: `0x41ba1eac`, stock `0x40070b3a(self, raw, bitmap, x, y, state)`, which
+clamps to its eight pictures, OFF the last). The pictures are 21 x 17, a word a
+column, the bottom row in bit 31. An encoder's step is
+`0x40012316(proxy, id, value, delta)`, which returns the new value; `lfo3-st` owns
+its first 8 bytes and goes on at `0x4001231e`, `mods/filter-st` the next 8, and the
+core `0x4001232e`.
+`mods/filter-st` checks every one of these before it writes.
+
+**The TYPE word's low byte.** MAIN sends TYPE to row `+0x52` as a whole word and
+AUDIO reads the high byte only. The low byte (`+0x53`; in MAIN's working block
+`+83 + 8e * track`) is not always 0, because MAIN smooths that word like the
+others. `mods/filter-st` writes it on every `ST_NATIVE_PUBLISH` with BASE/WDTH's
+Q. No other module may use it.
 
 **The trig words of a voice.** The scheduler (`0x40004324`) writes this
 block's trig bit to `+0x34` and the held bit to `+0x3c` before the update,

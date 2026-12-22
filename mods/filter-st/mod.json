@@ -1,0 +1,9 @@
+{
+  "id": "filter-st", "version": "0.1.0", "title": "Digital Filters",
+  "description": "Fifteen more filter types for the digital tracks, after the stock ones on the FLTR page's TYPE: BP, NO, LP1, HP1, HP4, OB4, OB2, COMB, VOWL, BANK, FOLD, CRSH, RING, PHAS, FLNG. And a RESO knob for BASE/WDTH that resonates at both cutoffs. Requires Synfact core 2.19.0 or later.",
+  "author": "Digital Alchemy DSP (FILTER-PLUS, DigiFilter, Filter-FX), adapted to the Syntakt",
+  "device": "syntakt", "os": "1.42", "license": "GPL-2.0-or-later",
+  "sources": ["main.c", "q.c", "pictures.c", "sites.s"],
+  "smz_module": {"descriptor": "filter_module",
+    "audio": {"sources": ["audio.c", "kernels.s"], "init": "filter_audio_init"}}
+}

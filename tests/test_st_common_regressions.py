@@ -423,6 +423,17 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
             if 'microtune_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
                 run('MAIN pitch hook, Microtune and POLY (Unicorn)',[unicorn_python,'-B','tests/test_st_pitch_emu.py',
                     '--core',out,'--bank',out/'synfact-machines.smz4','--out',out/'pitch.json'])
+        if 'filter_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            run('AUDIO bank install and module initializers (Unicorn)',[unicorn_python,'-B','tests/test_st_audio_init_emu.py',
+                '--core',out,'--bank',out/'synfact-machines.smz4'])
+            run('BASE/WDTH Q on MAIN (Unicorn)',[unicorn_python,'-B','tests/test_st_filters_q_emu.py',
+                '--core',out,'--bank',out/'synfact-machines.smz4'])
+            if os.environ.get('SYNTAKT_STOCK'):
+                run('digital filters on MAIN (Unicorn)',[unicorn_python,'-B','tests/test_st_filters_emu.py'])
+            else:skipped.append('digital filters on MAIN: set SYNTAKT_STOCK')
+            if os.environ.get('CFBENCH'):
+                run('digital filters on AUDIO (cfbench)',[unicorn_python,'-B','tests/test_st_filters_cfbench.py','--core',out])
+            else:skipped.append('digital filters on AUDIO: set CFBENCH')
         run('module startup after native clearing (Unicorn)',[unicorn_python,'-B','tests/test_st_module_startup_emu.py',
             '--core',out,'--bank',out/'synfact-machines.smz4','--out',out/'module-startup.json'])
         if 'core:core_native_route_fill' in json.loads((out/'verification.json').read_text())['symbols']:
