@@ -1296,3 +1296,15 @@ note. With host API 20 or later, the setting is read from the core preferences
 (key 3) at startup and written on each change. An absent or invalid preference
 leaves LIVE MUTE OFF, and a saved ON or OFF is restored. Older hosts leave the
 preferences alone. Without a ColdFire compiler it is skipped.
+
+recreplace-st: `tests/test_st_recreplace_emu.py --stock-main <MAIN 1.42>`
+compiles the module and runs it in Unicorn with the stock recorder, its call
+site, the OS's track class and the sequencer's step advance. It checks OFF (the
+stock overdub), replacing by track and pass, empty passes, the loop's edge,
+chords, a key held past the clear, locks and lock trigs (byte for byte as the OS's live erase), lengths,
+Page Loop, pattern changes and the SETTINGS row. The views, the singletons and
+the track's copy to the sequencer are doubled.
+`tests/test_st_recreplace_seq128_emu.py` (and `$SGDK_BIN`) links it with seq128-st
+and the step service: lengths 65..128, the loop's edge, both halves' trigs and
+locks, a Page Loop over 8 pages, the real step advance, and the master length (M.LEN)
+sending tracks back in the middle of their loop. Neither runs POLY.

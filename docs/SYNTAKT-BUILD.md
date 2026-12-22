@@ -164,6 +164,9 @@ Optional Live mute (host API 10, core 0.12.22+; its setting persists from
 core 2.9): append `--module mods/livemute-st` after the kit bank (after COMP,
 or after Chorus, without it). See [livemute-st](../mods/livemute-st/README.md).
 
+Optional Rec replace (host API 10, core 0.12.22+; its setting persists from
+core 2.9): append `--module mods/recreplace-st` after Live mute. See [recreplace-st](../mods/recreplace-st/README.md).
+
 Optional Microtune (core 2.13+) goes before the three MAIN optimization
 modules. Append `--module mods/microtune-st` there to build it into the bank.
 
