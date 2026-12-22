@@ -48,6 +48,15 @@ typedef unsigned int u32;typedef int s32;typedef unsigned short u16;typedef unsi
  * for the previous one. Named: the multimode entry reads it. */
 u32 st_stereo_claimed;
 #define claimed st_stereo_claimed
+/* The multimode entry that word 3 held at the first claim: the native
+ * routine, or a filter module's (filter-st), which runs types of its own
+ * past the stock's 0..7 and passes the others on. Named: the entry's jump. */
+u32 st_stereo_next=ST_CHAIN_MULTIMODE_NATIVE;
+#define NEXT ((void (*)(void *,void *,u32,u32,u32,s32))st_stereo_next)
+#define STOCK_TYPES 8u
+static u32 stock;               /* claimed tracks whose stock type the engine runs */
+#define ONLY_Q 16u               /* with the track: a module's base-width Q alone (filter-st) */
+static u32 resonant;            /* claimed tracks whose Q ran last block */
 static u32 last,installed,primed,seq,blocks,calls,quiet;
 /* drive_before: the drive state from before this block's L drive (valid
  * when primed); staging: where send() builds the window block. */
@@ -68,7 +77,8 @@ int *st_stereo_claim(u32 track)
     if(track>=8)return 0;
     if(!installed){
         if(ST_CHAIN_DIRECTORY[0]!=ST_CHAIN_MAGIC || ST_CHAIN_DIRECTORY[2]<ST_CHAIN_MULTIMODE_VERSION ||
-           ST_CHAIN_DIRECTORY[3]!=ST_CHAIN_MULTIMODE_NATIVE)return 0;
+           !ST_CHAIN_DIRECTORY[3])return 0;
+        st_stereo_next=ST_CHAIN_DIRECTORY[3];
         if(fused==FUSED_UNKNOWN)fused_prepare();
         ST_CHAIN_DIRECTORY[1]=(u32)st_stereo_chain_end;
         ST_CHAIN_DIRECTORY[3]=(u32)st_stereo_multimode;
@@ -471,15 +481,47 @@ static void prepass(u32 mask)
     set_macsr(macsr);
     profile[P_DRIVE]+=CLOCK-a;
 }
+/* A stereo track beside a filter module: types past the stock's run in the
+ * module on L, then on R from the same reset flag, and R's stock memory stays
+ * clear for the way back. A stock type runs here; on its first block the
+ * module is told (no buffer), so that both start clean. 1: done, but R's AMP. */
+static int chained(u8 *row,s32 *buffer,u32 x,u32 t,u32 trig,s32 word)
+{
+    u32 bit=1u<<t,q=row[1] || resonant&bit;u8 *flag=(u8 *)CHAIN_WORDS(0x80008550u)+t,before;
+    if(row[1])resonant|=bit;else resonant&=~bit;
+    if(row[0]<STOCK_TYPES){
+        if(!(stock&bit)){stock|=bit;NEXT(row,0,x,t,trig,word);}
+        /* BASE/WDTH's Q (filter-st, the row's byte +53h): both sides, and one
+         * block more after it returns to 0. */
+        if(q){
+            NEXT(row,buffer,x,t|ONLY_Q,trig,word);
+            NEXT(row,ST_STEREO_R(t),x,t|ONLY_Q,trig,word);
+        }
+        return 0;
+    }
+    stock&=~bit;before=*flag;
+    NEXT(row,buffer,x,t,trig,word);
+    *flag=before;
+    NEXT(row,ST_STEREO_R(t),x,t,trig,word);
+    ST_STEREO_SIGNAL[t]=0;ST_STEREO_SIGNAL[24+2*t]=0;ST_STEREO_SIGNAL[25+2*t]=0;
+    return 1;
+}
 /* The multimode entry (chain directory word 3): every track's call. Mono
- * tracks go straight to the native routine; track 0 first runs R's drive and
- * base-width when any track is stereo. */
+ * tracks go straight to the next entry (the native routine, or a filter
+ * module's); track 0 first runs R's drive and base-width when any track is
+ * stereo. */
 void st_stereo_multimode_c(void *row,s32 *buffer,u32 x,u32 t,u32 trig,s32 word)
 {
     u32 pre[MULTI_TRACK_WORDS],post[MULTI_TRACK_WORDS],a,b;
     if(!t && claimed)prepass(claimed);
-    if(!(claimed&(1u<<t))){MULTI(row,buffer,x,t,trig,word);return;}
+    if(!(claimed&(1u<<t))){NEXT(row,buffer,x,t,trig,word);return;}
     a=CLOCK;
+    if(st_stereo_next!=ST_CHAIN_MULTIMODE_NATIVE && chained(row,buffer,x,t,trig,word)){
+        b=CLOCK;profile[P_MULTI]+=b-a;
+        envelope_r(t);
+        profile[P_AMP]+=CLOCK-b;
+        return;
+    }
 #ifdef __mcoldfire__
     if(fused==FUSED_READY){
         ((void (*)(void *,s32 *,u32,u32,u32,s32))(void *)fused_first)(row,buffer,x,t,trig,word);
@@ -511,7 +553,7 @@ __asm__(".text\n\t.even\n\t.globl st_stereo_multimode\n"
         "beq.s 2f\n\t"
         "btst %d0,%d1\n\t"
         "bne.s 2f\n"
-        "1:\n\tjmp 0x400019d6\n"
+        "1:\n\tmovea.l st_stereo_next,%a0\n\tjmp (%a0)\n"
         "2:\n\tjmp st_stereo_multimode_c\n");
 #else
 void st_stereo_multimode(void){}
@@ -521,7 +563,7 @@ void st_stereo_chain_end(void)
     u32 mask=claimed,left=last&~mask,t,i,a,b;s32 *r;
     a=CLOCK;if(last_tick)profile[P_PERIOD]+=a-last_tick;last_tick=a;
     if(++profiled==1024){profiled=0;publish_profile();}
-    claimed=0;last=mask;calls++;
+    claimed=0;last=mask;calls++;stock&=mask;
     /* A track that leaves the claim: its R, which its machine reads as the
      * last block's output, becomes silence. */
     for(t=0;left;t++,left>>=1)if(left&1)for(r=ST_STEREO_R(t),i=0;i<32;i++)r[i]=0;

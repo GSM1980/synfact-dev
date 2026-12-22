@@ -1,6 +1,13 @@
 # SP sample machines 1.6
 
-Desktop OS 1.42 release: **1.6.5**.
+Desktop OS 1.42 release: **1.6.6**.
+
+1.6.6: the stereo engine works beside a filter module such as
+[Digital Filters](../filter-st/README.md). It keeps the chain's multimode entry
+it finds at its first claim: mono tracks go to it, and a stereo track with one of
+its types runs it on L, then on R. The stock types keep the joint L and R pass and
+give the same words as 1.6.5; with BASE/WDTH's Q above 0 the module then adds it to
+each side.
 
 1.6.5: SP SLICE's LEN stops at the number of slices of the GRID (4, 8, 16, 32
 or 64; the locked GRID when one applies), as SLCE does since 1.6.4. A LEN left
