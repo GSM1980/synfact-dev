@@ -1,6 +1,11 @@
 # SP sample machines 1.6
 
-Desktop OS 1.42 release: **1.6.4**.
+Desktop OS 1.42 release: **1.6.5**.
+
+1.6.5: SP SLICE's LEN stops at the number of slices of the GRID (4, 8, 16, 32
+or 64; the locked GRID when one applies), as SLCE does since 1.6.4. A LEN left
+higher by a smaller GRID still plays to the end of the sample and turns down
+from the GRID's number. LEN now takes the same encoder travel per value as SLCE.
 
 1.6.4: SP SLICE's SLCE stops at the last slice of the GRID (4, 8, 16, 32 or
 64; the locked GRID when one applies). A SLCE left higher by a smaller GRID
