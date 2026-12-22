@@ -1,8 +1,19 @@
 {
   "id": "samplers-st",
   "title": "SP sample machines",
-  "latest": "1.6.5",
+  "latest": "1.6.6",
   "entries": [
+    {
+      "version": "1.6.6",
+      "date": "2026-12-22",
+      "commits": [
+        {
+          "sha": "600fb04",
+          "date": "2026-12-22",
+          "subject": "SP 1.6.6: stereo tracks run the filter types a module adds"
+        }
+      ]
+    },
     {
       "version": "1.6.5",
       "date": "2026-12-22",
@@ -11,6 +22,11 @@
           "sha": "e1c153e",
           "date": "2026-12-22",
           "subject": "SP 1.6.5: SLICE's LEN stops at the GRID's number of slices"
+        },
+        {
+          "sha": "857253c",
+          "date": "2026-12-22",
+          "subject": "Changelogs: SP 1.6.5, Audio Recorder 1.6.1, Sample Manager 1.3.6, MD KIT 0.5.0"
         }
       ]
     },

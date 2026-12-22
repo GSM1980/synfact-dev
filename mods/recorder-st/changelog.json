@@ -11,6 +11,11 @@
           "sha": "9536c63",
           "date": "2026-12-22",
           "subject": "Audio Recorder 1.6.1: the page keys do nothing while the Recorder is shown"
+        },
+        {
+          "sha": "857253c",
+          "date": "2026-12-22",
+          "subject": "Changelogs: SP 1.6.5, Audio Recorder 1.6.1, Sample Manager 1.3.6, MD KIT 0.5.0"
         }
       ]
     },

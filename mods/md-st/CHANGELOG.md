@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.5.0.
 ## 0.5.0 (2026-12-22)
 
 - MD KIT 0.5.0: the note tunes the voices from their PTCH (`2a4f0cc`, 2026-12-22)
+- Changelogs: SP 1.6.5, Audio Recorder 1.6.1, Sample Manager 1.3.6, MD KIT 0.5.0 (`857253c`, 2026-12-22)
 
 ## 0.4.3 (2026-12-21)
 

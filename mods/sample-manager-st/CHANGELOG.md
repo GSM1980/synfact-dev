@@ -5,6 +5,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.3.6.
 ## 1.3.6 (2026-12-22)
 
 - Sample Manager 1.3.6: FUNC+YES on a folder no longer auditions a stock sample (`6875c07`, 2026-12-22)
+- Changelogs: SP 1.6.5, Audio Recorder 1.6.1, Sample Manager 1.3.6, MD KIT 0.5.0 (`857253c`, 2026-12-22)
 
 ## 1.3.5 (2026-12-21)
 

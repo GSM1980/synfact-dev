@@ -1,10 +1,15 @@
 # Changelog: SP sample machines
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.6.5.
+Generated from git history by `tools/changelog.py`. Latest version: 1.6.6.
+
+## 1.6.6 (2026-12-22)
+
+- SP 1.6.6: stereo tracks run the filter types a module adds (`600fb04`, 2026-12-22)
 
 ## 1.6.5 (2026-12-22)
 
 - SP 1.6.5: SLICE's LEN stops at the GRID's number of slices (`e1c153e`, 2026-12-22)
+- Changelogs: SP 1.6.5, Audio Recorder 1.6.1, Sample Manager 1.3.6, MD KIT 0.5.0 (`857253c`, 2026-12-22)
 
 ## 1.6.4 (2026-12-21)
 

@@ -1,0 +1,19 @@
+{
+  "id": "filter-st",
+  "title": "Digital Filters",
+  "latest": "0.1.0",
+  "entries": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-22",
+      "commits": [
+        {
+          "sha": "8c751e3",
+          "date": "2026-12-22",
+          "subject": "Digital Filters 0.1.0: fifteen filter types and a RESO for BASE/WDTH"
+        }
+      ]
+    }
+  ],
+  "slug": "filter-st"
+}
