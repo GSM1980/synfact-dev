@@ -1,11 +1,16 @@
 # Changelog: Sample Manager
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.3.5.
+Generated from git history by `tools/changelog.py`. Latest version: 1.3.6.
+
+## 1.3.6 (2026-12-22)
+
+- Sample Manager 1.3.6: FUNC+YES on a folder no longer auditions a stock sample (`6875c07`, 2026-12-22)
 
 ## 1.3.5 (2026-12-21)
 
 - SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5: pre-release fixes (`9499fc0`, 2026-12-21)
 - Changelogs: SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5 (`4af7bee`, 2026-12-21)
+- Changelogs: core 2.18.0 under its own version (`1c9c294`, 2026-12-21)
 
 ## 1.3.4 (2026-12-21)
 

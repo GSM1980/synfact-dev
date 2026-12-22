@@ -1,11 +1,16 @@
 # Changelog: SP sample machines
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.6.4.
+Generated from git history by `tools/changelog.py`. Latest version: 1.6.5.
+
+## 1.6.5 (2026-12-22)
+
+- SP 1.6.5: SLICE's LEN stops at the GRID's number of slices (`e1c153e`, 2026-12-22)
 
 ## 1.6.4 (2026-12-21)
 
 - SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5: pre-release fixes (`9499fc0`, 2026-12-21)
 - Changelogs: SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5 (`4af7bee`, 2026-12-21)
+- Changelogs: core 2.18.0 under its own version (`1c9c294`, 2026-12-21)
 
 ## 1.6.3 (2026-12-07)
 

@@ -7,6 +7,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 0.9.2.
 - Changelogs: core 2.17.2, MD 0.4.2/0.4.3, SY MnM 0.9.2 and the 2.17.1 work (`49338dc`, 2026-12-21)
 - Changelogs: core 2.18.0, Audio Recorder 1.6.0, Sample Manager 1.3.4 (HZFS v3) (`4f28775`, 2026-12-21)
 - Changelogs: SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5 (`4af7bee`, 2026-12-21)
+- Changelogs: core 2.18.0 under its own version (`1c9c294`, 2026-12-21)
 - MD 0.4.2, SY MnM 0.9.2: the subtype list takes 8 encoder steps a row; a TYPE past the last plays SAW (`a157d9d`, 2026-12-16)
 
 ## 0.9.1 (2026-12-15)

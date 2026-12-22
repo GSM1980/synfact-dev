@@ -1,12 +1,17 @@
 # Changelog: Audio Recorder
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.6.0.
+Generated from git history by `tools/changelog.py`. Latest version: 1.6.1.
+
+## 1.6.1 (2026-12-22)
+
+- Audio Recorder 1.6.1: the page keys do nothing while the Recorder is shown (`9536c63`, 2026-12-22)
 
 ## 1.6.0 (2026-12-21)
 
 - Core 2.18.0: HZFS catalogue version 3 (4 KiB units, runs) (`a07c62a`, 2026-12-21)
 - Changelogs: core 2.18.0, Audio Recorder 1.6.0, Sample Manager 1.3.4 (HZFS v3) (`4f28775`, 2026-12-21)
 - Changelogs: SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5 (`4af7bee`, 2026-12-21)
+- Changelogs: core 2.18.0 under its own version (`1c9c294`, 2026-12-21)
 
 ## 1.5.0 (2026-12-17)
 
