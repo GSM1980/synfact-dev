@@ -11,6 +11,7 @@
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_FM 1
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -268,7 +269,7 @@ static const double mdkit_sd_pitch[4] = { 14.500590089999303, 2.4796963378948127
 static void sd_build_controls(mdkit_efm_sd *s)
 {
     const float *k=s->clock.current;
-    s->op1_rate=mdkit_pitch_poly(mdkit_sd_pitch,3,md_efm_knob(k[MDKIT_EFM_SD_PTCH]));
+    s->op1_rate=md_note(mdkit_pitch_poly(mdkit_sd_pitch,3,md_efm_knob(k[MDKIT_EFM_SD_PTCH])),0x7fffffu);
     s->op1_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_SD_DEC]),70u);
     s->mod_rate=mdkit_affine(md_efm_knob(k[MDKIT_EFM_SD_MFRQ]),16u);
     if(s->mod_rate<0x10000u) s->mod_rate=0x10000u;
@@ -546,3 +547,10 @@ const mdkit_voice mdkit_voice_efm_sd = {
     sizeof(mdkit_efm_sd),
     mdkit_efm_sd_init, mdkit_efm_sd_set_control, mdkit_efm_sd_trigger, MD_ST_RENDER(mdkit_efm_sd_render), mdkit_efm_sd_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_efm_sd_retune(void *state)
+{
+    mdkit_efm_sd *s = state;
+    sd_build_controls(s);
+}

@@ -191,6 +191,13 @@ in addition to metadata, values, codecs, pages and dials.
 Chorus 1.3.8 adds the page reload (page key + NO): through the core's native page
 BEGIN/END and the FX decode notification, a reload of page 25 restores the saved
 settings; REVERB page 1, other page actions and failed decodes change nothing.
+Sample Manager 1.3.6: `test_st_manager.c` (regression `sample-manager`) checks that
+FUNC+YES on a folder or ".." starts no audition, and still does on a sample inside.
+Recorder 1.6.1: `test_st_recorder.c` (regression `recorder`) checks that the page
+keys are taken over the Recorder, its naming editor and its track popup, and stay
+native elsewhere, each release with its press.
+SP 1.6.5: `test_st_sampler_ui.c` (regression `sampler-ui`) stops SLICE's LEN at
+GRID slices for every GRID, and turns a higher LEN down from there.
 SP 1.6.4: `test_st_sampler_ui.c` (regression `sampler-ui`) stops SLICE's SLCE at
 GRID's last slice for every GRID, and turns a higher SLCE down from it.
 ARP 1.11.4: `test_st_arp_runtime.c` checks the RANGE labels -3..-1, 1..4.
@@ -519,6 +526,11 @@ python tests/test_st_fm_recipe.py --digitone Digitone_and_Digitone_Keys_OS1.44.s
 python -B tests/test_st_playhead_emu.py --bank <bank with playhead-st> --stock "$SYNTAKT_STOCK"   # Unicorn
 python tests/test_md_st.py        # the MD machine: $LLVM_MINGW_BIN; Unicorn step also $SGDK_BIN; EMAC step also $MD_CFBENCH (analog-emu's cfbench)
 ```
+
+`test_md_st.py` also runs `tests/md_st_note.c` (MD KIT 0.5.0): the note's pitch on
+every voice. C4 is the word itself, voices without PTCH do not move, a clear tone moves
+by the interval from the trigger and while it sounds, PI-RC and CC end where PTCH does,
+and a track's note leaves another track's voice alone.
 
 `test_md_st.py`'s EMAC steps also run md.c's TRX output stage
 (`tests/md_st_trx_out_bench.c`: linear resampling, half scale and the DC

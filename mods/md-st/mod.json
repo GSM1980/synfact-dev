@@ -1,6 +1,6 @@
 {
   "id": "md-st",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "license": "GPL-2.0-or-later",
   "title": "MD MACHINEDRUM",
   "category": "Synth",
@@ -108,7 +108,8 @@
         "audio/native/pi_metal_kernels.c",
         "audio/native/layout/metal-kernels-after.s",
         "audio/native/pi_quarter.c",
-        "audio/native/pi_play_clock.c"
+        "audio/native/pi_play_clock.c",
+        "audio/native/md_note.c"
       ]
     }
   }

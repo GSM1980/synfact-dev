@@ -11,6 +11,7 @@
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_FM 1
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -218,6 +219,7 @@ static void hh_build_slots(const float k[MDKIT_EFM_HH_CONTROLS],mdkit_efm_hh *s)
     s->op_a_pitch=mdkit_pitch_poly(mdkit_hh_pitch,3,md_efm_knob(k[MDKIT_EFM_HH_PTCH]));
 #endif
 
+    s->op_a_pitch=md_note(s->op_a_pitch,0x7fffffu);
     s->env_b_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_HH_DEC]),70u);
     s->op_a_mod_freq=mdkit_affine(md_efm_knob(k[MDKIT_EFM_HH_MFRQ]),16u);
     if(s->op_a_mod_freq<0x10000u) s->op_a_mod_freq=0x10000u;
@@ -507,3 +509,10 @@ const mdkit_voice mdkit_voice_efm_hh = {
     sizeof(mdkit_efm_hh),
     mdkit_efm_hh_init, mdkit_efm_hh_set_control, mdkit_efm_hh_trigger, MD_ST_RENDER(mdkit_efm_hh_render), mdkit_efm_hh_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_efm_hh_retune(void *state)
+{
+    mdkit_efm_hh *s = state;
+    hh_build_slots(s->clock.current, s);
+}

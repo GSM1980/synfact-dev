@@ -12,6 +12,7 @@
 #define MD_AP_MID 1
 #define MD_AP_SINE 1
 #define MD_AP_FLOOR 1
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -410,7 +411,7 @@ static void b2_controls(mdkit_trx_b2 *s)
     const float *k = s->clock.current;
     const unsigned dist = (unsigned)k[MDKIT_TRX_B2_DIST];
     const unsigned dirt = (unsigned)k[MDKIT_TRX_B2_DIRT];
-    s->pitch = b2_trx_b2_PTCH_cc128[(unsigned)k[MDKIT_TRX_B2_PTCH]];
+    s->pitch = md_note(b2_trx_b2_PTCH_cc128[(unsigned)k[MDKIT_TRX_B2_PTCH]], 0x3fffffu);
     s->ramp_amount = b2_trx_b2_RAMP_cc128[(unsigned)k[MDKIT_TRX_B2_RAMP]];
     s->decay = b2_trx_b2_DEC_cc128[(unsigned)k[MDKIT_TRX_B2_DEC]];
     s->hold_decay = b2_trx_b2_HOLD_cc128[(unsigned)k[MDKIT_TRX_B2_HOLD]];

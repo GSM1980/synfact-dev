@@ -25,6 +25,7 @@
 #endif
 #define MD_PD_WHOLE 1
 #define MD_PI_HALF 1
+#include "../native/md_note.h"
 #include "md-acc.h"
 #include "../native/pi_boot.h"
 #ifdef MD_ST_TABLES
@@ -3091,7 +3092,7 @@ static void mdkit_pi_sd_packet(const float k[8],uint32_t out[8]){
 #endif
 
 
-static void sd_controls(mdkit_pi_sd*s){mdkit_pi_sd_packet(s->clock.current,s->parameters);}
+static void sd_controls(mdkit_pi_sd*s){mdkit_pi_sd_packet(s->clock.current,s->parameters);s->parameters[0]=md_note(s->parameters[0],0x7fffffu);}
 static void sd_activate(mdkit_pi_sd*s){s->source_filter=s->feedback=s->feedback_previous=0;for(unsigned i=0;i<3;++i)s->delay_position[i]=s->delay_filter[i]=0;s->parameters[4]=s->parameters[5]=0x7ffcb9;s->noise_a=10;s->noise_b=1;mdkit_pi_sd_modal_clear_modes(&s->body);}
 static void sd_init(void*state){mdkit_pi_sd*s=state;
   /* Reset caller-owned storage, including clock and filter history. */
@@ -3157,3 +3158,10 @@ const mdkit_voice mdkit_voice_pi_sd={"PI-SD",65,7,names,sizeof(mdkit_pi_sd),sd_i
 #undef MD_PI_PCM
 
 #undef MD_PI_RENDER_BOUNDARY
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_pi_sd_retune(void *state)
+{
+    mdkit_pi_sd *s = state;
+    uint32_t p[8]; mdkit_pi_sd_packet(s->clock.current, p); s->parameters[0] = md_note(p[0], 0x7fffffu);
+}

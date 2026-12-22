@@ -15,7 +15,7 @@ On the host (--cc, default $LLVM_MINGW_BIN/x86_64-w64-mingw32-clang.exe):
      intentional reduced-rate PI changes use the measured MD 0.4 limits.
   5. md.c: resampling, TYPE at the note, no voice chosen, knobs, rest, track bounds;
      main.c: the one page, the voice list, the name box, the spare knobs hidden; the spare
-     knobs reach no voice
+     knobs reach no voice; the note's pitch on every voice (md_st_note.c)
 On the Syntakt's CPU, in Unicorn (--sgdk, default $SGDK_BIN; needs `unicorn`):
   6. the portable reference on the ColdFire CPU, without native kernels: the words
      match the host. Unicorn does not implement the Syntakt's EMAC semantics.
@@ -179,7 +179,7 @@ def host(cc, work, quick):
                              ref, port, work / 'tables.o', *NATIVE_SUPPORT, '-lm', '-o', exe])
                 return run([exe, '12' if quick else '60', '90'])
             exe = work / ('voice-%s.exe' % voice)
-            run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_check.c', ref, port, work / 'tables.o', '-o', exe])
+            run(flags + ['-DVOICE=' + voice, ROOT / 'tests' / 'md_st_voice_check.c', ref, port, work / 'tables.o', MOD / 'audio' / 'native' / 'md_note.c', '-o', exe])
             return run([exe, '12' if quick else '60', '0' if quick else '1'])
         step('%s against mdkit' % voice, exact)
 
@@ -245,6 +245,14 @@ def host(cc, work, quick):
             [*VOICE_SOURCES, *NATIVE_SUPPORT] + ['-o', exe])
         return run([exe])
     step('md.c: a voice ignores the knobs past its last control', spare)
+
+    def note():
+        exe = work / 'note.exe'
+        run(flags + ['-DMD_ST_TABLES', '-I', ROOT / 'elekloader' / 'sdk' / 'include', '-I', MOD / 'audio',
+                     ROOT / 'tests' / 'md_st_note.c', work / 'tables.o'] +
+            [*VOICE_SOURCES, *NATIVE_SUPPORT] + ['-o', exe])
+        return run([exe])
+    step('the note moves the voices with PTCH', note)
 
 
 def target(cc, sgdk, work, quick):

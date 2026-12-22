@@ -17,6 +17,7 @@
 #include "md-voices.h"
 #include "voices/md-native.h"
 #include "native/efm-rate.h"
+#include "native/md_note.h"
 
 /* The stock routines and memory this file uses; tests/md_st_glue_check.c
  * defines its own before including it. */
@@ -357,6 +358,10 @@ struct md_track {
     short near[4];                        /* the last four words read, rounded to 16 bits */
     int32_t block[32];                    /* the voice's current block */
     uint32_t at;                          /* next sample of block; 32: render one */
+    uint32_t pitch;                       /* the pitch these were made from (native/md_note.h) */
+    uint32_t ratio;
+    int32_t octaves;
+    uint32_t tuned;                       /* the ratio the voice's pitch words have */
     union md_voice_state state __attribute__((aligned(4)));
 };
 static struct md_track md_tracks[MD_TRACKS];
@@ -760,6 +765,12 @@ static void md_pull(struct md_track *s, short *x, uint32_t n, unsigned stride)
     uint32_t i, k;
     while (n) {
         if (s->at >= 32u) {
+            md_note_ratio = s->ratio; md_note_octaves = s->octaves;
+            if (s->ratio != s->tuned) {
+                void (*const retune)(void *) = md_voice_retune[s->loaded - 1u];
+                if (retune) retune(&s->state);
+                s->tuned = s->ratio;
+            }
             if (md_emac_status == 2) {
                 for (i = 0; i < 32; ++i) block[i] = 0;
             } else {
@@ -807,10 +818,11 @@ void md_update(uint32_t pitch, void *voice, const unsigned short *params)
     const unsigned short *ext;
     struct md_track *s;
     int t = md_track_of(voice);
-    (void)pitch;
     if (t < 0) return;
     md_pick_voices();
     s = md_tracks + t;
+    /* C4 is the voice's own PTCH; another pitch moves it (native/md_note.h) */
+    if (pitch != s->pitch || !s->ratio) { s->pitch = pitch; md_note_make(pitch, &s->ratio, &s->octaves); }
     trigger = v[0x38 / 4] != 0;
     ext = MD_EXTENDED(params);
     /* TYPE is a configuration control (main.c); past the last voice (an older Sound's "none
@@ -838,6 +850,7 @@ void md_update(uint32_t pitch, void *voice, const unsigned short *params)
         if (save_emac) md_emac_begin(&emac);
 #endif
         const mdkit_voice *d;
+        md_note_ratio = s->ratio; md_note_octaves = s->octaves;     /* an init or a trigger can make controls */
         if (!s->loaded || (trigger && s->loaded != s->type + 1u)) md_load(s, s->type);
         d = MD_VOICE(s->loaded - 1u);
         const uint32_t snap_efm = trigger && s->loaded >= 14u && s->loaded <= 21u;

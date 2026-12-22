@@ -12,6 +12,7 @@
 #define MD_AP_MID 1
 #define MD_AP_SINE 1
 #define MD_AP_FLOOR 1
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -500,7 +501,7 @@ static void trx_bd_md_trx_bd_init(void *state)
 static void trx_bd_bd_build_controls(mdkit_trx_bd *s)
 {
     uint32_t p[13];trx_bd_trx_bd_packet(s->clock.current,p);
-    s->dec=p[0];s->strt=p[1];s->ptch=p[2];s->ramp=p[3];s->rdec=p[4];
+    s->dec=p[0];s->strt=p[1];s->ptch=md_note(p[2],0xfffffu);s->ramp=p[3];s->rdec=p[4];
     for(unsigned i=0;i<5;++i)s->clip[i]=p[5+i];
     s->nois=p[10];s->spread=p[11];s->harm=p[12];
 }
@@ -820,3 +821,10 @@ const mdkit_voice mdkit_voice_trx_bd = {
     sizeof(mdkit_trx_bd),
     trx_bd_md_trx_bd_init, trx_bd_md_trx_bd_set_control, trx_bd_md_trx_bd_trigger, MD_ST_RENDER(trx_bd_md_trx_bd_render), mdkit_trx_bd_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_trx_bd_retune(void *state)
+{
+    mdkit_trx_bd *s = state;
+    uint32_t p[13]; trx_bd_trx_bd_packet(s->clock.current, p); s->ptch = md_note(p[2], 0xfffffu);
+}

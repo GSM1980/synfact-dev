@@ -15,6 +15,7 @@
 /* Synfact: the control clock in integers (tools/md_port.py, port_clock) */
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -521,7 +522,7 @@ static void trx_cb_clear_state(void *memory,unsigned bytes)
  while(bytes--)*cursor++=0;
 }
 static void trx_cb_cb_controls(mdkit_trx_cb*s)
-{uint32_t raw[8],p[64];for(unsigned i=0;i<8;++i)raw[i]=MD_CLK(s->clock.current)[i];trx_cb_cb_convert(raw,p);s->decay=p[0];s->bump_decay=p[1];for(unsigned i=0;i<2;++i){s->pitch[i]=p[2+i];s->gain[i]=p[4+i];s->clip[i]=p[6+i];s->filter_index[i]=p[8+i];}s->bump=p[10];}
+{uint32_t raw[8],p[64];for(unsigned i=0;i<8;++i)raw[i]=MD_CLK(s->clock.current)[i];trx_cb_cb_convert(raw,p);s->decay=p[0];s->bump_decay=p[1];for(unsigned i=0;i<2;++i){s->pitch[i]=md_note(p[2+i],0x7fffu);s->gain[i]=p[4+i];s->clip[i]=p[6+i];s->filter_index[i]=p[8+i];}s->bump=p[10];}
 
 static void trx_cb_cb_init(void*state)
 {mdkit_trx_cb*s=state;trx_cb_clear_state(s,sizeof*s);trx_cb_md_trx_events_init(&s->clock,&s->events);trx_cb_cb_controls(s);}
@@ -592,3 +593,10 @@ void md_st_trx_cb_render_words(void*state,int32_t *out,unsigned frames)
 static const char*const trx_cb_names[]={"PTCH","DEC","ENH","DAMP","TONE","BUMP"};
 const mdkit_voice mdkit_voice_trx_cb={"TRX-CB",21,6,trx_cb_names,sizeof(mdkit_trx_cb),trx_cb_cb_init,trx_cb_cb_set,trx_cb_cb_trigger,MD_ST_RENDER(trx_cb_cb_render), mdkit_trx_cb_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_trx_cb_retune(void *state)
+{
+    mdkit_trx_cb *s = state;
+    const uint32_t bump = s->bump; trx_cb_cb_controls(s); s->bump = bump;
+}

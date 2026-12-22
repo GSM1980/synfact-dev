@@ -26,6 +26,7 @@
 /* Synfact: the control clock in integers (tools/md_port.py, port_clock) */
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
+#include "../native/md_note.h"
 #include "md-acc.h"
 #include "../native/pi_boot.h"
 #ifdef MD_ST_TABLES
@@ -986,7 +987,7 @@ unsigned index=(MD_CLK(k)[6]>>10)+(MD_CLK(k)[5]>>9);out[7]=mdkit_pi_mt_size_damp
 }
 
 
-static void mt_controls(mdkit_pi_mt*s){mdkit_pi_mt_packet(s->clock.current,s->parameters);}
+static void mt_controls(mdkit_pi_mt*s){mdkit_pi_mt_packet(s->clock.current,s->parameters);s->parameters[0]=md_note(s->parameters[0],0x7fffffu);}
 static void mt_activate(mdkit_pi_mt*s){s->source_filter=s->feedback=s->feedback_previous=0;for(unsigned i=0;i<3;++i)s->delay_position[i]=s->delay_filter[i]=0;mdkit_pi_mt_modal_clear_modes(&s->body);}
 static void mt_init(void*state){mdkit_pi_mt*s=state;
   /* Reset caller-owned storage, including clock and filter history. */
@@ -1060,3 +1061,10 @@ const mdkit_voice mdkit_voice_pi_mt={"PI-MT",66,8,names,sizeof(mdkit_pi_mt),mt_i
 #undef MD_PI_PCM
 
 #undef MD_PI_RENDER_BOUNDARY
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_pi_mt_retune(void *state)
+{
+    mdkit_pi_mt *s = state;
+    uint32_t p[8]; mdkit_pi_mt_packet(s->clock.current, p); s->parameters[0] = md_note(p[0], 0x7fffffu);
+}

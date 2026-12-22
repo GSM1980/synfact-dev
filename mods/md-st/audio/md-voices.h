@@ -45,4 +45,28 @@ static const mdkit_voice *const md_voice[MD_VOICES]={&mdkit_voice_trx_bd,&mdkit_
 #define MD_BUDGET 123
 static const unsigned char md_voice_weight[MD_VOICES]={40,62,1,62,52,61,53,53,83,64,42,0,47,25,46,41,33,48,46,41,85,97,114,109,82,8,113,123,123,123};
 static void (*const md_voice_words[MD_VOICES])(void *,int32_t *,unsigned)={md_st_trx_bd_render_words,md_st_trx_sd_render_words,md_st_trx_xt_render_words,md_st_trx_cp_render_words,md_st_trx_rs_render_words,md_st_trx_cb_render_words,md_st_trx_ch_render_words,md_st_trx_oh_render_words,md_st_trx_cy_render_words,md_st_trx_ma_render_words,md_st_trx_cl_render_words,md_st_trx_xc_render_words,md_st_trx_b2_render_words,md_st_efm_bd_render_words,md_st_efm_sd_render_words,md_st_efm_xt_render_words,md_st_efm_cp_render_words,md_st_efm_rs_render_words,md_st_efm_cb_render_words,md_st_efm_hh_render_words,md_st_efm_cy_render_words,md_st_pi_bd_render_words,md_st_pi_sd_render_words,md_st_pi_mt_render_words,md_st_pi_ml_render_words,md_st_pi_ma_render_words,md_st_pi_rs_render_words,md_st_pi_rc_render_words,md_st_pi_cc_render_words,md_st_pi_hh_render_words};
+/* a voice's pitch words again (tools/md_port.py NOTE); 0: no PTCH, or made every block */
+void md_st_trx_bd_retune(void *state);
+void md_st_trx_xt_retune(void *state);
+void md_st_trx_rs_retune(void *state);
+void md_st_trx_cb_retune(void *state);
+void md_st_trx_cl_retune(void *state);
+void md_st_trx_xc_retune(void *state);
+void md_st_efm_bd_retune(void *state);
+void md_st_efm_sd_retune(void *state);
+void md_st_efm_xt_retune(void *state);
+void md_st_efm_cp_retune(void *state);
+void md_st_efm_rs_retune(void *state);
+void md_st_efm_cb_retune(void *state);
+void md_st_efm_hh_retune(void *state);
+void md_st_efm_cy_retune(void *state);
+void md_st_pi_bd_retune(void *state);
+void md_st_pi_sd_retune(void *state);
+void md_st_pi_mt_retune(void *state);
+void md_st_pi_ml_retune(void *state);
+void md_st_pi_rs_retune(void *state);
+void md_st_pi_rc_retune(void *state);
+void md_st_pi_cc_retune(void *state);
+void md_st_pi_hh_retune(void *state);
+static void (*const md_voice_retune[MD_VOICES])(void *)={md_st_trx_bd_retune,0,md_st_trx_xt_retune,0,md_st_trx_rs_retune,md_st_trx_cb_retune,0,0,0,0,md_st_trx_cl_retune,md_st_trx_xc_retune,0,md_st_efm_bd_retune,md_st_efm_sd_retune,md_st_efm_xt_retune,md_st_efm_cp_retune,md_st_efm_rs_retune,md_st_efm_cb_retune,md_st_efm_hh_retune,md_st_efm_cy_retune,md_st_pi_bd_retune,md_st_pi_sd_retune,md_st_pi_mt_retune,md_st_pi_ml_retune,0,md_st_pi_rs_retune,md_st_pi_rc_retune,md_st_pi_cc_retune,md_st_pi_hh_retune};
 #endif

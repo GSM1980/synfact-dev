@@ -1,5 +1,31 @@
 # MD MACHINEDRUM for Syntakt (prototype)
 
+## The note tunes the voices (0.5.0)
+
+Until 0.4.3 `md_update` ignored its pitch, as the Machinedrum has no notes: only PTCH
+tuned a voice. Trig NOTE, KEYBOARD mode, MIDI notes, ARP, POLY, Microtune and the pitch
+of Performance FX reach a machine through that argument, so none moved an MD voice.
+
+Now **C4 is the voice as its PTCH knob has it**, word for word as in 0.4.3, and another
+note moves it from there by the interval, also while it sounds. A pattern whose MD trigs
+are not on C4 sounds different from 0.4.3.
+
+- **How.** Each voice's oscillator steps are multiplied by 2^((pitch - 60) / 12) where
+  the voice makes them from its knobs (`audio/native/md_note.h`; the edits are in
+  `tools/md_port.py`, `NOTE`). `md.c` has them made again only when the pitch moves.
+- **What follows.** The 24 voices with PTCH. A second oscillator with a knob of its own
+  follows too (TRX-CL's TUNE, EFM-RS's SPTC). A TRX voice's sweep (RAMP, BUMP) keeps its
+  size in Hz, as when PTCH is turned, and so do fixed filters (TRX-CB, TRX-RS).
+- **What does not.** TRX-CP, CH, OH, CY, MA and PI-MA have no PTCH.
+- **Limits.** PI-RC, CC and HH are delay lines: they move only as far as PTCH does, an
+  octave each way from 64. The other PI voices stop at PTCH 127's end of the range
+  (an octave over 64), and a low PTCH with a low note is only near the interval.
+- **Cost** (analog-emu, one track, instructions a block): about 28 more with a held
+  pitch, any note. With the pitch moving every block 50 to 350 more for most voices,
+  about 700 for EFM-BD and PI-MT and 1,160 for PI-RS, the most.
+
+`tests/md_st_note.c` checks it. **Not checked on a unit.**
+
 ## The voice list's encoder takes 8 steps a voice (0.4.3)
 
 Until 0.4.2 the voice list moved one voice for every encoder event, whatever its
@@ -244,12 +270,9 @@ during testing. The historical voice weights and hardware readings are in [WORK.
   as in mdkit), and a note plays its knobs as they are from its first block, as the
   Machinedrum's sequencer gives a p-lock, or a Sound lock that brings another voice
   (`md_snap`).
-- **The note's pitch is not used.** `md_update` ignores its pitch argument and gives
-  the stock TwinShot update a fixed C4 (`60 << 16`). Trig NOTE, KEYBOARD mode, MIDI
-  note numbers and Microtune do not change an MD voice's pitch; it is set by the
-  voice's own knobs (PTCH and the like). A note still triggers the voice, so note
-  timing, ARP steps and POLY voice allocation still act. From the code; not checked
-  on a unit.
+- **The note tunes the voice from its PTCH (0.5.0).** C4 is the voice as PTCH has it;
+  see [the section above](#the-note-tunes-the-voices-050). The stock TwinShot update
+  still gets a fixed C4 (`60 << 16`): its reader is off.
 - **44.1 kHz.** Each voice runs at the Machinedrum's rate, block by block, and
   the track resamples to 48 kHz. Full-rate voices use Hermite or linear
   interpolation depending on the voice. The reduced-rate paths interpolate

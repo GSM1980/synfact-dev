@@ -26,6 +26,7 @@
 /* Synfact: the control clock in integers (tools/md_port.py, port_clock) */
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
+#include "../native/md_note.h"
 #include "md-acc.h"
 #include "../native/pi_boot.h"
 #ifdef MD_ST_TABLES
@@ -1055,7 +1056,7 @@ static void mdkit_pi_ml_packet(const float k[8],uint32_t out[7]){
 static void ml_controls(mdkit_pi_ml *s) {
   uint32_t p[7];
   mdkit_pi_ml_packet(s->clock.current, p);
-  s->pitch = p[0];
+  s->pitch = md_note(p[0], 0x7fffffu);
   s->decay = p[1];
   s->hardness = p[2];
   s->mode_spacing = p[3];
@@ -1221,3 +1222,10 @@ const mdkit_voice mdkit_voice_pi_ml = {
 };
 
 #undef MD_PI_RENDER_BOUNDARY
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_pi_ml_retune(void *state)
+{
+    mdkit_pi_ml *s = state;
+    uint32_t p[7]; mdkit_pi_ml_packet(s->clock.current, p); s->pitch = md_note(p[0], 0x7fffffu);
+}

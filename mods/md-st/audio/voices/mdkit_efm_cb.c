@@ -11,6 +11,7 @@
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_FM 1
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -218,6 +219,7 @@ static void cb_build_slots(const float k[MDKIT_EFM_CB_CONTROLS],mdkit_efm_cb *s)
     s->pitch_a=mdkit_pitch_poly(mdkit_cb_pitch,8,ptch);
 #endif
 
+    s->pitch_a=md_note(s->pitch_a,0x500000u);
     s->pitch_c=(s->pitch_a*379u)>>8;
     s->mod_freq=mdkit_affine(md_efm_knob(k[MDKIT_EFM_CB_MFRQ]),16u);
     if(s->mod_freq<0x10000u) s->mod_freq=0x10000u;
@@ -477,3 +479,10 @@ const mdkit_voice mdkit_voice_efm_cb = {
     sizeof(mdkit_efm_cb),
     mdkit_efm_cb_init, mdkit_efm_cb_set_control, mdkit_efm_cb_trigger, MD_ST_RENDER(mdkit_efm_cb_render), mdkit_efm_cb_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_efm_cb_retune(void *state)
+{
+    mdkit_efm_cb *s = state;
+    cb_build_slots(s->clock.current, s);
+}

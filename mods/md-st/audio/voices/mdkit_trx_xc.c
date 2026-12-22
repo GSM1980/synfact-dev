@@ -12,6 +12,7 @@
 /* Synfact: the control clock in integers (tools/md_port.py, port_clock) */
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -205,7 +206,7 @@ static uint32_t xc_sine(uint16_t index){return xc_local_sine(index);}
 static void xc_build_controls(mdkit_trx_xc *s, int full)
 {
     uint32_t packet[9];trx_xc_packet(s->clock.current,packet);
-    s->decay=packet[0];s->pitch=packet[1];s->ramp_amount=packet[2];
+    s->decay=packet[0];s->pitch=md_note(packet[1],0xfffffu);s->ramp_amount=packet[2];
     s->fold_upper=packet[3];s->fold_lower=packet[4];s->fold_step=packet[5];s->ramp_decay=packet[6];
     if(full){s->damp_seed=packet[7];s->amplitude=packet[7];s->attack_gain=packet[8];}
 }
@@ -426,3 +427,10 @@ const mdkit_voice mdkit_voice_trx_xc = {
     sizeof(mdkit_trx_xc),
     xc_trx_xc_init, xc_trx_xc_set_control, xc_trx_xc_trigger, MD_ST_RENDER(xc_trx_xc_render), mdkit_trx_xc_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_trx_xc_retune(void *state)
+{
+    mdkit_trx_xc *s = state;
+    uint32_t p[9]; trx_xc_packet(s->clock.current, p); s->pitch = md_note(p[1], 0xfffffu);
+}

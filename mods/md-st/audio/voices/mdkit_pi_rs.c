@@ -27,6 +27,7 @@
 /* Synfact: the control clock in integers (tools/md_port.py, port_clock) */
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
+#include "../native/md_note.h"
 #include "md-acc.h"
 #include "../native/pi_boot.h"
 #ifdef MD_ST_TABLES
@@ -2929,7 +2930,7 @@ static void mdkit_pi_rs_packet(const float k[8],uint32_t out[8]){
 }
 
 
-static void rs_controls(mdkit_pi_rs*s){mdkit_pi_rs_packet(s->clock.current,s->parameters);}
+static void rs_controls(mdkit_pi_rs*s){mdkit_pi_rs_packet(s->clock.current,s->parameters);s->parameters[0]=md_note(s->parameters[0],0x7fffffu);}
 static void rs_activate(mdkit_pi_rs*s){s->source_filter=s->feedback=s->feedback_previous=0;for(unsigned i=0;i<3;++i)s->delay_position[i]=s->delay_filter[i]=0;s->parameters[4]=s->parameters[5]=0x7ffcb9;s->noise_a=10;s->noise_b=1;mdkit_pi_rs_modal_clear_modes(&s->body);}
 static void rs_init(void*state){mdkit_pi_rs*s=state;
   /* Reset caller-owned storage, including clock and filter history. */
@@ -2996,3 +2997,10 @@ const mdkit_voice mdkit_voice_pi_rs={"PI-RS",69,6,names,sizeof(mdkit_pi_rs),rs_i
 #undef MD_PI_PCM
 
 #undef MD_PI_RENDER_BOUNDARY
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_pi_rs_retune(void *state)
+{
+    mdkit_pi_rs *s = state;
+    uint32_t p[8]; mdkit_pi_rs_packet(s->clock.current, p); s->parameters[0] = md_note(p[0], 0x7fffffu);
+}

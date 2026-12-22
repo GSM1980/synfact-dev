@@ -37,6 +37,10 @@ and writes audio/voices/ with these changes, each marked in the file:
    in several places (PI-SD and PI-RS hold one word table four times) are kept once in
    audio/md-tables.c under MD_ST_TABLES (share_arrays), in the narrowest type that holds
    their values when they are only read by index.
+9. NOTE: the words a voice's PTCH gives its oscillators go through md_note
+   (audio/native/md_note.h), which multiplies them by the note's pitch, and
+   md_st_<voice>_retune makes them again when the pitch moves. At C4 md_note returns the
+   word itself, so the comparisons with mdkit hold.
 
 The host compiler is $LLVM_MINGW_BIN/x86_64-w64-mingw32-clang.exe (docs/SYNTAKT-BUILD.md),
 or $MD_HOST_CC. tests/test_md_st.py checks every ported voice against mdkit word for word.
@@ -1013,7 +1017,7 @@ def manifest(order: list[str]) -> str:
 
 def apply_native_optimizations(files: dict[str, str]) -> None:
     """Apply the maintained ColdFire changes to the generated mdkit port."""
-    patch = HERE / 'md-native-optimizations.patch'
+    patch = (HERE / 'md-native-optimizations.patch').read_text(encoding='utf-8')     # LF, also from a CRLF checkout
     with tempfile.TemporaryDirectory(prefix='md-native-') as tmp:
         work = pathlib.Path(tmp)
         for name, text in files.items():
@@ -1021,9 +1025,98 @@ def apply_native_optimizations(files: dict[str, str]) -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding='utf-8', newline='\n')
         subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply',
-                        '--whitespace=nowarn', str(patch)], cwd=work, check=True)
+                        '--whitespace=nowarn', '-'], cwd=work, check=True, input=patch.encode('utf-8'))
         for name in files:
             files[name] = (work / name).read_text(encoding='utf-8')
+
+
+# Per voice (point 9): the edits that pass its pitch words through md_note, and the body of
+# md_st_<voice>_retune, which makes them again from the clock's current controls ('' where the
+# voice makes its controls every block). max keeps an oscillator under half the sample rate
+# (TRX) or its word positive (EFM, PI). Second oscillators the voice has a knob for (TRX-CL's
+# TUNE, EFM-RS's SPTC) follow the note too, so that the interval between them stays; EFM-HH's
+# TFRQ is a tremolo and does not. PI-RC, CC and HH's word is the length of their delay lines,
+# not a step: md_note_length divides it. TRX-CP, CH, OH, CY, MA and PI-MA have no PTCH: not here.
+PI_NOTE = 'uint32_t p[%d]; mdkit_%s_packet(s->clock.current, p); %s = md_note(p[0], 0x7fffffu);'
+
+
+def pi_parameters(tag: str) -> tuple:
+    call = 'mdkit_pi_%s_packet(s->clock.current,s->parameters);}' % tag
+    return ([(call, call[:-1] + 's->parameters[0]=md_note(s->parameters[0],0x7fffffu);}')],
+            PI_NOTE % (8, 'pi_' + tag, 's->parameters[0]'))
+
+
+def pi_metal_note(tag: str) -> tuple:
+    return ([('s->storage.state_words[i+1]=packet[i];}',
+              's->storage.state_words[i+1]=packet[i];s->storage.voice.pitch=md_note_length(packet[0]);}')],
+            'uint32_t p[9]; mdkit_pi_%s_packet(s->clock.current, p); s->storage.voice.pitch = md_note_length(p[0]);' % tag)
+
+
+NOTE = {
+    'trx_bd': ([('s->ptch=p[2];', 's->ptch=md_note(p[2],0xfffffu);')],
+               'uint32_t p[13]; trx_bd_trx_bd_packet(s->clock.current, p); s->ptch = md_note(p[2], 0xfffffu);'),
+    'trx_sd': ([('    s->pitch_b=((s->pitch_a>>6)*(0xb9+(raw[6]>>9)))>>1;\n',
+                 '    s->pitch_b=((s->pitch_a>>6)*(0xb9+(raw[6]>>9)))>>1;\n'
+                 '    s->pitch_a=md_note(s->pitch_a,0x7ffffu);s->pitch_b=md_note(s->pitch_b,0x7ffffu);\n')], ''),
+    'trx_xt': ([('s->pitch=packet[1];', 's->pitch=md_note(packet[1],0xfffffu);')],
+               'uint32_t p[9]; trx_xt_packet(s->clock.current, p); s->pitch = md_note(p[1], 0xfffffu);'),
+    'trx_xc': ([('s->pitch=packet[1];', 's->pitch=md_note(packet[1],0xfffffu);')],
+               'uint32_t p[9]; trx_xc_packet(s->clock.current, p); s->pitch = md_note(p[1], 0xfffffu);'),
+    'trx_rs': ([('s->pitch=p[1];', 's->pitch=md_note(p[1],0x7ffffu);')],
+               'uint32_t p[4]; trx_rs_trx_rs_packet(s->clock.current, p); s->pitch = md_note(p[1], 0x7ffffu);'),
+    'trx_cb': ([('s->pitch[i]=p[2+i];', 's->pitch[i]=md_note(p[2+i],0x7fffu);')],
+               'const uint32_t bump = s->bump; trx_cb_cb_controls(s); s->bump = bump;'),
+    'trx_cl': ([('s->pitch_a=p[2];s->pitch_b=p[3];', 's->pitch_a=md_note(p[2],0x7fffu);s->pitch_b=md_note(p[3],0x7fffu);')],
+               'uint32_t p[8]; trx_cl_trx_cl_packet(s->clock.current, p); '
+               's->pitch_a = md_note(p[2], 0x7fffu); s->pitch_b = md_note(p[3], 0x7fffu);'),
+    'trx_b2': ([('s->pitch = b2_trx_b2_PTCH_cc128[(unsigned)k[MDKIT_TRX_B2_PTCH]];',
+                 's->pitch = md_note(b2_trx_b2_PTCH_cc128[(unsigned)k[MDKIT_TRX_B2_PTCH]], 0x3fffffu);')], ''),
+    'efm_sd': ([('    s->op1_rate=mdkit_pitch_poly(mdkit_sd_pitch,3,md_efm_knob(k[MDKIT_EFM_SD_PTCH]));\n',
+                 '    s->op1_rate=md_note(mdkit_pitch_poly(mdkit_sd_pitch,3,md_efm_knob(k[MDKIT_EFM_SD_PTCH])),0x7fffffu);\n')],
+               'sd_build_controls(s);'),
+    'efm_xt': ([('    y[1] = xt_ptch(s, ptch);\n', '    y[1] = md_note(xt_ptch(s, ptch), 0x7fffffu);\n')],
+               's->slot[1] = md_note(xt_ptch(s, md_efm_knob(s->clock.current[MDKIT_EFM_XT_PTCH]) & 127u), 0x7fffffu);'),
+    'efm_cp': ([('\n    s->op1_decay=', '\n    s->op1_rate=md_note(s->op1_rate,0x7fffffu);\n    s->op1_decay=')],
+               'cp_build_controls(s);'),
+    'efm_rs': ([('\n    s->a_const=0x600000u;', '\n    s->a_rate=md_note(s->a_rate,0x7fffffu); s->b_rate=md_note(s->b_rate,0x7fffffu);\n'
+                 '    s->a_const=0x600000u;')], 'rs_build_controls(s);'),
+    'efm_cb': ([('\n    s->pitch_c=(s->pitch_a*379u)>>8;', '\n    s->pitch_a=md_note(s->pitch_a,0x500000u);\n    s->pitch_c=(s->pitch_a*379u)>>8;')],
+               'cb_build_slots(s->clock.current, s);'),
+    'efm_hh': ([('\n    s->env_b_decay=', '\n    s->op_a_pitch=md_note(s->op_a_pitch,0x7fffffu);\n    s->env_b_decay=')],
+               'hh_build_slots(s->clock.current, s);'),
+    # 691 base and (691 base >> 8) factor (up to 0x4380) stay in 32 bits
+    'efm_cy': ([('base=mdkit_pitch_poly(mdkit_cy_pitch,3,md_efm_knob(k[MDKIT_EFM_CY_PTCH]));',
+                 'base=md_note(mdkit_pitch_poly(mdkit_cy_pitch,3,md_efm_knob(k[MDKIT_EFM_CY_PTCH])),90000u);')],
+               'cy_build_controls(s);'),
+    'pi_bd': ([('  s->pitch = p[0];\n', '  s->pitch = md_note(p[0], 0x7fffffu);\n')], PI_NOTE % (6, 'pi_bd', 's->pitch')),
+    'pi_ml': ([('  s->pitch = p[0];\n', '  s->pitch = md_note(p[0], 0x7fffffu);\n')], PI_NOTE % (7, 'pi_ml', 's->pitch')),
+    'pi_sd': pi_parameters('sd'), 'pi_mt': pi_parameters('mt'), 'pi_rs': pi_parameters('rs'),
+    'pi_rc': pi_metal_note('rc'), 'pi_cc': pi_metal_note('cc'), 'pi_hh': pi_metal_note('hh'),
+}
+NOTE_HAND = ('efm_bd',)      # its md_st_efm_bd_retune is in audio/native/efm_bd.c
+
+
+def port_note(files: dict[str, str]) -> None:
+    """point 9 above, on the finished voices"""
+    for voice, (edits, retune) in NOTE.items():
+        name = 'audio/voices/mdkit_%s.c' % voice
+        text = files[name]
+        for old, new in edits:
+            if text.count(old) != 1: raise ValueError('%s: note text not once (%d): %s' % (voice, text.count(old), old[:60]))
+            text = text.replace(old, new)
+        include = '#include "md-acc.h"\n'
+        if include not in text: raise ValueError(voice + ': no md-acc.h')
+        text = text.replace(include, '#include "../native/md_note.h"\n' + include, 1)
+        if retune:
+            text = text.rstrip('\n') + ('\n\n/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */\n'
+                                        'void md_st_%s_retune(void *state)\n{\n    mdkit_%s *s = state;\n    %s\n}\n' % (voice, voice, retune))
+        files[name] = text
+    named = [v if v in NOTE_HAND or NOTE.get(v, ('', ''))[1] else None for v in VOICES]
+    head, _, tail = files['audio/md-voices.h'].rpartition('#endif')
+    files['audio/md-voices.h'] = (head + '/* a voice\'s pitch words again (tools/md_port.py NOTE); 0: no PTCH, or made every block */\n'
+                                  + ''.join('void md_st_%s_retune(void *state);\n' % v for v in named if v)
+                                  + 'static void (*const md_voice_retune[MD_VOICES])(void *)={'
+                                  + ','.join('md_st_%s_retune' % v if v else '0' for v in named) + '};\n#endif' + tail)
 
 
 ARRAY = re.compile(r'(?m)^static const (u?int(?:8|16|32)_t|unsigned char|unsigned short|unsigned|int) (\w+)\[(\d+)\]\s*=\s*\{([^{}]*)\};')
@@ -1121,6 +1214,7 @@ def generate() -> dict[str, str]:
                                              % (saved, shared_h) + tail)
     files['mod.json'] = manifest(order=list(VOICES))
     apply_native_optimizations(files)
+    port_note(files)
     return files
 
 
