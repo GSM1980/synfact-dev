@@ -1,6 +1,7 @@
 # FM TONE for Syntakt
 
-Desktop OS 1.42 release: **1.1.2**, based on remote main `f48f3ab`.
+Desktop OS 1.42 release: **1.1.3**: 1.1.2 with less AUDIO work and the same sound
+([below](#113-the-same-words-with-less-work)).
 Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).
 
 Current desktop target: **Syntakt OS 1.42 / core 2.0**. Rebuild this mod in a
@@ -107,6 +108,40 @@ The HARM approximation remains for steady controls without feedback. With
 feedback the native morph kernel prevents rounding from circulating through
 the feedback loop. This does not make the shipped x1 profile identical to
 Digitone x2, and no hardware CPU percentage has been measured.
+
+### 1.1.3: the same words with less work
+
+`operators.s` takes the place of the four x1 operator kernels, the x1 mixer and
+its output stage, bit for bit. dsp.s and audio.s send the engine's calls there;
+with the x2 byte set (tests only) each goes on to the imported code.
+
+- **Operators**: the modulation products of a gain that stays at 0, the ramps
+  with step 0 and the pointers and weights read again on every frame are gone.
+  Words a frame, one wave: 33 before, 23 to 35 now; two waves (HARM): 66
+  before, 36 to 50 now.
+- **Mixer and output** (x2, saturated) run in one loop.
+- **DSP_PITCH** runs when the pitch or a parameter has changed, or the voice was
+  installed again. It writes increments, ratios and key scaling from those alone.
+- **Control reads** compare two words at a time.
+
+The imported two-wave kernels do not ramp HARM's weights over a block: they test
+a store where a compare was meant, in the Digitone's own bytes. That stays.
+
+Eight tracks in the emulator, estimated AUDIO CPU, mean / worst block (the model
+errs by up to about 6 points):
+
+| Scene | 1.1.2 | 1.1.3 |
+|---|---:|---:|
+| Defaults | 52 / 62 % | 41 / 49 % |
+| ALGO 5, FDBK 64, MIX 64, LEV A/B 100 | 68 / 82 % | 48 / 57 % |
+| ALGO 5, HARM and DTUN off centre, no FDBK, MIX 64, LEV A/B 100 | 57 / 69 % | 47 / 60 % |
+
+On a unit (System info's A / APK), between an earlier bank and one with 1.1.3 and
+[Chain fast](../chain-fast-st/README.md), whose part is in the difference: defaults
+63 / 68 to 46 / 55, ALGO 5 with FDBK 64 76 / 84 to 53 / 63.
+
+`tests/test_st_fm_same.py --reference <revision>` is the check: each routine
+against the imported one, and the whole engine against another version.
 
 ## SYN page drawing cost (MAIN)
 

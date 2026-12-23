@@ -101,11 +101,3 @@
 .set WS_SCRATCH,0x8000e8a0
 .globl FM_CACHE
 .set FM_CACHE,fm_state+0x310c
-.globl FAST_40001298
-.set FAST_40001298,fm_kernels+0x4d4
-.globl FAST_40001410
-.set FAST_40001410,fm_kernels+0x874
-.globl FAST_400017FE
-.set FAST_400017FE,fm_kernels+0xbd0
-.globl FAST_40001950
-.set FAST_40001950,fm_kernels+0x1e4

@@ -1,12 +1,12 @@
 {
-  "id":"fm-tone-st","version":"1.1.2","device":"syntakt","os":"1.42",
+  "id":"fm-tone-st","version":"1.1.3","device":"syntakt","os":"1.42",
   "title":"SY FM DTONE","category":"Synth","author":"Synfact port","license":"GPL-2.0-or-later",
   "sources":["main.c","ui.c"],
   "smz":{
     "modules":["fm_tone_module"],
     "features":["machine-ui-v1"],
     "machines":[{"descriptor":"fm_tone","ui":"fm_tone_ui","update":"fm_update","render":"fm_render"}],
-    "audio":{"sources":["dsp.s","tables.s","audio.s","receive.c"]},
+    "audio":{"sources":["dsp.s","tables.s","audio.s","receive.c","operators.s"]},
     "donor":{"recipe":"digitone.json","sources":["dsp.s","tables.s","ui.c"]}
   }
 }
