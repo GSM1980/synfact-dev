@@ -4,6 +4,7 @@
  * Only the oscillator/its internal envelopes run here; native Syntakt AMP,
  * FLTR, modulation and effects remain downstream. 48 kHz, 2 x 16 samples.
  */
+#include <syntakt/audio-hot.h>
 #include "mono2k/voice.h"
 #include "mono2k/tables.h"
 #define M2K_SUB 16
@@ -96,6 +97,7 @@ static void dm_m2k_block(struct dm_m2k_voice *t,unsigned type,const uint16_t *p,
     default:for(unsigned i=0;i<M2K_SUB;i++)o[i]=0;break;
     }
 }
+ST_AUDIO_HOT(50,dm_m2k_render)
 void dm_m2k_render(struct dm_m2k_voice *v,unsigned type,const uint16_t *p,
                    int32_t pitch,int32_t previous_pitch,int16_t *out)
 {

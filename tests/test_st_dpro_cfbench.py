@@ -32,7 +32,7 @@ def main():
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     assert a.sgdk_bin, 'SGDK_BIN'
-    flags = DEVICE.toolchain['cflags'] + ['-fno-jump-tables', '-I', 'mods/digimono-st', f'-DDM_DPRO_OS={a.os_rate}'] + (['-DDM_DPRO_44K'] if a.k44 else [])
+    flags = DEVICE.toolchain['cflags'] + ['-fno-jump-tables', '-I', 'mods/digimono-st', '-I', 'elekloader/sdk/include', f'-DDM_DPRO_OS={a.os_rate}'] + (['-DDM_DPRO_44K'] if a.k44 else [])
 
     def run(args):
         return subprocess.run([str(x) for x in args], check=True, capture_output=True, text=True, cwd=ROOT)
@@ -53,7 +53,7 @@ def main():
         run([a.sgdk_bin / 'as.exe', '-mcpu=54415', f'mods/digimono-st/dpro/{name}.s', '-o', obj])
         objects.append(obj)
     script = a.out / 'image.ld'
-    script.write_text('SECTIONS { .image 0x40001000 : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
+    script.write_text('SECTIONS { .image 0x40001000 : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                       '*(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')
     exe, binary = (a.out / 'image.elf').resolve(), (a.out / 'image.bin').resolve()
     run([a.sgdk_bin / 'ld.exe', '-T', script.resolve(), *objects, '-o', exe])

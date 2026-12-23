@@ -17,7 +17,7 @@ def main():
     libs={}
     for name,extra in (('hq',['-DDM_FM_HQ']),('balanced',[])):
         dll=(a.out/(name+'.dll')).resolve()
-        subprocess.run([str(a.cc),'-O3','-shared','-I','mods/digimono-st',*extra,str(src),str(wrapper),'-o',str(dll)],cwd=ROOT,check=True)
+        subprocess.run([str(a.cc),'-O3','-shared','-I','mods/digimono-st','-I','elekloader/sdk/include',*extra,str(src),str(wrapper),'-o',str(dll)],cwd=ROOT,check=True)
         lib=ctypes.CDLL(str(dll));lib.voice_bytes.restype=ctypes.c_uint
         lib.dm_fm_init.argtypes=[ctypes.c_void_p];lib.dm_fm_trig.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_void_p]
         lib.dm_fm_half.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_void_p,ctypes.c_int32,ctypes.c_void_p];libs[name]=lib

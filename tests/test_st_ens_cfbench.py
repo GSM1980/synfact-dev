@@ -15,7 +15,7 @@ def main():
     p.add_argument('--sgdk-bin',type=Path,default=os.environ.get('SGDK_BIN'))
     p.add_argument('--out',type=Path,required=True)
     a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True);assert a.sgdk_bin
-    flags=DEVICE.toolchain['cflags']+['-fno-jump-tables','-I','mods/digimono-st']
+    flags=DEVICE.toolchain['cflags']+['-fno-jump-tables','-I','mods/digimono-st','-I','elekloader/sdk/include']
     def run(args):return subprocess.run([str(x) for x in args],check=True,capture_output=True,text=True,cwd=ROOT)
     names=('dm_m2k_init','dm_m2k_trig','dm_m2k_render','dm_ens_init','dm_ens_trig','dm_ens_render','dm_ens_chorus','dm_ens_mono','dm_ens_init_mono')
     objects=[]
@@ -27,7 +27,7 @@ def main():
     for s in ('mono2k/ens-voice.s','fmplus/ramped.s','fmplus/carrier.s','fmplus/feedback.s','dpro/decimate.s','dpro/interp.s'):
         obj=(a.out/(Path(s).stem+'.o')).resolve();run([a.sgdk_bin/'as.exe','-mcpu=54415','mods/digimono-st/'+s,'-o',obj]);objects.append(obj)
     script=a.out/'image.ld'
-    script.write_text('SECTIONS { .image 0x40001000 : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')
+    script.write_text('SECTIONS { .image 0x40001000 : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')
     exe,binary=(a.out/'image.elf').resolve(),(a.out/'image.bin').resolve()
     run([a.sgdk_bin/'ld.exe','-T',script.resolve(),*objects,'-o',exe])
     run([a.sgdk_bin/'objcopy.exe','-O','binary','-j','.image',exe,binary])

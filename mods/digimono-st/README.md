@@ -1,4 +1,7 @@
-# SY MnM 0.9.2
+# SY MnM 0.9.3
+
+0.9.3: the update and three small routines may run from the AUDIO CPU's internal
+SRAM ([SRAM code](../sram-code-st/README.md)). The same sound.
 
 ## The TYPE list's encoder takes 8 steps a TYPE (0.9.2)
 

@@ -14,7 +14,7 @@ def main():
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--hq',action='store_true',help='test the retained 2x reference instead of the shipped balanced backend');a=p.parse_args()
     a.out.mkdir(parents=True,exist_ok=True);assert a.sgdk_bin
-    flags=DEVICE.toolchain['cflags']+['-fno-jump-tables','-I','mods/digimono-st']
+    flags=DEVICE.toolchain['cflags']+['-fno-jump-tables','-I','mods/digimono-st','-I','elekloader/sdk/include']
     if a.hq:flags.append('-DDM_FM_HQ')
     def run(args):return subprocess.run([str(x) for x in args],check=True,capture_output=True,text=True)
     objects=[]
@@ -29,7 +29,7 @@ def main():
     if not a.hq:
         for name in ('ramped','carrier','feedback'):
             obj=a.out/(name+'.o');run([a.sgdk_bin/'as.exe','-mcpu=54415',f'mods/digimono-st/fmplus/{name}.s','-o',obj]);objects.append(obj)
-    script=a.out/'image.ld';script.write_text('SECTIONS { .image 0x40001000 : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')
+    script=a.out/'image.ld';script.write_text('SECTIONS { .image 0x40001000 : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')
     exe=a.out/'image.elf';binary=a.out/'image.bin'
     run([a.sgdk_bin/'ld.exe','-T',script,*objects,'-o',exe])
     run([a.sgdk_bin/'objcopy.exe','-O','binary','-j','.image',exe,binary])
