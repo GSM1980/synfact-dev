@@ -12,6 +12,7 @@
  * With PAN at 0 the grains are mono and the track costs no R pass, except to
  * finish a stereo tail.
  */
+#include <syntakt/audio-hot.h>
 #include <syntakt/machines.h>
 #include <syntakt/stereo.h>
 #include "engine.h"
@@ -133,6 +134,7 @@ static int grain_track_of(const void *voice)
     unsigned offset=(unsigned)voice-GR_TRACK_BASE;
     return offset<8u*0x708u && offset%0x708u==0?(int)(offset/0x708u):-1;
 }
+ST_AUDIO_HOT(42,grain_update)
 void grain_update(unsigned pitch,void *voice,const unsigned short *params)
 {
     unsigned *v=voice,i,trig,slot;

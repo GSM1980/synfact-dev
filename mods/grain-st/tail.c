@@ -8,7 +8,7 @@
  *     from the voice's +3d4 to +3d0 over the block, saturating;
  *   the native output ramp 400049f4: out = ramp x x, ramp moving from the
  *     voice's +18 to +8 (the second buffer is zero and adds nothing).
- * The two ramps are samplers-st's st_voice_gains2 (audio/voice-stereo.c),
+ * The two ramps are the ones of <syntakt/voice-gain.h>,
  * the natives' own EMAC operations in their order under the caller's MACSR;
  * the saturation is `add, sats` twice. The gained buffer is not written back:
  * nothing reads it after the output ramp. Call it after the native 40003d42

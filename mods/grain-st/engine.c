@@ -7,6 +7,7 @@
  * its window (raised-cosine ramps, FADE and SHAP) and its pan; the window is
  * evaluated at the block's ends and ramped linearly in between.
  */
+#include <syntakt/audio-hot.h>
 #include "engine.h"
 /* A profile build (audio.c, GR_PROFILE in grain-test.h) times the block's
  * parts; in every other build GR_PROF is nothing. */
@@ -54,6 +55,7 @@ static u32 exp2_q16(s32 x)
     u32 m=grain_exp2_table[k]+(((grain_exp2_table[k+1]-grain_exp2_table[k])*r)>>6);
     return i<=14?m>>(14-i):m<<(i-14);
 }
+ST_AUDIO_HOT(42,grain_step)
 grain_u32 grain_step(grain_s32 pitch8)
 {
     s32 d=pitch8-60*256;

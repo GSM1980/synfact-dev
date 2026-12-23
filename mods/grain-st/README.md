@@ -1,6 +1,6 @@
 # SP GRAIN (Syntakt)
 
-Version **0.1.0**, machine type **73**. Requires **core 2.8** (the tempo
+Version **0.1.1**, machine type **73**. Requires **core 2.8** (the tempo
 control); an older core refuses a bank with it. The grains on SYN 1 need
 **core 2.11** (display marks); on core 2.8 to 2.10 the page shows the sample
 and the playhead without them.
@@ -285,7 +285,8 @@ What made it cheaper:
   twice), the native gain ramp and the native output ramp, L and R together,
   instead of a C pass and two native calls a side; the same words, checked
   against the natives of the core's AUDIO image in analog-emu (2,000 cases,
-  four MACSR modes). It also replaces samplers-st's `st_voice_gains2`.
+  four MACSR modes). The mono form of the same ramps, for the other machines, is
+  `<syntakt/voice-gain.h>`.
 - **Each grain's block work** (its window, gains, slopes, direction and the
   test that its reads stay inside the sample) in one tight loop, with the
   segment-by-segment path of a grain at a sample's end in a function of its
