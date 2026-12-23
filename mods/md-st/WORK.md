@@ -2217,3 +2217,37 @@ lines 7.7 dB, refused. PI-RC, CC, HH limits raised to what the line fix measures
 (bands 20.5, 22.7; HH level 3.6); medians: RC 11.6 -> 10.2, CC 9.3 -> 9.4, HH 15.7 ->
 16.0 dB. Test bank: out/core-st-2.17.1-md042-pi2 (all regressions pass); device test
 of the PI changes pending.
+
+### MD 0.5.1: the dearest loops, exact (2026-12-22)
+
+Asked for: less AUDIO CPU, bit-exact. Reference: 0.5.0 (e7e0043).
+
+- **The EFM sine cut to a half, a quarter or a base with residuals: not done.** It is 804
+  of EFM-CY's 1,165 D misses a block (eight tracks), but a quarter still leaves 1,010
+  in all, and a base with 8-bit residuals 662 for about five more instructions a
+  lookup, which cost what they save. The words cannot be shortened: each is the
+  exactly rounded sine, but for three.
+- **EFM-CY** (`efm_cy_operator_run`): the compiled loop reloaded its constants, 25
+  instructions a sample; 19 now.
+- **TRX filters** (`trx-kernels.c`): the cascade 66 -> 37 words of code a sample. The
+  exact cascade (TRX-CP) tests the read's low five bits and corrects out of the loop.
+  TRX-CY's body is the high-pass in C and the shared low-pass on 16 words.
+- **TRX-RS** (`trx_rs_filter_run`): ACC1 and ACC2 keep the DSP's accumulators from bit 16
+  up; every term it adds is a multiple of 2^17. The low byte is read from ACCext01 with
+  the value in ACC0 and ACC1, as which half holds which is read differently by
+  analog-emu and by QEMU's model.
+- **PI-RC, CC, HH** (`md_mh_leak8`): 17 -> 9 instructions a pair of taps.
+- **Tried, no gain**: EFM-CB and HH with a loop an operator (-0.9 %, +0.7 %: the compiled
+  code is close to the least already); PI's output spans unrolled (+0.7 %).
+
+Checks: `tests/test_md_st_same.py` (30 voices, 2,400 blocks each of random notes and
+knobs); the filters old against new on 4,000 random blocks, half of them at full scale
+(41,000 limited words): 0 differ; with an error put in on purpose both report it.
+
+Eight equal tracks, full bank, points of AUDIO CPU estimated, 0.5.0 -> 0.5.1 (mean /
+worst block): RS 58.3/71.9 -> 48.3/59.0, MA 63.7/76.1 -> 56.8/68.2, CP 63.0/78.9 ->
+56.8/71.1, CY 66.9/84.7 -> 62.2/76.9, CB 59.6/66.6 -> 55.2/61.7, OH 49.1/58.6 ->
+44.7/54.9, CH 48.3/57.3 -> 45.1/54.4, CL 55.0/62.7 -> 52.6/58.2, SD 60.2/71.1 ->
+59.5/70.7, EFM-CY 72.3/81.0 -> 68.6/76.8, PI-CC 62.7/84.9 -> 60.9/83.0, HH 61.5/82.7 ->
+58.6/85.9, RC 60.9/82.9 -> 60.0/84.5. Unchanged code moved -3.6 to +1.3 in the mean and
+up to 4 in the worst block (PI-SD, RS, ML; EFM-CB) with its place in the bank.

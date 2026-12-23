@@ -13,6 +13,7 @@
  * after its tail. This keeps the synthesis state advancing during transport
  * stops and quiet passages.
  */
+#include <syntakt/audio-hot.h>
 #include <syntakt/machines.h>
 #include "md-voices.h"
 #include "voices/md-native.h"
@@ -32,6 +33,7 @@
  * reset both native readers when a note arrives. The remaining pitch
  * calculation takes the MAC state on entry exactly
  * as the first source does in the full native update. */
+ST_AUDIO_HOT(20,md_voice_update_native)
 static __attribute__((noinline)) void md_voice_update_native(uint32_t pitch, uint32_t *v,
                                                             const unsigned short *native)
 {
@@ -225,6 +227,7 @@ static __attribute__((noinline)) void md_voice_filter(int32_t *buffer, uint32_t 
 
 /* The regular two-pole filter and the flat native gain share the same
  * sample register. This path keeps the original fixed-point operations. */
+ST_AUDIO_HOT(20,md_efm_filter_gain)
 static __attribute__((noinline)) int md_efm_filter_gain(const int32_t *buffer, int32_t *out,
                                                        uint32_t *state, uint32_t *voice)
 {
@@ -568,6 +571,7 @@ static __attribute__((noinline)) void md_resample_linear(int32_t *out, const sho
  * a 1.5 kHz staircase that modulated the voice ~44 dB under its level,
  * heard as high artifacts on BD, SD, XT, XC and B2 (MD 0.4.2). The
  * standard two-ramp chain stays in use while a gain changes. */
+ST_AUDIO_HOT(50,md_trx_linear_out)
 static __attribute__((noinline)) void md_trx_linear_out(int32_t *out, const short *input,
                                                         const uint32_t *weights, uint32_t advance,
                                                         uint32_t *filter)
@@ -622,6 +626,7 @@ static __attribute__((noinline)) void md_resample_hermite(int32_t *out, const sh
 
 /* The four input words form two big-endian pairs. The ColdFire accepts
  * word-aligned longword reads, so either input parity uses the same taps. */
+ST_AUDIO_HOT(30,md_efm_resample_hermite)
 static __attribute__((noinline)) void md_efm_resample_hermite(int32_t *out, const short *input,
                                                             const short *weights, uint32_t advance)
 {
@@ -887,6 +892,7 @@ void md_update(uint32_t pitch, void *voice, const unsigned short *params)
 
 #if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
 #include "md-direct-rate.h"
+ST_AUDIO_HOT(40,md_render_endpoints)
 static __attribute__((noinline)) void md_render_endpoints(struct md_track *s, int32_t *out, unsigned stride)
 {
     const struct md_rate_step *row = (stride == 2u ? md_rate_2 : md_rate_4) + (s->phase >> 5);
@@ -923,6 +929,7 @@ static __attribute__((noinline)) void md_render_endpoints(struct md_track *s, in
 }
 #endif
 
+ST_AUDIO_HOT(42,md_render)
 void md_render(void *out, void *voice)
 {
     /* Each 32-frame callback adds 64/160 to the fractional phase.

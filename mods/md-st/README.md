@@ -1,5 +1,25 @@
 # MD MACHINEDRUM for Syntakt (prototype)
 
+## The same sound for less AUDIO CPU (0.5.1)
+
+The loops that cost most are rewritten; every voice plays the same words as 0.5.0.
+`tests/test_md_st_same.py` compares the two, one track a voice, in analog-emu.
+
+| voices | change | instructions a block, one track |
+|---|---|---|
+| TRX-RS | its filter's two accumulators are the EMAC's own | -27 % |
+| TRX-CP, MA, CB, CH, OH, CY, CL, SD | the shared filters in assembly (`audio/native/trx-kernels.c`) | -12 to -2 % |
+| EFM-CY | its operator loop in assembly | -6 % |
+| PI-RC, CC, HH | the coupling's tap loop | -4 % |
+
+The other 17 voices run the code they had. Estimated for eight equal tracks in the full
+bank (analog-emu's words and cache misses; the model is up to 6 points off): TRX-RS -10
+points of AUDIO, MA -7, CP -6, CY -5, CB and OH -4, EFM-CY -4, CH -3, CL -2. A voice whose
+code did not change moves by up to 4 points either way with where the bank puts it, so
+the 1 to 3 points of the PI metals are within that. On a unit (System info's A / APK), between an earlier
+bank and one with 0.5.1 and [Chain fast](../chain-fast-st/README.md), whose part is in the
+difference: eight TRX-RS 56 / 70 to 44 / 57.
+
 ## The note tunes the voices (0.5.0)
 
 Until 0.4.3 `md_update` ignored its pitch, as the Machinedrum has no notes: only PTCH

@@ -170,6 +170,27 @@ static __attribute__((noinline)) void md_mh_matrix(const uint32_t *input, int32_
 
 enum { MD_MH_RING_MASK = 255u, MD_MH_RING_MIRROR = 8u };
 
+/* Eight taps, two at a time: the loop md_pi_metal_coupling keeps in C below. The
+ * last tap leaked and the new one change registers, so that neither is moved. */
+static inline int32_t md_mh_leak8(int16_t *out, const md_mh_delay_cell *taps, int32_t previous, int32_t leak)
+{
+    int32_t first, second;
+    __asm__ (
+        ".rept 2\n\t"
+        "mvs.w (%[taps])+,%[first]\n\tmvs.w (%[taps])+,%[second]\n\t"
+        "move.w %[previous],(%[out])+\n\tmove.w %[first],(%[out])+\n\t"
+        "sub.l %[second],%[first]\n\tmuls.l %[leak],%[first]\n\tadd.l %[half],%[first]\n\t"
+        "asr.l %[shift],%[first]\n\tadd.l %[second],%[first]\n\t"
+        "mvs.w (%[taps])+,%[previous]\n\tmvs.w (%[taps])+,%[second]\n\t"
+        "move.w %[first],(%[out])+\n\tmove.w %[previous],(%[out])+\n\t"
+        "sub.l %[second],%[previous]\n\tmuls.l %[leak],%[previous]\n\tadd.l %[half],%[previous]\n\t"
+        "asr.l %[shift],%[previous]\n\tadd.l %[second],%[previous]\n\t.endr"
+        : [taps] "+&a" (taps), [out] "+&a" (out), [previous] "+&d" (previous),
+          [first] "=&d" (first), [second] "=&d" (second)
+        : [leak] "d" (leak), [half] "r" (4096), [shift] "d" (13) : "cc", "memory");
+    return previous;
+}
+
 void md_pi_metal_coupling(uint32_t pages[4], uint32_t history[4], uint32_t delay_words[1024],
                          const uint32_t *work, int32_t mix[16], const uint32_t coeff[8], unsigned type)
 {
@@ -212,12 +233,16 @@ void md_pi_metal_coupling(uint32_t pages[4], uint32_t history[4], uint32_t delay
             const md_mh_delay_cell *line = ring[lane];
             if (line) {
                 const md_mh_delay_cell *taps = line + ((read[lane] + pass) & masks[lane]);
+#if defined(__mcoldfire__) && !defined(MD_ST_NO_NATIVE)
+                previous = (int16_t)md_mh_leak8(v[lane], taps, previous, leak);
+#else
                 for (unsigned i = 0; i < 8; i += 2) {
                     const int32_t first = taps[i], second = taps[i + 1];
                     v[lane][i] = previous;
                     v[lane][i + 1] = (int16_t)first;
                     previous = (int16_t)(second + ((leak * (first - second) + 4096) >> 13));
                 }
+#endif
             } else {
                 for (unsigned i = 0; i < 8; ++i) {
                     v[lane][i] = previous;

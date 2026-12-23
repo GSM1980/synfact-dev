@@ -615,27 +615,27 @@ static void trx_cy_body(mdkit_trx_cy *s, uint32_t *w)
     int32_t older=md_s(h[0]), prior=md_s(h[1]);
     int32_t first0=md_s(h[2]), first1=md_s(h[3]);
     int32_t second0=MD_EX(h[4]), second1=MD_EX(h[5]);
-    int32_t lp0=MD_EX(l[0]), lp1=MD_EX(l[1]);
-    int32_t out0=MD_EX(l[2]), out1=MD_EX(l[3]);
-    int32_t previous=out1>>8;
-    for (unsigned i=0; i<32; i+=2) {
-        const int32_t input=(md_s(w[96+i])+md_s(w[97+i]))>>1;
+    int32_t previous=md_s(l[3]);
+    uint32_t half[16];
+    /* The body runs at half the rate: its high-pass, then the low-pass every
+     * TRX metal uses, on 16 words. Each loop's values stay in registers. */
+    for (unsigned i=0; i<16; ++i) {
+        const int32_t input=(md_s(w[96+2*i])+md_s(w[97+2*i]))>>1;
         const int32_t first=md_trx_sat(md_ar3s(hp.b,MD_EX(first0),hp.a,MD_EX(first1),hp.gain,MD_EY(input-2*prior+older)) >> 5);
         older=prior; prior=input;
         const int32_t filtered=md_trx_sat(md_ar3s(hp.b,second0,hp.a,second1,hp.gain,MD_EY(first-2*first1+first0)) >> 5);
         first0=first1; first1=first; second0=second1; second1=MD_EX(filtered);
-        const int32_t low=md_trx_sat(md_ar3s(lp.b,lp0,lp.a,lp1,lp.gain,second1) >> 5);
-        lp0=lp1; lp1=MD_EX(low);
-        const int32_t next=md_trx_sat(md_ar3s(lp.b,out0,lp.a,out1,lp.gain,lp1) >> 5);
-        out0=out1; out1=MD_EX(next);
-        w[38+i]=md_w24((previous+next)>>1); w[39+i]=md_w24(next);
+        half[i]=md_w24(filtered);
+    }
+    md_trx_lowpass_run(half,l,lp.b,lp.a,lp.gain,half+16);
+    for (unsigned i=0; i<16; ++i) {
+        const int32_t next=md_s(half[i]);
+        w[38+2*i]=md_w24((previous+next)>>1); w[39+2*i]=half[i];
         previous=next;
     }
     h[0]=md_w24(older); h[1]=md_w24(prior);
     h[2]=md_w24(first0); h[3]=md_w24(first1);
     h[4]=(uint32_t)second0>>8; h[5]=(uint32_t)second1>>8;
-    l[0]=(uint32_t)lp0>>8; l[1]=(uint32_t)lp1>>8;
-    l[2]=(uint32_t)out0>>8; l[3]=(uint32_t)out1>>8;
 }
 #endif
 #include "../native/trx-workspace.h"

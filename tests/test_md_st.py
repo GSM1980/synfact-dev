@@ -276,7 +276,7 @@ def target(cc, sgdk, work, quick):
                 run([tool('gcc')] + cflags + ['-DVOICE=' + voice, '-I', MOD / 'audio', '-I', MOD, '-c', src, '-o', o], env=env)
                 objs.append(o)
             base = 0x40100000
-            (work / 'bench.ld').write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
+            (work / 'bench.ld').write_text('SECTIONS { .image 0x%x : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                                            '*(.bss*) *(COMMON) . = ALIGN(16); } /DISCARD/ : { *(.comment) } }\n' % base)
             elf_, bin_ = work / ('t-%s.elf' % voice), work / ('t-%s.bin' % voice)
             run([tool('ld'), '--no-warn-rwx-segments', '-T', work / 'bench.ld', '-o', elf_] + objs, env=env)
@@ -362,7 +362,7 @@ def analog(cc, sgdk, cfbench, work, quick):
     cflags = DEVICE.toolchain['cflags'] + ['-fno-jump-tables']
     blocks, base = (60 if quick else 200), 0x40100000
     ld = work / 'cf.ld'
-    ld.write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
+    ld.write_text('SECTIONS { .image 0x%x : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                   '*(.bss*) *(COMMON) . = ALIGN(16); } /DISCARD/ : { *(.comment) } }\n' % base)
 
     def objects(prefix, sources, defines=()):
