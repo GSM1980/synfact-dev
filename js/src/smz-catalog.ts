@@ -37,7 +37,7 @@ async function build(catalogBytes:Uint8Array, catalogHash:string, selected:strin
   }else if(requireApproval&&approved.length!==1)throw Error('This SMZ combination has not been validated')
   const files=donor instanceof Uint8Array?[donor]:(donor??[])
   const donorKey=files.map(raw=>sha(raw)).sort().join(',')
-  const spec:SmzBankSpec={main:[],audio:[],machines:[],modules:[],samplePool:false,modInfo:[],audioInits:[]}
+  const spec:SmzBankSpec={main:[],audio:[],machines:[],modules:[],samplePool:false,modInfo:[],audioInits:[],audioWindows:[]}
   for(const pin of c.modules.filter((p:any)=>selected.includes(p.id))){
     const raw=await fetch(pin.file)
     if(sha(raw)!==pin.sha256)throw Error(`${pin.file}: SMZ artifact hash mismatch`)
@@ -46,7 +46,8 @@ async function build(catalogBytes:Uint8Array, catalogHash:string, selected:strin
     if(!item){
       item=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw))
       if(item.id!==pin.id||typeof item.version!=='string'||!Array.isArray(item.main)||!Array.isArray(item.audio)||!Array.isArray(item.machines)||
-        !Array.isArray(item.modules)||typeof item.samplePool!=='boolean'||(item.audioInit!==undefined&&typeof item.audioInit!=='string'))throw Error('Invalid SMZ artifact')
+        !Array.isArray(item.modules)||typeof item.samplePool!=='boolean'||(item.audioInit!==undefined&&typeof item.audioInit!=='string')||
+        (item.audioWindows!==undefined&&(item.audioInit===undefined||!Array.isArray(item.audioWindows)||!item.audioWindows.length||item.audioWindows.some((w:any)=>!Array.isArray(w)||w.length!==2))))throw Error('Invalid SMZ artifact')
       for(const obj of [...item.main,...item.audio]){
         if(!Array.isArray(obj.sections)||!Array.isArray(obj.symbols)||!Array.isArray(obj.relocations))throw Error('Invalid SMZ object')
         for(const s of obj.sections){if(typeof s.data!=='string'||!/^(?:[0-9a-f]{2})*$/.test(s.data))throw Error('Invalid SMZ section bytes');s.data=fromHex(s.data)}
@@ -70,6 +71,10 @@ async function build(catalogBytes:Uint8Array, catalogHash:string, selected:strin
     spec.modInfo!.push([item.id,item.version])
     spec.samplePool ||= item.samplePool
     if(item.audioInit!==undefined)spec.audioInits!.push(item.audioInit)
+    if(item.audioWindows!==undefined){
+      if(spec.audioWindows!.length)throw Error('Only one mod may offer AUDIO SRAM windows')
+      spec.audioWindows=item.audioWindows
+    }
   }
   const data=buildSmzBank(spec)
   const digest=sha(data)

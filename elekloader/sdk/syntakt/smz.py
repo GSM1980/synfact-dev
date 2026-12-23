@@ -31,6 +31,34 @@ STORED_PARAMS=28
 def align(n,a=16):return (n+a-1)&-a
 def be32(*words):return struct.pack('>'+str(len(words))+'I',*words)
 
+HOT=re.compile(r'\.hot\.(\d\d)\.\w[\w.]*')
+def hot_windows(config):
+    """audio.windows of a module: [["0x8000a890", bytes], ...], AUDIO SRAM it has freed."""
+    windows=[(int(at,16),size) for at,size in config];end=0x80000000
+    for at,size in sorted(windows):
+        if at&15 or size&3 or size<=0 or at<end or at+size>0x80010000:raise ValueError('invalid AUDIO SRAM window')
+        end=at+size
+    if not windows:raise ValueError('invalid AUDIO SRAM window')
+    return windows
+
+def place_hot(objects,windows):
+    """Fill the windows with the objects' .hot.NN.name sections: by priority, then
+    link order, each in the first window it fits. The rest stay in DDR."""
+    found=[]
+    for k,path in enumerate(objects):
+        for sec in elf.Elf.load(path).sections:
+            if sec.name.startswith('.hot') and sec.size:
+                match=HOT.fullmatch(sec.name)
+                if not match:raise ValueError('hot sections are named .hot.NN.name: '+sec.name)
+                found.append((int(match[1]),k,sec.idx,sec))
+    used=[0]*len(windows);placed=[[] for _ in windows]
+    for _,k,_,sec in sorted(found,key=lambda f:f[:3]):
+        for w,(_,size) in enumerate(windows):
+            at=align(used[w],max(4,sec.align))
+            if sec.align<=16 and at+align(sec.size,4)<=size:
+                placed[w].append((k,sec.name));used[w]=at+align(sec.size,4);break
+    return placed
+
 def service_modules(directories):
     """Include internal bank services once, before their consumers."""
     ordered=[];seen=set();visiting=set()
@@ -125,7 +153,7 @@ def build(directories,stock_path=None,output=None,module_directories=()):
         stock,dev,release=formats.load(stock_path)
         if dev.key!='syntakt' or release.version!='1.42':raise ValueError('requires Syntakt OS 1.42')
     prefix=os.environ.get('ELEKLOADER_CROSS',dev.toolchain['prefix'])
-    descriptors=[];uis=[];modules=[];main_objs=[];audio_objs=[];audio_exports=[];types=set();features=0;inputs={};audits={};mod_records=[];audio_inits=[]
+    descriptors=[];uis=[];modules=[];main_objs=[];audio_objs=[];audio_exports=[];types=set();features=0;inputs={};audits={};mod_records=[];audio_inits=[];windows=[]
     api_header=Path(sdk.INCLUDE)/'syntakt/machines.h'
     inputs[str(api_header)]=hashlib.sha256(api_header.read_bytes()).hexdigest()
     modules_header=Path(sdk.INCLUDE)/'syntakt/modules.h'
@@ -146,6 +174,9 @@ def build(directories,stock_path=None,output=None,module_directories=()):
         if 'sample-pool-v1' in requested:features|=1
         if 'machine-ui-v1' in requested:features|=2
         if audio.get('init'):audio_inits.append(audio['init'])
+        if 'windows' in audio:
+            if windows or not audio.get('init'):raise ValueError('one module, with an initializer, may offer AUDIO SRAM windows')
+            windows=hot_windows(audio['windows'])
         if is_module:modules.append(config['descriptor']);features|=4;entries=[]
         else:
             entries=config.get('machines') or [dict(descriptor=config['descriptor'],update=audio['update'],render=audio['render'])]
@@ -171,7 +202,8 @@ def build(directories,stock_path=None,output=None,module_directories=()):
             e=elf.Elf.load(obj)
             for sec in e.sections:
                 if sec.flags&4 and sec.size:
-                    if sec.name not in ('.text','.run'):raise ValueError('unexpected executable machine section')
+                    if sec.name not in ('.text','.run') and not (side=='audio' and HOT.fullmatch(sec.name)):
+                        raise ValueError('unexpected executable machine section')
                     audits[str(obj)+':'+sec.name]=audit(sec.data)
             (main_objs if side=='main' else audio_objs).append(str(obj))
     n=len(descriptors)
@@ -219,9 +251,15 @@ def build(directories,stock_path=None,output=None,module_directories=()):
         image[dst:dst+16]=image[at:at+16]
         rels += [dst+(r-at) for r in list(rels) if at<=r<at+16]
     audio_script=work/'audio.ld';code_start=AUDIO+16+16*n+384
-    audio_script.write_text('SECTIONS { .image 0x%x : { *(.text) *(.rodata*) *(.data*) '
-        'BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) . = ALIGN(16); } '
-        '/DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n'%code_start)
+    # SRAM windows: linked where they run, loaded after the image (SMZ4.md).
+    placed=place_hot(audio_objs,windows) if windows else []
+    hot=''.join('.hot%d 0x%x : { %s . = ALIGN(4); } =0x4e714e71 '%(w,windows[w][0],
+        ' '.join('*%s(%s) . = ALIGN(4);'%(Path(audio_objs[k]).name,name) for k,name in sections))
+        for w,sections in enumerate(placed) if sections)
+    audio_script.write_text('SECTIONS { '+hot+'.image 0x%x : { *(.text) *(.hot*) *(.rodata*) *(.data*) '
+        'BYTE(0) . = ALIGN(4); *(.bss*) *(COMMON) . = ALIGN(16); } '%code_start+
+        ('st_hot_windows = ADDR(.image) + SIZEOF(.image); ' if windows else '')+
+        '/DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')
     audio_exe=work/'audio.elf';audio_raw=work/'audio.bin'
     code=b'';asym={}
     if audio_objs:
@@ -230,6 +268,22 @@ def build(directories,stock_path=None,output=None,module_directories=()):
         ae=elf.Elf.load(audio_exe);asym={s.name:s.value for s in ae.symbols if s.name}
         audits['linked_AUDIO']=audit_functions(ae,'.image',code_start)
         code=audio_raw.read_bytes()
+        if windows:
+            for w,sections in enumerate(placed):
+                if not sections:continue
+                raw_hot=work/('hot%d.bin'%w)
+                sdk.run([prefix+'objcopy','-O','binary','-j','.hot%d'%w,str(audio_exe),str(raw_hot)])
+                audits['linked_AUDIO_SRAM%d'%w]=audit_functions(ae,'.hot%d'%w,windows[w][0])
+                data=raw_hot.read_bytes()
+                if len(data)>windows[w][1] or len(data)&3:raise ValueError('AUDIO SRAM window overflow')
+                code+=be32(windows[w][0],len(data))+data
+            code+=be32(0)
+            # The core takes entries inside the bank's code only: a jump to those in SRAM.
+            code+=bytes(-(code_start+len(code))%16);jumps={}
+            for name in dict.fromkeys(n for pair in audio_exports for n in pair):
+                if not code_start<=asym[name]<code_start+len(code):
+                    jumps[name]=code_start+len(code);code+=struct.pack('>HIH',0x4ef9,asym[name],0x4e71)
+            asym.update(jumps)
     size=code_start-AUDIO+len(code)
     entries=b''.join(be32(t,asym[u],asym[r],0) for t,(u,r) in zip(machine_types,audio_exports))
     # Core 2.19: the modules' AUDIO initializers, a zero-terminated list after
@@ -249,6 +303,7 @@ def build(directories,stock_path=None,output=None,module_directories=()):
     output.write_bytes(data)
     report={'abi':hex(ABI),'machines':machine_types,'bytes':len(data),'main_bytes':len(image),
             'audio_bytes':size,'relocations':len(rels),'control_positions':32,'stored_controls':28,
+            'audio_sram':[{'at':hex(at),'size':size,'sections':[name for _,name in placed[w]]} for w,(at,size) in enumerate(windows)],
             'features':features,'modules':modules,'optimization':'-O3','cpu':'54415','cflags':dev.toolchain['cflags'],
             'source_sha256':inputs,'instruction_audits':audits,
             'firmware_required':False,'sha256':hashlib.sha256(data).hexdigest()}

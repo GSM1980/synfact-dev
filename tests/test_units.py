@@ -1068,6 +1068,38 @@ def test_subtype_module_has_only_the_declared_ui_events():
         else:raise AssertionError('accepted a selector without its pickers pinned')
 
 
+def test_smz_audio_sram_windows():
+    """audio.windows (SMZ4.md): aligned, inside the AUDIO SRAM, apart; .hot.NN.name sections
+    go in by priority, then link order, each in the first window with room, the rest nowhere."""
+    from types import SimpleNamespace as N
+    from elekloader.sdk.syntakt import smz
+    assert smz.hot_windows([['0x80000200', 16], ['0x80000100', 32]]) == [(0x80000200, 16), (0x80000100, 32)]
+    for bad in ([], [['0x80000104', 32]], [['0x80000100', 30]], [['0x80000100', 0]], [['0x7ffffff0', 32]],
+                [['0x8000fff0', 32]], [['0x80000100', 32], ['0x80000110', 32]]):
+        try:
+            smz.hot_windows(bad)
+        except ValueError:
+            continue
+        raise AssertionError('accepted %r' % (bad,))
+    sec = lambda i, name, size, align=2: N(idx=i, name=name, size=size, align=align)
+    files = {'a': [sec(1, '.text', 99), sec(2, '.hot.20.late', 10), sec(3, '.hot.10.big', 24)],
+             'b': [sec(1, '.hot.10.other', 8), sec(2, '.hot.30.none', 32), sec(3, '.hot.40.wide', 4, 32)]}
+    real = smz.elf.Elf.load
+    smz.elf.Elf.load = lambda path: N(sections=files[path])
+    try:
+        placed = smz.place_hot(['a', 'b'], [(0x80000100, 32), (0x80000200, 16)])
+        assert placed == [[(0, '.hot.10.big'), (1, '.hot.10.other')], [(0, '.hot.20.late')]]
+        files['a'].append(sec(4, '.hot.big', 4))
+        try:
+            smz.place_hot(['a', 'b'], [(0x80000100, 32)])
+        except ValueError as error:
+            assert '.hot.big' in str(error)
+        else:
+            raise AssertionError('accepted a hot section without a priority')
+    finally:
+        smz.elf.Elf.load = real
+
+
 def test_smz_builder_lists_a_shared_module_once():
     import inspect
     from elekloader.sdk.syntakt import smz

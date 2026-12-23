@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from elekloader.sdk.elf import Elf
 from elekloader.sdk.syntakt import donor
-from elekloader.sdk.syntakt.smz import service_modules
+from elekloader.sdk.syntakt.smz import hot_windows, service_modules
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -100,6 +100,7 @@ def main():
               'machines':machines,'modules':[cfg['descriptor']] if module else cfg.get('modules',[]),
               'samplePool':'sample-pool-v1' in cfg.get('features',[])}
         if audio.get('init'):item['audioInit']=audio['init']
+        if 'windows' in audio:item['audioWindows']=hot_windows(audio['windows'])
         if recipe:
             if seen_symbols!=set(recipe.get('symbol_copies',{})):raise ValueError('A required donor symbol was not exported')
             item['donor']=dict(donor.spec(recipe),fills=donor_fills);schema=max(schema,3 if recipe.get('schema',1)==2 else 2)

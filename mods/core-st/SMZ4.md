@@ -177,6 +177,33 @@ and calls it for whatever it does not handle. It must not wait or use storage.
 An older core does not call the list. The module's MAIN initializer must check
 `host->version >= 31` and return nonzero below it.
 
+## AUDIO SRAM windows (core 2.19)
+
+One module of a bank, with an AUDIO initializer, may offer AUDIO SRAM that it
+has freed:
+
+```json
+"audio": {"sources": ["audio.c"], "init": "my_audio_init",
+  "windows": [["0x8000a080", 10248], ["0x800040b0", 2352], ["0x8000d890", 4104]]}
+```
+
+Addresses are 16-aligned, sizes a multiple of 4, and windows do not overlap.
+The builder fills them with the sections `.hot.NN.name` of every AUDIO source of
+the bank (`ST_AUDIO_HOT(NN,name)` in `<syntakt/audio-hot.h>`): by `NN`, two
+digits, the lowest first, then in link order, each in the first window with
+room. Sections that do not fit, and all of them when no module offers windows,
+are linked in DDR after `.text`. Code in a window is linked at its SRAM address.
+
+Its bytes follow the AUDIO image, at the symbol `st_hot_windows`:
+`{address, bytes, data...}` for each window that is not empty, then a zero word.
+The module's initializer copies them there and drops the instruction cache. After
+the list come `jmp` instructions, 8 bytes each, for the machines' `update` and
+`render` that were placed in SRAM: the core only takes entries inside the bank's
+own code. Initializers run in bank order, so one that comes earlier must not
+call hot code. The report's `audio_sram` lists the result. The core does not
+know about any of this; `js/src/smz-bank.ts` writes the same bytes.
+`mods/sram-code-st` is the module that offers the windows.
+
 ## MAIN/AUDIO transport
 
 The complete bank is validated and resident in MAIN before native project and
