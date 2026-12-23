@@ -32,6 +32,5 @@ void sp_update(sp_u32 kind,sp_u32 pitch,void *voice,const unsigned short *params
 void sp_render(void *out,void *voice);
 sp_u32 sp_stereo_wanted(const sp_s32 *l,const sp_s32 *r,const sp_s32 *pcm_l,const sp_s32 *pcm_r,sp_u32 trig,sp_u32 *heard);
 /* voice-stereo.c: the native voice tail on L and R (target only) */
-void st_voice_filter2(sp_s32 *l,sp_s32 *r,sp_u32 *filter_l,sp_u32 *filter_r);
-void st_voice_gains2(sp_s32 *l,sp_s32 *r,sp_s32 *out_l,sp_s32 *out_r,void *voice);
+void st_voice_tail(const sp_s32 *l,const sp_s32 *r,sp_s32 *out_l,sp_s32 *out_r,sp_u32 *voice,sp_u32 *filter_r);
 #endif

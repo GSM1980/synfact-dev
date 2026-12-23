@@ -66,7 +66,7 @@ def build(audio, work):
              str(ROOT / 'elekloader/sdk/include'), '-c', str(src), '-o', str(obj)])
         objs.append(str(obj))
     script = work / 'image.ld'
-    script.write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) } '
+    script.write_text('SECTIONS { .image 0x%x : { *(.text* .hot*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) } '
                       '/DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n' % BASE)
     exe = work / 'image.elf'
     run([prefix + 'ld', '-T', str(script), '-o', str(exe), *objs])

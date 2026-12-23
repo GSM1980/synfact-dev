@@ -74,7 +74,7 @@ def build(source, work):
                     '-o', str(obj)], check=True)
     objs.append(str(obj))
     script = work / 'engine.ld'
-    script.write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) } '
+    script.write_text('SECTIONS { .image 0x%x : { *(.text* .hot*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) } '
                       '/DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n' % BASE)
     exe = work / 'engine.elf'
     subprocess.run([prefix + 'ld', '-T', str(script), '-o', str(exe), *objs], check=True)

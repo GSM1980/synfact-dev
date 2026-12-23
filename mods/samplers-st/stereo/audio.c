@@ -26,12 +26,24 @@
  * not changed: MAIN mixes them as before and adds gR x D to the right buses
  * (main.c).
  */
+#include <syntakt/audio-hot.h>
 #include <syntakt/stereo.h>
+#include <syntakt/chain.h>
 typedef unsigned int u32;typedef int s32;typedef unsigned short u16;typedef unsigned char u8;
 #define DRIVE ((void (*)(void *,void *))0x4000112cu)
 #define WIDTH ((void (*)(void *,void *,u32))0x40002320u)
 #define MULTI ((void (*)(void *,void *,u32,u32,u32,s32))0x400019d6u)
 #define ENVELOPE ((void (*)(void *,void *,void *,u32,u32,u32,u32))0x40001476u)
+/* chain-fast-st (<syntakt/chain.h>), when the bank has it: the stock drive and
+ * the stock multimode with the same words, and one copy of the multimode's
+ * first part for the mono tracks and the stereo ones. */
+#pragma weak st_chain_drive
+#pragma weak st_chain_multimode
+#pragma weak st_chain_first
+#pragma weak st_chain_tail
+#pragma weak st_chain_ready
+#pragma weak st_chain_steady
+#pragma weak st_chain_ran
 #ifndef TRACKS
 #define TRACKS ((s32 *)0x80003840u)
 #define ROWS ((u8 *)0x80003c40u)
@@ -53,11 +65,14 @@ u32 st_stereo_claimed;
  * past the stock's 0..7 and passes the others on. Named: the entry's jump. */
 u32 st_stereo_next=ST_CHAIN_MULTIMODE_NATIVE;
 #define NEXT ((void (*)(void *,void *,u32,u32,u32,s32))st_stereo_next)
+static u32 module;              /* st_stereo_next is a filter module's, not the stock filter */
 #define STOCK_TYPES 8u
 static u32 stock;               /* claimed tracks whose stock type the engine runs */
 #define ONLY_Q 16u               /* with the track: a module's base-width Q alone (filter-st) */
 static u32 resonant;            /* claimed tracks whose Q ran last block */
-static u32 last,installed,primed,seq,blocks,calls,quiet;
+u32 st_stereo_last;             /* the previous block's claims; R of any other track is silence */
+#define last st_stereo_last
+static u32 installed,primed,seq,blocks,calls,quiet;
 /* drive_before: the drive state from before this block's L drive (valid
  * when primed); staging: where send() builds the window block. */
 #ifndef ST_STEREO_STAGE
@@ -79,6 +94,8 @@ int *st_stereo_claim(u32 track)
         if(ST_CHAIN_DIRECTORY[0]!=ST_CHAIN_MAGIC || ST_CHAIN_DIRECTORY[2]<ST_CHAIN_MULTIMODE_VERSION ||
            !ST_CHAIN_DIRECTORY[3])return 0;
         st_stereo_next=ST_CHAIN_DIRECTORY[3];
+        module=st_stereo_next!=ST_CHAIN_MULTIMODE_NATIVE &&
+               !(st_chain_multimode && st_stereo_next==(u32)st_chain_multimode);
         if(fused==FUSED_UNKNOWN)fused_prepare();
         ST_CHAIN_DIRECTORY[1]=(u32)st_stereo_chain_end;
         ST_CHAIN_DIRECTORY[3]=(u32)st_stereo_multimode;
@@ -230,6 +247,7 @@ static u32 pack_track(const s32 *l,const s32 *r,u32 *o)
 }
 #endif
 #define OUT(stage,offset) (stage)[((offset)-ST_STEREO_SEQ)/4]
+ST_AUDIO_HOT(10,st_send)
 static void send(u32 mask,u32 *stage)
 {
     u32 t,e;u8 shift[8]={0};
@@ -312,7 +330,7 @@ static void drive_r(u32 mask,u32 *state)
     }
 #endif
     if(state!=DRIVE_STATE)swap_words(DRIVE_STATE,state,DRIVE_WORDS);
-    DRIVE(ST_STEREO_R(0),ROWS);
+    (st_chain_drive?(void (*)(void *,void *))st_chain_drive:DRIVE)(ST_STEREO_R(0),ROWS);
     if(state!=DRIVE_STATE)swap_words(DRIVE_STATE,state,DRIVE_WORDS);
 }
 /* The base-width filter on one track's R. The native routine (0x40002320)
@@ -418,6 +436,7 @@ static void multi_signal(u32 t)
 /* The AMP envelope on R: the native per-track routine (0x40001476) from the
  * envelope state (0x800049e0 + 12t, three words) the AMP stage will find for
  * L, put back after; the IRQ's own trig, held and gate masks. */
+ST_AUDIO_HOT(10,st_envelope_r)
 static void envelope_r(u32 t)
 {
     u32 *e=CHAIN_WORDS(0x800049e0u+12u*t),keep[3],trig,held,gate;
@@ -441,6 +460,7 @@ static void envelope_r(u32 t)
 #define FUSED_BYTES 1230u                 /* to the join, 40001ea4 */
 #define FUSED_PRINT 0xe1c6c2f4u
 static u16 fused_first[FUSED_BYTES/2+3] __attribute__((aligned(16)));
+static void *fused_call=fused_first;      /* or chain-fast-st's copy, which the mono tracks use */
 #ifdef __mcoldfire__
 void st_mm_fused_tail(void);
 static void fused_prepare(void)
@@ -448,6 +468,7 @@ static void fused_prepare(void)
     const volatile u8 *from=(const volatile u8 *)FUSED_FROM;
     const volatile u16 *words=(const volatile u16 *)FUSED_FROM;
     u32 i,h=0x811c9dc5u,line;
+    if(&st_chain_ready && st_chain_ready){fused_call=st_chain_first;fused=FUSED_READY;return;}
     for(i=0;i<FUSED_BYTES;i++)h=(h^from[i])*0x01000193u;
     if(h!=FUSED_PRINT){fused=FUSED_OFF;return;}
     for(i=0;i<FUSED_BYTES/2;i++)fused_first[i]=words[i];
@@ -490,7 +511,12 @@ static int chained(u8 *row,s32 *buffer,u32 x,u32 t,u32 trig,s32 word)
     u32 bit=1u<<t,q=row[1] || resonant&bit;u8 *flag=(u8 *)CHAIN_WORDS(0x80008550u)+t,before;
     if(row[1])resonant|=bit;else resonant&=~bit;
     if(row[0]<STOCK_TYPES){
-        if(!(stock&bit)){stock|=bit;NEXT(row,0,x,t,trig,word);}
+        if(!(stock&bit)){
+            stock|=bit;NEXT(row,0,x,t,trig,word);
+            /* The module ran the track until now, perhaps on the stock filter,
+             * where chain-fast-st does not see it: what it held no longer counts. */
+            if(&st_chain_ran)st_chain_ran(row,(s32)x,t,~0u);
+        }
         /* BASE/WDTH's Q (filter-st, the row's byte +53h): both sides, and one
          * block more after it returns to 0. */
         if(q){
@@ -516,7 +542,7 @@ void st_stereo_multimode_c(void *row,s32 *buffer,u32 x,u32 t,u32 trig,s32 word)
     if(!t && claimed)prepass(claimed);
     if(!(claimed&(1u<<t))){NEXT(row,buffer,x,t,trig,word);return;}
     a=CLOCK;
-    if(st_stereo_next!=ST_CHAIN_MULTIMODE_NATIVE && chained(row,buffer,x,t,trig,word)){
+    if(module && chained(row,buffer,x,t,trig,word)){
         b=CLOCK;profile[P_MULTI]+=b-a;
         envelope_r(t);
         profile[P_AMP]+=CLOCK-b;
@@ -524,7 +550,16 @@ void st_stereo_multimode_c(void *row,s32 *buffer,u32 x,u32 t,u32 trig,s32 word)
     }
 #ifdef __mcoldfire__
     if(fused==FUSED_READY){
-        ((void (*)(void *,s32 *,u32,u32,u32,s32))(void *)fused_first)(row,buffer,x,t,trig,word);
+        if(fused_call!=(void *)fused_first){
+            /* beside chain-fast-st: a still track runs its one loop on L, then on R */
+            s32 *r=(s32 *)ST_STEREO_SIGNAL;
+            if(!st_chain_steady(row,buffer,(s32)x,t,trig,ST_STEREO_R(t),r+24+2*t,r+t)){
+                u32 old=*CHAIN_WORDS(0x80008560u+4u*t);
+                st_chain_tail=(u32)st_mm_fused_tail;
+                ((void (*)(void *,s32 *,u32,u32,u32,s32))fused_call)(row,buffer,x,t,trig,word);
+                st_chain_ran(row,(s32)x,t,old);
+            }
+        }else ((void (*)(void *,s32 *,u32,u32,u32,s32))fused_call)(row,buffer,x,t,trig,word);
         b=CLOCK;profile[P_MULTI]+=b-a;
         envelope_r(t);
         profile[P_AMP]+=CLOCK-b;
@@ -558,6 +593,7 @@ __asm__(".text\n\t.even\n\t.globl st_stereo_multimode\n"
 #else
 void st_stereo_multimode(void){}
 #endif
+ST_AUDIO_HOT(50,st_stereo_chain_end)
 void st_stereo_chain_end(void)
 {
     u32 mask=claimed,left=last&~mask,t,i,a,b;s32 *r;

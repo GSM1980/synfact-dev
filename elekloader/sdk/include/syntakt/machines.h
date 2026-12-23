@@ -108,6 +108,19 @@ struct st_machine_action_codec {
     st_u32 (*get)(void *proxy);
     st_u32 (*set)(void *proxy,st_u32 raw,st_u32 track,st_u32 flag7,st_u32 flag6);
 };
+/* AUDIO: a machine's update gets the track's 71 parameter words and hands the
+ * native voice a changed copy of them; this is the copy. The row is only
+ * word aligned on odd tracks, which the CPU's plain moves take. */
+static __inline__ void st_machine_row_copy(unsigned short *to,const unsigned short *from)
+{
+#ifdef __mcoldfire__
+    const unsigned short *end=from+70;
+    __asm__ volatile("1:\n\t.rept 7\n\tmove.l (%0)+,(%1)+\n\t.endr\n\tcmpa.l %2,%0\n\tbne.s 1b\n\tmove.w (%0),(%1)"
+                     :"+a"(from),"+a"(to):"a"(end):"cc","memory");
+#else
+    unsigned int i;for(i=0;i<71;i++)to[i]=from[i];
+#endif
+}
 /* AUDIO: a playhead snapshot for MAIN's display (ui api->cursor). The record
  * {454c4301, fn} is at the pool service's +32. It is found through the ABI
  * directory's channel table (service + b80h, whose own record {454c4801,

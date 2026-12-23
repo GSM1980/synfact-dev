@@ -2,6 +2,7 @@
  * Integer PCM engine. Frame/fraction cursors avoid the signed-Q12 duration
  * limit. All voice-private state lives in this machine bank, never core RAM.
  */
+#include <syntakt/audio-hot.h>
 #include "sampler.h"
 #include <syntakt/machines.h>
 #include <syntakt/stereo.h>
@@ -13,7 +14,9 @@
 #endif
 #endif
 static struct sp_state voices[8];
+ST_AUDIO_HOT(10,sp_min)
 sp_u32 sp_min(sp_u32 a,sp_u32 b){return a<b?a:b;}
+ST_AUDIO_HOT(20,sp_scale)
 sp_u32 sp_scale(sp_u32 n,sp_u32 raw)
 {raw=sp_min(raw,30720);return (n/30720)*raw+((n%30720)*raw)/30720;}
 static sp_u32 distance(sp_u32 a,sp_u32 b){return a>b?a-b:b-a;}
@@ -465,6 +468,7 @@ void sp_pcm_reference(struct sp_state *s,sp_s32 *out,sp_s32 *right){pcm_block(s,
 #endif
 static int track(const void *v)
 {sp_u32 at=(sp_u32)v-0x80000000u,t=at/0x708u;return t<8 && at==t*0x708u?(int)t:-1;}
+ST_AUDIO_HOT(42,sp_update)
 void sp_update(sp_u32 kind,sp_u32 pitch,void *voice,const unsigned short *params)
 {
     static const sp_u32 slots[8]={0x12,0x13,0x14,0x15,0x16,0x17,0x1a,0x19};
@@ -488,7 +492,7 @@ void sp_update(sp_u32 kind,sp_u32 pitch,void *voice,const unsigned short *params
             s->active=0;s->source.frames=0;s->source.pcm=0;snap_forget(s);
         }
     }
-    for(i=0;i<71;i++)native[i]=params[i];
+    st_machine_row_copy(native,params);
     /* params is the track's native parameter row (+1Ch); its word 1a, where
      * control 6 (LOOP, BARS, GRID) is stored, is row word 28: the native
      * drive's dry/wet mix, which the track's chain reads after the render.
@@ -524,6 +528,7 @@ void sp_update(sp_u32 kind,sp_u32 pitch,void *voice,const unsigned short *params
  * this block's PCM (pcm_r null: a mono sample, which only finishes a stereo
  * tail); trig, the voice is triggered this block; heard, whether the PCM
  * sounded last block (updated). */
+ST_AUDIO_HOT(30,sp_stereo_wanted)
 sp_u32 sp_stereo_wanted(const sp_s32 *l,const sp_s32 *r,const sp_s32 *pcm_l,const sp_s32 *pcm_r,sp_u32 trig,sp_u32 *heard)
 {
     sp_u32 now,want=(sp_u32)st_stereo_audible(r);
@@ -533,6 +538,7 @@ sp_u32 sp_stereo_wanted(const sp_s32 *l,const sp_s32 *r,const sp_s32 *pcm_l,cons
     *heard=now;
     return want;
 }
+ST_AUDIO_HOT(20,sp_render)
 void sp_render(void *out,void *voice)
 {
     sp_s32 *a=(void *)0x80008c60u,*b=(void *)0x80008d84u;
@@ -559,7 +565,9 @@ void sp_render(void *out,void *voice)
      stereo=1;
 #endif
      sp_pcm(voices+t,a,stereo?ST_STEREO_SCRATCH:0);
-     sounding=sp_stereo_wanted(l,r,a,stereo?ST_STEREO_SCRATCH:0,v[0x38/4]!=0,&voices[t].heard);
+     /* a mono sample on a track that was mono: R is silence, not worth reading */
+     sounding=stereo || st_stereo_last>>t&1?
+         sp_stereo_wanted(l,r,a,stereo?ST_STEREO_SCRATCH:0,v[0x38/4]!=0,&voices[t].heard):0;
      if(sounding && (rout=st_stereo_claim((sp_u32)t))!=0){
         ra=ST_STEREO_SCRATCH;rf=ST_STEREO_FILTER(t);
         /* a mono sample under a stereo tail: R's PCM is L's */
@@ -570,16 +578,11 @@ void sp_render(void *out,void *voice)
     }}
     st_machine_cursor_publish((sp_u32)t,(sp_u32)voices[t].source.pcm,voices[t].source.frames,voices[t].frame,voices[t].active);
 #ifdef __mcoldfire__
-    /* Stereo: L and R through the same native tail in one loop each
+    /* L, and R of a stereo track, through the native tail in one loop each
      * (voice-stereo.c), the same output word for word. */
-    if(ra){
-        rf[0]=v[0x6f8/4];rf[1]=v[0x6fc/4];
-        st_voice_filter2(a,ra,(sp_u32 *)((unsigned char *)voice+0x6f8),rf);
-        ((void (*)(void *))0x40003d42u)(voice);
-        st_voice_gains2(a,ra,out,rout,voice);
-        (void)ramp;(void)start;(void)locals;
-    }else
-#endif
+    st_voice_tail(a,ra,out,rout,v,rf);
+    (void)ramp;(void)start;(void)locals;(void)b;
+#else
     {
     for(i=0;i<32;i++)b[i]=0;
     ((void (*)(void *,void *,void *))0x400068eau)(a,a,(unsigned char *)voice+0x6f8);
@@ -595,6 +598,7 @@ void sp_render(void *out,void *voice)
     if(ra){v[0x18/4]=start[0];v[0x1c/4]=start[1];
         ((void (*)(void *,void *,void *,void *,void *))0x400049f4u)(ra,b,rout,locals,voice);}
     }
+#endif
 #ifdef SP_STEREO_TEST
     /* The whole stereo render is counted, L included: compare with mono. */
     if(ra)st_stereo_render_spent(clock);

@@ -55,15 +55,17 @@ u32 check_drive(u32 cases,u32 start)
 void bench_drive_native(void){u32 m=get_macsr();set_macsr(32);DRIVE(ST_STEREO_R(0),ROWS);set_macsr(m);}
 void bench_drive_replacement(void){u32 m=get_macsr();set_macsr(32);drive_r(0xffu,DRIVE_STATE);set_macsr(m);}
 /* The sampler's native voice tail on L and R (sp_render before 1.4) against
- * st_voice_filter2, 40003d42 and st_voice_gains2: outputs, buffers, the
- * voice and R's filter, under several MACSR modes and with whatever an
- * earlier routine left in ACC0. */
+ * st_voice_tail: outputs, the voice and R's filter, under several MACSR
+ * modes and with whatever an earlier routine left in ACC0. A mono track's
+ * call too. The input buffers, where the natives leave the gained signal,
+ * must be untouched. Half the cases have the gain at -1.0 and still, as a
+ * sounding voice does (a loop of its own); still_cases counts them. */
 #include "../mods/samplers-st/audio/voice-stereo.c"
 #define FILTER ((void (*)(void *,void *,void *))0x400068eau)
 #define CONTROL ((void (*)(void *))0x40003d42u)
 #define RAMP ((void (*)(void *,void *))0x400045a0u)
 #define OUTPUT ((void (*)(void *,void *,void *,void *,void *))0x400049f4u)
-static u32 voice[2][452],rfilter[2][4],pcm[2][64],outs[2][64],zero[33];
+static u32 still_cases,voice[3][452],mono[32],input[64],rfilter[2][4],pcm[2][64],outs[2][64],zero[33];
 static void set_acc0(u32 v){__asm__ volatile("move.l %0,%%acc0"::"d"(v));}
 static void native_tail(u32 *v,s32 *a,s32 *ra,s32 *out,s32 *rout,u32 *rf)
 {
@@ -77,10 +79,7 @@ static void native_tail(u32 *v,s32 *a,s32 *ra,s32 *out,s32 *rout,u32 *rf)
 }
 static void fused_tail(u32 *v,s32 *a,s32 *ra,s32 *out,s32 *rout,u32 *rf)
 {
-    rf[0]=v[0x6f8/4];rf[1]=v[0x6fc/4];
-    st_voice_filter2(a,ra,(u32 *)((u8 *)v+0x6f8),rf);
-    CONTROL(v);
-    st_voice_gains2(a,ra,out,rout,v);
+    st_voice_tail(a,ra,out,rout,v,rf);
 }
 u32 check_voice(u32 cases,u32 start)
 {
@@ -95,19 +94,62 @@ u32 check_voice(u32 cases,u32 start)
         if(rng()&1)voice[0][0x3d0/4]=0x80000000u;
         voice[0][0x3dc/4]=rng()%3;voice[0][0x3e4/4]=rng()&1;voice[0][0x3d8/4]=rng()&1;
         voice[0][0x6f8/4]>>=1+(rng()&3);voice[0][0x6fc/4]>>=1+(rng()&3);    /* coefficients */
+        if(k&8){                                   /* a steady voice */
+            voice[0][0x34/4]=0;voice[0][0x38/4]=0;voice[0][0x3dc/4]=1+(rng()&1);
+            voice[0][0x3e4/4]=0;voice[0][0x3e0/4]=0;voice[0][0x3d0/4]=voice[0][0x3d4/4]=voice[0][0x3e8/4]=0x80000000u;
+            if(voice[0][0x3dc/4]==1){voice[0][0x3dc/4]=2;}
+            if(rng()&3)voice[0][6]=voice[0][2]=0x3fffffffu;
+            if(rng()&1)voice[0][6]=voice[0][2];
+        }
         mode=modes[k&3];acc=rng();if(k&4)acc=0;
-        copy_words(voice[1],voice[0],452);copy_words(pcm[1],pcm[0],64);copy_words(rfilter[1],rfilter[0],4);
+        copy_words(voice[1],voice[0],452);copy_words(voice[2],voice[0],452);copy_words(pcm[1],pcm[0],64);copy_words(input,pcm[0],64);copy_words(rfilter[1],rfilter[0],4);
         set_macsr(mode);set_acc0(acc);
         native_tail(voice[0],(s32 *)pcm[0],(s32 *)pcm[0]+32,(s32 *)outs[0],(s32 *)outs[0]+32,rfilter[0]);
         set_macsr(mode);set_acc0(acc);
         fused_tail(voice[1],(s32 *)pcm[1],(s32 *)pcm[1]+32,(s32 *)outs[1],(s32 *)outs[1]+32,rfilter[1]);
-        for(i=0;i<64;i++)bad+=(pcm[0][i]!=pcm[1][i])+(outs[0][i]!=outs[1][i]);
+        for(i=0;i<64;i++)bad+=(outs[0][i]!=outs[1][i])+(pcm[1][i]!=input[i]);
+        still_cases+=(mode&0x70)==0x20 && voice[0][0x3d4/4]==0x80000000u && voice[2][6]==voice[2][2] && voice[2][0x3d4/4]==0x80000000u;
+        set_macsr(mode);set_acc0(acc);
+        st_voice_tail((s32 *)pcm[1],0,(s32 *)mono,0,voice[2],0);
+        for(i=0;i<32;i++)bad+=mono[i]!=outs[0][i];
+        for(i=0;i<0x708/4;i++)bad+=voice[2][i]!=voice[0][i];
         for(i=0;i<0x708/4;i++)bad+=voice[0][i]!=voice[1][i];
         for(i=0;i<4;i++)bad+=rfilter[0][i]!=rfilter[1][i];
     }
     set_macsr(macsr);
-    return bad<<16|cases;
+    return bad<<16|still_cases;                    /* the still loop's cases: must not be 0 */
 }
+/* <syntakt/voice-gain.h> on its own, for a machine without the filter (SP
+ * WAVETBL): the two native ramps on one buffer. And the parameter row's copy
+ * (<syntakt/machines.h>), from both alignments. Returns the still cases. */
+#include <syntakt/machines.h>
+u32 check_gain(u32 cases,u32 start)
+{
+    static const u32 modes[4]={0x20,0xa0,0x00,0x30};static u32 from[37],to[37];
+    u32 k,i,bad=0,quiet_cases=0,macsr=get_macsr(),mode,acc;int locals[2]={0,1};
+    seed=start;
+    for(k=0;k<cases;k++){
+        fill(voice[0],sizeof(voice[0]));for(i=0;i<32;i++)pcm[0][i]=(u32)sample();
+        voice[0][0x34/4]=(rng()&7)==0;voice[0][0x38/4]=rng()&1;
+        if(rng()&1)voice[0][0x3e8/4]=0x80000000u;
+        if(k&4){voice[0][0x34/4]=0;voice[0][0x38/4]=0;voice[0][0x3d0/4]=voice[0][0x3d4/4]=0x80000000u;voice[0][6]=voice[0][2];}
+        copy_words(voice[1],voice[0],452);copy_words(pcm[1],pcm[0],32);
+        mode=modes[k&3];acc=0;      /* the header's condition */
+        set_macsr(mode);set_acc0(acc);RAMP(pcm[0],voice[0]);OUTPUT(pcm[0],zero,outs[0],locals,voice[0]);
+        set_macsr(mode);set_acc0(acc);st_voice_gain((s32 *)pcm[1],(s32 *)outs[1],voice[1]);
+        quiet_cases+=(k&4) && (mode&0x70)==0x20;
+        for(i=0;i<32;i++)bad+=outs[0][i]!=outs[1][i];
+        for(i=0;i<0x708/4;i++)bad+=voice[0][i]!=voice[1][i];
+        for(i=0;i<37;i++){from[i]=rng();to[i]=0x5a5a5a5au;}
+        st_machine_row_copy((unsigned short *)to,(unsigned short *)from+(k&1));
+        for(i=0;i<74;i++)bad+=((unsigned short *)to)[i]!=(i<71?((unsigned short *)from)[i+(k&1)]:0x5a5au);
+    }
+    set_macsr(macsr);
+    return bad<<16|quiet_cases;
+}
+/* A mono tail, for instruction counts: the natives as sp_render called them. */
+void bench_mono_native(void){int locals[2]={0,1};u32 *v=voice[0];FILTER(pcm[0],pcm[0],(u8 *)v+0x6f8);CONTROL(v);RAMP(pcm[0],v);OUTPUT(pcm[0],zero,outs[0],locals,v);}
+void bench_mono_replacement(void){st_voice_tail((s32 *)pcm[1],0,(s32 *)outs[1],0,voice[1],0);}
 /* One stereo voice tail, native and fused, for instruction counts. */
 void bench_voice_native(void){native_tail(voice[0],(s32 *)pcm[0],(s32 *)pcm[0]+32,(s32 *)outs[0],(s32 *)outs[0]+32,rfilter[0]);}
 void bench_voice_replacement(void){fused_tail(voice[1],(s32 *)pcm[1],(s32 *)pcm[1]+32,(s32 *)outs[1],(s32 *)outs[1]+32,rfilter[1]);}
@@ -248,6 +290,14 @@ static const u32 spans[10][2]={{0x800083b0u,40},{0x80008550u,12},{0x80008740u,88
     {0x800049e0u,24},{0x80008580u,8},{0x800088a0u,16},{0x80008920u,16},
     {0x80008720u,8},{0x80008900u,8}};   /* the multimode's scratch: what the last call left */
 #define CHAIN_ALL 228u
+/* Beside chain-fast-st a track that stands still leaves the increments and
+ * the targets 0..5 as they were (chain.h, st_chain_steady): every reader
+ * writes them first. The engine finds a mark there before each call, which
+ * also tells which calls were still: chain_still, mono and stereo. */
+#define CHAIN_SCRATCH(i) ((i)>=212u && (i)<226u)
+#define STILL_MARK 0x5e5e5e5eu
+u32 chain_still[2];
+u32 still_count(u32 stereo){return chain_still[stereo];}
 static void chain_state(u32 *w,u32 first,u32 count,int save)
 {
     u32 i,j,*p;
@@ -277,18 +327,34 @@ static void stock_l(void)
 }
 u32 chain_bad[8];
 static u32 S[CHAIN_ALL],SL[CHAIN_ALL],RS[40],RSref[40],lin[256],rin[256],lref[256],rref[256];
+/* A knob turned and turned back: a track's row and cutoff word before its
+ * last change return now and then, perhaps after blocks on the other side of
+ * a claim. */
+static short back_row[8][71];static u32 back_x[8];
+/* flip: all tracks stereo, all mono on the other row and cutoff, all stereo on
+ * the first ones again, which must not run the coefficients the mono block left. */
+static u32 flip;
+static void turn_back(u32 t)
+{
+    u32 i,x=X_WORD(t);short *row=(short *)(ROWS+142*t);
+    for(i=0;i<71;i++){short v=row[i];row[i]=back_row[t][i];back_row[t][i]=v;}
+    X_WORD(t)=back_x[t];back_x[t]=x;
+}
 static void randomize_block(u32 block)
 {
     u32 t,i;
     for(t=0;t<8;t++){
         u8 *row=ROWS+142*t;
-        if(block==0 || !(rng()&3)){
+        if(flip && block>3){if(block%3!=1)turn_back(t);continue;}
+        if(block>1 && !(rng()&3)){turn_back(t);continue;}
+        if(block<2 || !(rng()&3)){
+            back_x[t]=X_WORD(t);for(i=0;i<71;i++)back_row[t][i]=((short *)row)[i];
             for(i=0;i<142;i+=2)*(short *)(row+i)=(short)((rng()%128)<<8|(rng()&0xff));
-            row[0x52]=(u8)(rng()&7);row[0x56]=(u8)(rng()&0x7f);
+            row[0x52]=block && (rng()&1)?(u8)(back_row[t][0x29]>>8):(u8)(rng()&7);row[0x56]=(u8)(rng()&0x7f);
             *(short *)(row+0x50)=(rng()&1)?(short)-(s32)(rng()&0x7fff):(short)(rng()&0x7fff);
             *(short *)(row+0x82)=(rng()&3)?0:(short)(1+(rng()&0x7fff));
         }
-        X_WORD(t)=rng()>>1;                   /* x >= 0: the tables' range */
+        if(block<2 || !(rng()&3))X_WORD(t)=rng()>>1;   /* x >= 0: the tables' range */
     }
     *(volatile u32 *)(0x80008180u)=rng();*(volatile u8 *)(0x800081a8u)=(u8)rng();
     for(i=0;i<256;i++){lin[i]=(u32)sample();rin[i]=(rng()&1)?lin[i]+(u32)(sample()>>4):(u32)sample();}
@@ -301,9 +367,11 @@ u32 check_chain(u32 cases,u32 start)
         for(i=0;i<CHAIN_ALL;i++)S[i]=0;
         chain_state(S,0,10,0);
         for(i=0;i<40;i++)ST_STEREO_SIGNAL[i]=0;
+        if(&st_chain_ran)for(t=0;t<8;t++)st_chain_ran(ROWS,0,t,~0u);      /* a new state: nothing is held */
         for(block=0;block<10;block++){
             randomize_block(block);trig=trig_of();
             if(block==3 || !(rng()&3)){mask=rng()&0xffu;if(!mask)mask=1u<<(rng()&7);}
+            if(flip && block>=3)mask=block%3==2?0:0xffu;
             set_macsr(32);clear_accumulators();
             if(block<3){copy_words((u32 *)TRACKS,lin,256);stock_l();continue;}
             chain_state(S,0,10,1);copy_words(RS,ST_STEREO_SIGNAL,40);
@@ -329,14 +397,16 @@ u32 check_chain(u32 cases,u32 start)
             set_macsr(32);clear_accumulators();
             DRIVE(TRACKS,ROWS);WIDTH(TRACKS,ROWS,trig);
             for(t=0;t<8;t++){
+                volatile u32 *mark=(volatile u32 *)0x80008900u;*mark=STILL_MARK;
                 st_stereo_multimode_c(ROWS+142*t+0x52,TRACKS+32*t,X_WORD(t),t,trig,RESET_WORD(t));
+                if(*mark==STILL_MARK)chain_still[mask>>t&1]++;
             }
             envelopes(TRACKS,0xffu);
-            claimed=0;
+            claimed=0;stock&=mask;                             /* as the chain end does */
             if(get_macsr()!=macsr){bad++;chain_bad[7]++;}      /* mode and flags as the stock chain leaves them */
             for(i=0;i<256;i++)if(((u32 *)TRACKS)[i]!=lref[i]){bad++;chain_bad[0]++;}
             chain_state(S,0,10,1);
-            for(i=0;i<CHAIN_ALL;i++)if(S[i]!=SL[i]){bad++;chain_bad[1]++;chain_bad[4]=i;}
+            for(i=0;i<CHAIN_ALL;i++)if(S[i]!=SL[i] && !(&st_chain_ran && CHAIN_SCRATCH(i))){bad++;chain_bad[1]++;chain_bad[4]=i;}
             for(t=0;t<8;t++)if(mask&(1u<<t)){
                 for(i=0;i<32;i++)if((u32)ST_STEREO_R(t)[i]!=rref[32*t+i]){bad++;chain_bad[2]++;}
                 chain_bad[3]+=ST_STEREO_SIGNAL[t]!=RSref[t];
@@ -384,6 +454,28 @@ u32 chain_detail(u32 i){return chain_bad[i];}
 /* Choose the multimode path for check_chain and bench_chain: 1 the fused
  * one (the first part copied from this image, st_mm_fused_tail), 0 the
  * native routine on L and its second part on R. Returns the path in use. */
+#pragma weak chain_fast_init
+void chain_fast_init(void);
+/* chain-fast-st beside the engine: its drive for R, its copy of the first
+ * part, and its multimode for the mono tracks. Returns 1 when it is in use. */
+u32 set_chain_fast(void)
+{
+    if(!chain_fast_init)return 0;
+    chain_fast_init();if(!st_chain_ready || !st_stereo_claim(0))return 0;
+    claimed=0;
+    return fused==FUSED_READY && fused_call==(void *)st_chain_first && st_stereo_next==(u32)st_chain_multimode && !module;
+}
+/* The same with a filter module in front that passes the stock types on to the
+ * stock filter by itself (Digital Filters 0.1.0): chain-fast-st's multimode does
+ * not see the mono tracks' blocks. */
+static void filter_beside(u8 *row,s32 *buffer,u32 x,u32 t,u32 trig,s32 word)
+{if(buffer && t<8)MULTI(row,buffer,x,t,trig,word);}
+u32 set_filter_beside(void)
+{
+    if(!set_chain_fast())return 0;
+    st_stereo_next=(u32)filter_beside;module=1;stock=0;flip=1;
+    return 1;
+}
 u32 set_fused(u32 on)
 {
     if(on){fused=FUSED_UNKNOWN;fused_prepare();}else fused=FUSED_OFF;

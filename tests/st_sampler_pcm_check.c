@@ -14,6 +14,7 @@
 #include "../mods/samplers-st/audio/slice.c"
 #include "../mods/samplers-st/audio/voice-stereo.c"
 int *st_stereo_claim(unsigned int track){(void)track;return 0;}
+unsigned int st_stereo_last;
 /* struct copies below; the bank has no C library */
 void *memcpy(void *to,const void *from,unsigned long n)
 {unsigned char *t=to;const unsigned char *f=from;while(n--)*t++=*f++;return to;}

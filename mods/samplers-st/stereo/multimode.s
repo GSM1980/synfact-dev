@@ -103,12 +103,14 @@ st_mm_fused_tail:
         clr.l 4(%a0,%d0.l)
         lea 0x80008558,%a0
         move.b %d2,(%a0,%d5.l)
-        bra.s 8f
+        clr.l %d3
+        bra.s 80f
 | 40001f3e: increments = (target - coefficient) / 32
 6:      movea.l 60(%sp),%a1
         clr.l %d0
         adda.l #0x80008740,%a1
         lea 0x80008720,%a0
+        clr.l %d3                       | the increments' OR
 7:      movea.l %d7,%a2
         move.l (%a2,%d0.l),%d1
         sub.l (%a1,%d0.l),%d1
@@ -118,12 +120,15 @@ st_mm_fused_tail:
         addi.l #31,%d1
 70:     asr.l #5,%d1
         move.l %d1,(%a0,%d0.l)
+        or.l %d1,%d3
         moveq #32,%d1
         addq.l #4,%d0
         cmp.l %d0,%d1
         bne.s 7b
+        bra.w 80f
 | 40001f74: the first loop
-8:      movea.l 68(%sp),%a0
+80:     move.l %d3,76(%sp)
+        movea.l 68(%sp),%a0
         movea.l #0x80008740,%a1
         move.l 116(%sp),%d0
         moveq #32,%d1
@@ -149,6 +154,49 @@ st_mm_fused_tail:
         move.l (%a0)+,%d1
         moveq #32,%d6
         move.l %d6,80(%sp)
+        tst.l 76(%sp)
+        bne.w 9f
+| every increment is 0 (the control still since the last block): the same
+| frame without the six ramps
+90:     mac.l %a2,%d1,%acc0
+        mac.l %a2,%d1,%acc0
+        mac.l %a2,%d1,%acc0
+        mac.l %a2,%d1,%acc0
+        msac.l %a5,%d1,%acc1
+        msac.l %a5,%d1,%acc1
+        msac.l %a5,%d1,%acc1
+        msac.l %a5,%d1,RB(%a1),%d1,%acc1        | R's input sample
+        mac.l %a2,%d1,%acc2
+        mac.l %a2,%d1,%acc2
+        mac.l %a2,%d1,%acc2
+        mac.l %a2,%d1,%acc2
+        msac.l %a5,%d1,%acc3
+        msac.l %a5,%d1,%acc3
+        msac.l %a5,%d1,%acc3
+        msac.l %a5,%d1,(%a0)+,%d1,%acc3         | L's next input sample
+        mac.l %a3,%d2,%acc0
+        mac.l %a3,%d7,%acc2
+        msac.l %a4,%d3,%acc0
+        msac.l %a4,%d0,%acc2
+        mac.l %d4,%d2,%acc1
+        mac.l %d4,%d7,%acc3
+        mac.l %d5,%d3,%acc1
+        mac.l %d5,%d0,%acc3
+        movclr.l %acc2,%d7
+        move.l %d7,%d6
+        asr.l #1,%d6
+        move.l %d6,RA(%a1)
+        movclr.l %acc0,%d2
+        move.l %d2,%d6
+        asr.l #1,%d6
+        move.l %d6,(%a1)+
+        movclr.l %acc3,%d0
+        move.l %d0,RB(%fp)
+        movclr.l %acc1,%d3
+        move.l %d3,(%fp)+
+        subq.l #1,80(%sp)
+        bne.w 90b
+        bra.w 91f
 9:      mac.l %a2,%d1,%acc0
         mac.l %a2,%d1,%acc0
         mac.l %a2,%d1,%acc0
@@ -193,6 +241,7 @@ st_mm_fused_tail:
         move.l %d3,(%fp)+
         subq.l #1,80(%sp)
         bne.w 9b
+91:
 | 4000201e: the first loop's memory; coefficients 0..5 <- targets
         movea.l #0x80008920,%a1
         move.l 116(%sp),%d6
@@ -221,7 +270,30 @@ st_mm_fused_tail:
         moveq #7,%d5
         cmp.l 52(%sp),%d5
         bne.s 12f
-11:     move.l 0x4000a388,%d7
+| The second loop's output only reaches the third loop's third weight. That
+| weight's target is 0 for these types (0, 1 and 7; also on the way to another
+| type), so when it is 0 already the output is multiplied by 0 on every frame.
+| The loop writes no other state than its last input, the first loop's last
+| second output (L's 80008924 + 8t, R's word 25 + 2t).
+11:     move.l 48(%sp),%d0
+        move.l %d0,%d1
+        add.l %d1,%d1
+        add.l %d0,%d1                           | 3t
+        lea 0x80008848,%a0
+        tst.l (%a0,%d1.l*4)
+        bne.s 110f
+        lea 0x80008924,%a0
+        lea 0x80008580,%a2
+        lea (%a2,%d0.l*4),%a2
+        lsl.l #3,%d0
+        move.l (%a0,%d0.l),%d4
+        lea R_LOOP1+4,%a0
+        move.l (%a0,%d0.l),%d3
+        lea 0x800088e0,%a5
+        moveq #1,%d0
+        move.l %d0,72(%sp)
+        bra.w 140f
+110:    move.l 0x4000a388,%d7
         move.l %d7,56(%sp)
         bra.s 13f
 12:     movea.l 104(%sp),%a0
@@ -229,7 +301,8 @@ st_mm_fused_tail:
         mvs.b 4(%a0),%d0
         move.l (%a1,%d0.l*4),%d0
         move.l %d0,56(%sp)
-13:     move.l 48(%sp),%d5
+13:     clr.l 72(%sp)
+        move.l 48(%sp),%d5
         lea 0x800088e0,%a5
         move.l (%a5,%d5.l*4),%d5
         move.l 56(%sp),%d7
@@ -290,7 +363,7 @@ st_mm_fused_tail:
         subq.l #1,80(%sp)
         bne.w 14b
 | 400020fe: memory; coefficients 6, 7 <- targets; the type and the weights
-        move.l %d4,(%a2)
+140:    move.l %d4,(%a2)
         move.l %d3,R_LOOP2_FROM_L(%a2)
         lea 0x80008918,%a1
         movea.l 60(%sp),%a0
@@ -436,7 +509,26 @@ st_mm_fused_tail:
 | 400022d6: the third loop (d7, 12t, is kept for after it)
         move.l %d7,84(%sp)
         move.l RB(%a1),%d7                      | R: its first input sample
+        tst.l 72(%sp)
+        beq.s 35f
+        move.l %a3,%d1
+        or.l %d3,%d1
+        bne.s 35f
+| LP: the dry weight and the second loop's are 0 and stay 0: one product
         moveq #32,%d6
+        move.l (%a1)+,%d0
+        move.l RA-4(%a1),%d1
+350:    mac.l %a4,%d0,(%a1)+,%d0,%acc0
+        mac.l %a4,%d1,RA-4(%a1),%d1,%acc2
+        adda.l %d4,%a4
+        movclr.l %acc0,%d2
+        move.l %d2,(%a0)+
+        movclr.l %acc2,%d2
+        move.l %d2,RB-8(%a1)
+        subq.l #1,%d6
+        bne.s 350b
+        bra.s 370f
+35:     moveq #32,%d6
         move.l %d6,80(%sp)
 36:     mac.l %a3,%d0,RA(%a1),%d6,%acc0         | L: dry; R's first output
         mac.l %a3,%d7,(%a1)+,%d1,%acc2          | R: dry; L's first output
@@ -454,7 +546,7 @@ st_mm_fused_tail:
         move.l %d6,RB-4(%a1)
         subq.l #1,80(%sp)
         bne.s 36b
-        move.l 84(%sp),%d7
+370:    move.l 84(%sp),%d7
 | 400022f2: the weights reach their targets
         lea 0x80008840,%a2
         move.l %a5,(%a2,%d7.l)

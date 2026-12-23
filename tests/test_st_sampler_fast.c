@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 int *st_stereo_claim(unsigned int track){(void)track;return 0;}
+unsigned int st_stereo_last;
 static short pcm[2*6000];
 static unsigned seed=12345;
 static unsigned rnd(unsigned n){seed=seed*1103515245u+12345u;return ((seed>>8)%n);}

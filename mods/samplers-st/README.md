@@ -1,6 +1,24 @@
 # SP sample machines 1.6
 
-Desktop OS 1.42 release: **1.6.6**.
+Desktop OS 1.42 release: **1.6.7**.
+
+1.6.7: less AUDIO CPU for stereo tracks, the same words. The joint L and R filter
+pass skips the stock filter's second stage while its weight is 0 (LP, HP and OFF),
+leaves out the coefficient ramps when nothing moves, and mixes LP with one product.
+The chain test's eight stereo tracks go from 38,871 to 27,478 instructions a block, L's
+filter included; eight stereo ONE SHOT tracks go from 69 to 59 % of CPU A (estimated
+in the emulator). With [Chain fast](../chain-fast-st/README.md) in the bank,
+R also uses its overdrive and its path for a filter that stands still.
+
+A sampler voice's last steps (render filter, gain and output ramps) are one loop a
+channel, for mono and stereo (`audio/voice-tail.s`): 1,587 -> 1,099 instructions a
+block for a mono track, 3,137 with the native calls -> 2,100 for a stereo one. The
+parameter row is copied by longwords, and a mono track no longer measures an R
+that is silence. With all of it and Chain fast, eight ONE SHOT tracks go from 48 to an
+estimated 26 % in mono and from 69 to 43 % in stereo, filters at rest.
+
+Beside a filter module, a track that comes back to stereo starts from a whole filter
+block: the module may have run other coefficients on it while it was mono.
 
 1.6.6: the stereo engine works beside a filter module such as
 [Digital Filters](../filter-st/README.md). It keeps the chain's multimode entry
@@ -128,7 +146,7 @@ block, not CPU percentages:
   longword per stereo frame. A block: mono 679 -> 344, stereo 969 -> 447;
   off unity 658 and 952 (BR and OVER skip their divisions when off).
 - **The stereo voice tail by hand** (`audio/voice-stereo.c`): 2,581 -> 2,399
-  a track.
+  a track (one loop a channel since 1.6.7: 2,100).
 
 Version 1.5 includes all MAIN stereo optimizations below. Their 1.4.x numbers
 were development iterations, consolidated into one release step from 1.4.
@@ -239,9 +257,9 @@ docs/MACHINE-REFERENCE.md, "Stereo tracks"):
   model on random windows, loops, steps and modes on the host (the C loops),
   and `tests/st_sampler_pcm_check.c` does the same on the target in
   analog-emu (the hand-written ones).
-- A stereo track runs its voice tail (render filter and gain ramps) on L and
-  R in one loop each (`audio/voice-stereo.c`), with the native routines' own
-  EMAC operations.
+- A track runs its voice tail (render filter and gain ramps) in one loop, and a
+  stereo one in one more for R (`audio/voice-stereo.c`, `audio/voice-tail.s`),
+  with the native routines' own EMAC operations.
 - The engine's chain end exchanges the control state once and copies it back
   once (1.3: three copies), four words at a time, packs D with fewer
   instructions, and with the native drive dry on every claimed track (row
