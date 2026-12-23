@@ -22,6 +22,12 @@ static void fw_bitmap_dtor(void *b){(void)b;}
 static void fw_blit(void *a,const void *b,int x,int y,unsigned int m)
 {(void)a;(void)b;(void)x;(void)y;(void)m;}
 static void si_label(void){}
+/* The core's cursor tick: collects the reply of a query left out (collect_after
+ * calls later) and, with the waiting bit set, posts no new one. */
+static unsigned int collects,collect_after=1;
+static void collect(void)
+{if((core_pool_query_owner[0]&255u)==1 && ++collects>=collect_after)core_pool_query_owner[0]&=0x100u;}
+#define SI_COLLECT_CURSORS() collect()
 /* The mod lists (host API 12): zero-terminated 40-byte records, core first. */
 static unsigned char core_list[3*40],bank_list[2*40];
 static const unsigned char *bank_ptr;
@@ -100,6 +106,18 @@ int main(void)
     core_pool_query_owner[0]=1;step();assert(!pending && core_pool_query_owner[0]==(1u|OWNER_WAITING));
     step();assert(core_pool_query_owner[0]==(1u|OWNER_WAITING));
     core_pool_query_owner[0]=OWNER_WAITING;step();assert(pending && core_pool_query_owner[0]==2);
+    /* 1.3.2: a sampler page left with its query out. Nobody else collects it:
+     * after CURSOR_TURN ticks System info does, then takes its turn. */
+    for(collect_after=1;collect_after<=9;collect_after+=8){
+        pending=0;collects=0;core_pool_query_owner[0]=1;
+        for(i=0;i<CURSOR_TURN;i++){step();assert(!collects && core_pool_query_owner[0]==(1u|OWNER_WAITING));}
+        for(i=0;i<collect_after;i++){assert(!pending);step();}
+        assert(collects==collect_after && core_pool_query_owner[0]==OWNER_WAITING);
+        step();assert(pending && core_pool_query_owner[0]==2 && !cursor_wait);
+    }
+    /* A page in view gives it up in time: never collected from here. */
+    pending=0;collects=0;core_pool_query_owner[0]=1;for(i=0;i<9;i++)step();
+    core_pool_query_owner[0]=OWNER_WAITING;step();assert(pending && !collects && !cursor_wait);
     /* OFF never leaves the request behind. */
     core_pool_query_owner[0]=1u|OWNER_WAITING;pending=0;toggle_meters();assert(core_pool_query_owner[0]==1);
     toggle_meters();core_pool_query_owner[0]=0;step();assert(pending && core_pool_query_owner[0]==2);

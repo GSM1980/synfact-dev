@@ -4,11 +4,14 @@
 #include <syntakt/modules.h>
 #include <syntakt/host.h>
 static const struct st_machine_host_api *si_host;
+static const struct st_machine_ui_api *si_ui;
 #define ST_SYSTEM_INFO_MODULE 1
 #define core_clock_snapshot si_host->clock_snapshot
 /* Host API 24 (core 2.12): MAIN's worst audio interrupt; older cores show MPK --. */
 #define SI_CLOCK_PEAK(out) (si_host->version>=24 && si_host->clock_peak?(si_host->clock_peak(out),1):0)
 #define core_additem si_host->additem
+/* With no budget the core's wave_idle is its cursor tick alone: no card read. */
+#define SI_COLLECT_CURSORS() si_ui->wave_idle(0,0)
 #define core_pool_busy si_host->pool_busy
 #define core_pool_query_owner si_host->query_owner
 #define SI_CORE_INFO (si_host->core_info)
@@ -23,7 +26,7 @@ extern void si_label(void);
 static int si_initialize(const struct st_smz_api *api)
 {
     if(!api || !api->ui || api->ui->version<6 || !api->ui->host || api->ui->host->version<12)return 1;
-    si_host=api->ui->host;return 0;
+    si_ui=api->ui;si_host=api->ui->host;return 0;
 }
 static const struct st_smz_subscription si_subscriptions[]={
     {ST_EV_SETTINGS,(void (*)(void))si_settings},
