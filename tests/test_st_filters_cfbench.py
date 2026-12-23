@@ -45,7 +45,7 @@ class Image:
                 subprocess.run([prefix + 'as', *DEVICE.toolchain['asflags'], str(ROOT / src), '-o', str(obj)], check=True)
             objects.append(str(obj))
         script, exe, raw = work / 'x.ld', work / 'x.elf', work / 'x.bin'
-        script.write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
+        script.write_text('SECTIONS { .image 0x%x : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                           '*(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n' % HARNESS)
         subprocess.run([prefix + 'ld', '--no-warn-rwx-segments', '-T', str(script), '-o', str(exe), *objects], check=True)
         subprocess.run([prefix + 'objcopy', '-O', 'binary', '-j', '.image', str(exe), str(raw)], check=True)
@@ -330,6 +330,18 @@ def main():
                 word, detail = calls[0][0], [c[0] for c in calls[1:]]
                 assert word >> 16 == 0 and detail[4] > 500 * bin(mask).count('1'), 'stereo mode %d mask %02x: %08x %s' % (mode, mask, word, [hex(d) for d in detail])
         print('  stereo tracks: each channel is its own mono run, with the base-width Q, per track and fused')
+        # chain-fast-st in the bank: the module passes the stock types on to it. Fused only:
+        # the per-track path is for an image with another fingerprint, where it is not in use.
+        plain = st.run(('check', 1, 0xff), ('get_print',), ('get_still',))[0]
+        fast = Image(Path(work) / 'fast', audio, a.cfbench, 'tests/st_filters_stereo_check.c',
+                     ['mods/samplers-st/stereo/multimode.s', 'mods/filter-st/audio.c', 'mods/filter-st/kernels.s',
+                      *('mods/chain-fast-st/' + n for n in ('drive.c', 'multimode.c', 'drive-site.c', 'voices.c', 'kernels.s', 'voices.s'))])
+        for mask in (0xff, 0x55, 0x80):
+            calls = fast.run(('check', 1, mask), ('get_print',), ('get_still',))[0]
+            assert calls[0][0] >> 16 == 0, 'with chain-fast-st, mask %02x: %08x' % (mask, calls[0][0])
+            assert calls[1][0] == plain[1][0], 'with chain-fast-st the mono tracks differ'
+            assert plain[2][0] == 0 and calls[2][0] > 50, 'no still block'
+        print('  with chain-fast-st: the same words, stock and new types on the same tracks; %d still blocks' % calls[2][0])
     print('PASS: filter-st on AUDIO')
 
 

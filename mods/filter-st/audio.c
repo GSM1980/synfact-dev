@@ -10,6 +10,7 @@
  * 31 bits), RESO its row word, and every kernel costs no more than the stock
  * filter. COMB, VOWL, FOLD, CRSH, PHAS and FLNG follow other published designs,
  * named at each; NOTICE has the credits. */
+#include <syntakt/chain.h>
 #include "dsp.h"
 #include "filter.h"
 #include "tables.h"
@@ -41,6 +42,7 @@ static struct voice voices[16] __attribute__((aligned(16)));
 static s32 lines[16][LINE+4];                          /* the first four again at the end */
 typedef void multimode(u8 *row,s32 *buf,s32 x,u32 t,u32 trig,s32 word);
 static multimode *next;
+#pragma weak st_chain_multimode                        /* chain-fast-st: the stock types, lighter */
 
 void filter_svf_band(s32 *,s32 *,const s32 *);
 void filter_svf_notch(s32 *,s32 *,const s32 *);
@@ -610,5 +612,6 @@ void filter_audio_init(void)
 {
     if(CHAIN_DIRECTORY[0]!=CHAIN_MAGIC || CHAIN_DIRECTORY[2]<2)return;
     next=(multimode *)CHAIN_DIRECTORY[3];
+    if((u32)next==0x400019d6u && st_chain_multimode)next=(multimode *)st_chain_multimode;
     CHAIN_DIRECTORY[3]=(u32)filter_multimode;
 }

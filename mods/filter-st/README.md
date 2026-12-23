@@ -111,7 +111,9 @@ At boot the core calls `filter_audio_init`
 ([SMZ4.md](../core-st/SMZ4.md), "AUDIO initializers"). It puts
 `filter_multimode` in word 3 of the chain directory, where the stock chain
 takes its per-track multimode routine from, and keeps the routine it found
-there. TYPE 0 to 7 goes on to that routine. The samplers' stereo engine
+there. TYPE 0 to 7 goes on to that routine, or, since 0.1.1, to
+[Chain fast](../chain-fast-st/README.md)'s lighter one with the same words when the
+bank has it. The samplers' stereo engine
 (1.6.6) takes its place in front of the module on its first claim, and passes
 the new types on for L and for R.
 
