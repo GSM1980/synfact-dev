@@ -860,6 +860,15 @@ TYPE of 8 or more it calls that entry on L, then on R with R's buffer
 (`8000f400 + 128t`), both from the same reset flag. When it runs a stock type
 itself it calls the entry once with a null buffer: drop your state for the track.
 
+For the stock types, `mods/chain-fast-st` has a lighter routine with the stock's
+words, and one for the overdrive (`<syntakt/chain.h>`: `st_chain_multimode`,
+`st_chain_drive`). Declare them weak and use them when they are not null; when
+word 3 still holds the native routine, `st_chain_multimode` is the one to pass
+the stock types on to. It keeps the filter's coefficients while nothing moves, so
+code that runs the native multimode, or its own version, on the native state must
+report it with `st_chain_ran`. The overdrive's place in the chain (the operand at
+`40000a48`) belongs to that module: no other mod may write it.
+
 ## Syntakt: stereo tracks (core 1.8, 2.5)
 
 A digital track is mono up to MAIN's mixer. Core 1.8 adds one AUDIO site, the
@@ -874,8 +883,9 @@ run R inside the chain. The stereo engine that uses both is in
   writes R where it points; L goes to its output as before. It runs on R the
   same native render calls it runs on L (the samplers' `sp_render`). A
   machine on the native sample voice can use `mods/samplers-st/audio/voice-stereo.c`
-  for that: the voice's filter and gain ramps on L and R in one loop each, the
-  same words as the native calls.
+  for that: the voice's filter and gain ramps in one loop a channel, the
+  same words as the native calls (mono too). `<syntakt/voice-gain.h>` is the
+  gain part alone.
 - The engine runs the chain on R (drive and base-width at track 0's
   multimode call, then each stereo track's multimode on L and R at once, and
   its AMP envelope) and sends D = R − L; the module `STEREO` adds gR × D to

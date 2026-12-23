@@ -423,9 +423,18 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
             if 'microtune_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
                 run('MAIN pitch hook, Microtune and POLY (Unicorn)',[unicorn_python,'-B','tests/test_st_pitch_emu.py',
                     '--core',out,'--bank',out/'synfact-machines.smz4','--out',out/'pitch.json'])
-        if 'filter_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+        if {'filter_module','chain_fast_module','sram_code_module'}&set(json.loads((out/'synfact-machines.smz4.json').read_text())['modules']):
             run('AUDIO bank install and module initializers (Unicorn)',[unicorn_python,'-B','tests/test_st_audio_init_emu.py',
                 '--core',out,'--bank',out/'synfact-machines.smz4'])
+        if 'chain_fast_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            if os.environ.get('CFBENCH'):
+                run('stock drive and filter shortcuts on AUDIO (cfbench)',[unicorn_python,'-B','tests/test_st_chain_fast_cfbench.py','--core',out])
+            else:skipped.append('stock drive and filter shortcuts on AUDIO: set CFBENCH')
+        if 'sram_code_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            if os.environ.get('SGDK_BIN') or os.environ.get('M68K_GCC'):
+                run('audio code in the SRAM (Unicorn)',[unicorn_python,'-B','tests/test_st_sram_code.py'])
+            else:skipped.append('audio code in the SRAM: set SGDK_BIN')
+        if 'filter_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
             run('BASE/WDTH Q on MAIN (Unicorn)',[unicorn_python,'-B','tests/test_st_filters_q_emu.py',
                 '--core',out,'--bank',out/'synfact-machines.smz4'])
             if os.environ.get('SYNTAKT_STOCK'):

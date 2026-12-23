@@ -284,9 +284,9 @@ bank or accessing the instrument. The site must pair it with the same firmware
 core version and contract. A failed check returns no bank.
 
 `js/config/syntakt-normal.json` contains thirteen optional groups, including
-MD kit, COMP and SY MnM, and three `always` optimizations (mix-fast, I-cache lock,
+MD kit, COMP and SY MnM, and five `always` optimizations (chain-fast, sram-code, mix-fast, I-cache lock,
 modulation skip). ARP requires LFO3. With these dependencies there are 6,144
-permitted selections; an empty optional selection still emits the three internals.
+permitted selections; an empty optional selection still emits the five internals.
 
 ### Preparing a release
 

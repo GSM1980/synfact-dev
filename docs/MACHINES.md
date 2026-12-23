@@ -312,6 +312,12 @@ A module's manifest may not use the keys `sites`, `subscribe`, `contribute`,
 the module if it does (`elekloader/sdk/syntakt/smz.py`). Its initializer returns 0
 and sets up private state only.
 
+AUDIO code that runs once in every block can be marked for the CPU's internal
+SRAM with `ST_AUDIO_HOT(priority,name)` before the function
+(`<syntakt/audio-hot.h>`; SMZ4.md, "AUDIO SRAM windows"). It saves instruction
+cache misses in mixed kits. Loops gain nothing, and there are 16.3 KB for the
+whole bank.
+
 ## 8. `mod.json` for a bank mod
 
 | Key | Meaning |

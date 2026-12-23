@@ -201,6 +201,16 @@ the parameters and the trigs.
 | `0x400019d6` multimode filter | row `+0x52`, buffer `0x80003840 + 128t`, `*(0x80008188 + 4t)`, `t`, trig mask, row word `0x41` | One track per call. The type at `0x80008560 + 4t` (0 to 7) picks the response; coefficients are computed each block and ramped over its 32 frames | Signal: `0x80008920 + 8t` (two words), `0x80008580 + 4t` (one word). Control: coefficients `0x80008740 + 32t` (eight words), mix weights `0x80008840 + 12t` (three words), `0x800088e0 + 4t`, the type, flags `0x80008550 + t` and `0x80008558 + t`. Scratch `0x80008720`, `0x80008900`, `0x80008960`, `0x800089e0` |
 | `0x4000168e` AMP | buffers, rows, trig mask, retrig mask, a flag byte | For each track, calls `0x40001476` with the buffer, the envelope state, row `+0x6a` (word `0x35`), its trig bits and `t`. That routine runs a stage machine (stages 0 to 6, time tables `0x40013c70`, `0x40014070`) and multiplies the buffer by the ramped level (`0x40001428`) | Control only: `0x800049e0 + 12t` (stage, counter, level). No signal memory |
 
+The core's bank can replace two of them with the same words and less work:
+`mods/chain-fast-st` writes its overdrive in the operand of `40000a46 jsr
+4000112c`, and its multimode in the chain directory's word 3.
+
+**The stock voices' operators.** `0x40003ee0` sets a voice up (its operators' words
+`80h` apart): operator `k` leaves its samples in `0x8000945c + 124h k` and its wave
+before the envelope in `0x80008c60 + 124h k`, buffers all tracks share. The update does
+not write those pointers, so a test of a stock render must call it first, or it compares
+silence. SY SWARM adds three sines at `0x80009c58 + 94h k` and a noise at `0x80009e14`.
+
 **Where the rows come from, and control 6.** At the start of the IRQ
 (`0x40000978` to `0x400009e8`) the stock code copies, for each track, 20 bytes
 of MAIN's frame (`0x80008000 + 20t`) into row bytes `0x3e..0x51` (words `0x1f`
@@ -338,6 +348,21 @@ destination offsets 16, `NBYTES` 16, `SLAST` and `DLAST_SGA` zero. `CITER` and
 
 ### AUDIO's SRAM
 
+With `mods/sram-code-st` in the bank, `0x8000a080..0x8000c888`,
+`0x800040b0..0x800049e0` and `0x8000d890..0x8000e898` hold bank code. The stock
+pitch table that starts at `0x8000a888` (2,048 words, an octave) is then in DDR,
+at the bank's `st_pitch_table`. Its stock readers are the `lea` at `400025fa`, `400026e4`,
+`40006116`, `40006748`, `40007aae` and `4000915e`. A mod that reads the table
+names `0x8000a888` in a `lea table,An` or a `move.l table,Dn`: the module finds
+those two forms and changes them at boot. No other form is found.
+
+Two voice tables move with it. `0x8000a080` (two of 257 words) is named by
+`move.l #address,Dn` at `40008372` and `40008392`, in SD VINTAGE's update, and
+`0x8000d890` (two of 513 words) at `40008e6c`, `40008e72` and `40008f7a`, in SY
+BITS'. The updates store the addresses in the voice
+(`+0x1b0`, `+0x1b4`, `+0x230`, `+0x234`; `+0xb0`, `+0xb4`, `+0x1b4`). A mod must
+not name these two tables: nothing changes its copy of the address.
+
 AUDIO's SRAM is `0x80000000` to `0x8000ffff`; its stack is in DDR (`SP`
 `0x48000000`). The boot copies data to `0x80000000` to `0x80007f8f` and
 `0x80008000` to `0x8000e89f` and zeroes the rest. FM TONE's scratch is
@@ -374,10 +399,11 @@ as a difference:
    `ST_STEREO_R(t)` (`st_stereo_claim(t)`, `<syntakt/stereo.h>`). It runs the
    render filter `0x400068ea` on R with L's coefficients and R's own memory,
    and the two gain ramps (`0x400045a0`, `0x400049f4`) from the start values
-   L used. Since samplers-st 1.4 a stereo track does the filter on L and R in
-   one loop and both ramps of L and R in another, with the natives' own EMAC
-   operations in their order (`mods/samplers-st/audio/voice-stereo.c`, by
-   hand since 1.6; the same words, checked in analog-emu).
+   L used. Since samplers-st 1.6.7 the filter and both ramps are one loop a
+   channel, for mono tracks too, with the natives' own EMAC operations in their
+   order (`mods/samplers-st/audio/voice-stereo.c` and `voice-tail.s`; the same
+   words, checked in analog-emu). `<syntakt/voice-gain.h>` has the two ramps
+   alone, for a machine that does not use the filter.
 2. Inside the chain (core 2.5, samplers-st 1.6). The stock chain loads its
    per-track multimode routine with `movea.l 40040f3c,a4` (`40000a72`, the
    chain directory's word 3; the native `0x400019d6` until a bank writes its

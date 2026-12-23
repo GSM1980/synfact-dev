@@ -181,6 +181,15 @@ modules. The builder adds its services, `state-st` and `seqstep-st`, before
 it when no earlier module brought them. See
 [128 steps](../mods/seq128-st/README.md).
 
+Chain fast (core 2.19+), an AUDIO CPU optimization for every bank: append
+`--module mods/chain-fast-st` just before `mix-fast-st`, after 128 steps when
+that is there. See [Chain fast](../mods/chain-fast-st/README.md). A core older
+than 2.19 cannot start it.
+
+SRAM code (core 2.19+), for every bank too: append `--module mods/sram-code-st`
+just after Chain fast. It puts the busiest AUDIO code in the CPU's internal SRAM.
+See [SRAM code](../mods/sram-code-st/README.md).
+
 Optional Performance FX (core 2.15+): add `--module mods/perffx-st` before the
 other global UI modules so its active page receives A–G and NO first. This
 one entry includes the trig-key effects, MASHUP and Beat Repeat's ring.
@@ -190,7 +199,7 @@ See [Performance FX](../mods/perffx-st/README.md).
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \
     --module mods/playhead-st --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st --module mods/poly-st --module mods/system-info-smz-st --module mods/sample-manager-st \
     --module mods/chorus-st \
-    --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
+    --module mods/chain-fast-st --module mods/sram-code-st --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
     --out out/core-st-X.Y.Z-name/synfact-machines.smz4
 ```
 
@@ -486,7 +495,7 @@ modulation skip ([its README](../mods/chorus-st/README.md)):
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \
     --module mods/playhead-st --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st --module mods/poly-st \
     --module mods/system-info-smz-st --module mods/sample-manager-st --module mods/chorus-st \
-    --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
+    --module mods/chain-fast-st --module mods/sram-code-st --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
     --out out/core-st-X.Y.Z-name/synfact-machines.smz4
 ```
 

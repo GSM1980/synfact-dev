@@ -62,6 +62,10 @@ and change with the code, so a commit's docs match its code.
   the Tonverk's Grainer, up to seven grains a track, four stereo-panned.
 - **[Digital Filters](../mods/filter-st/README.md)**: fifteen filter types after
   the stock ones for the digital tracks, a RESO for BASE/WDTH, and what each costs.
+- **[Chain fast](../mods/chain-fast-st/README.md)**: the digital tracks' stock overdrive
+  and filter, SY SWARM and SY CHORD without the work that changes nothing: how, what it saves, its checks.
+- **[SRAM code](../mods/sram-code-st/README.md)**: the busiest AUDIO code in the CPU's
+  internal SRAM: what moved out, what goes in, what it saves.
 - **[Resonance for BASE/WDTH](BASE-WIDTH-RESONANCE.md)** (Spanish): the
   evaluation behind that RESO: options and prototype figures.
 - **[Parallel agents on this workstation](PARALLEL-AGENTS.md)**: one worktree

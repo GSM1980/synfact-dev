@@ -43,6 +43,8 @@ bank that can change without reinstalling the firmware:
 | [Arpeggiator](mods/arp-st) | a Digitone-style arpeggiator on the audio tracks |
 | [POLY](mods/poly-st) | polyphonic play for digital and compatible analog tracks |
 | [Digital Filters](mods/filter-st) | fifteen more filter types for the digital tracks, on the FLTR page's TYPE, and a RESO knob for BASE/WDTH |
+| [Chain fast](mods/chain-fast-st) | the stock overdrive and filter of the digital tracks, SY SWARM and SY CHORD with less AUDIO CPU and the same sound |
+| [SRAM code](mods/sram-code-st) | the bank's busiest audio code in the AUDIO CPU's internal memory: less CPU in heavy kits, the same sound |
 | [Microtune](mods/microtune-st) | per-track microtuning and A4 reference, with POLY group support |
 | [System info](mods/system-info-smz-st) | CPU and memory pages |
 | [Sample Manager](mods/sample-manager-st) | the sample pool and library, in folders |

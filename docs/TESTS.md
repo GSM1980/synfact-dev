@@ -239,7 +239,8 @@ request arms the timing, blocks under the sample cursors' query are still
 timed, the timing lapses after its last armed block, and every untimed block
 followed by a request starts a new epoch, which the replies carry.
 `test_st_system_info.py` checks that every reply adds to the window, a window
-without one holds the reading, epochs, and the mailbox turn (owner bit 8);
+without one holds the reading, epochs, the mailbox turn (owner bit 8), and a
+cursor query left behind by a closed sampler page, which it collects;
 `test_st_pool.c` (the regressions' `project-pool`) checks that the cursors
 leave System info its turn.
 
@@ -263,13 +264,33 @@ the fixture supplies preference records. It reports executed instructions
 per block and during IRQ exclusion. Physical CPU percentage requires
 measurement on the instrument.
 
+`test_st_chain_fast_cfbench.py --core BUILD --cfbench CFBENCH` runs
+`mods/chain-fast-st`'s overdrive and filter against the stock routines of the
+build's own AUDIO image in analog-emu, block after block with random rows, types,
+drives, trigs and signals: outputs and every state word equal, every shortcut taken,
+its initializer refusing other bytes, and the instructions of each case. It plays SY
+SWARM and SY CHORD (`tests/st_voices_check.c`) the same way, from the stock's own voice
+setup and update, and fails if what it compares is mostly silence. The
+regressions run it when the bank holds the module and `CFBENCH` is set.
+`test_st_stereo_natives_emu.py` runs its chain check with and without that module,
+and beside a filter module with tracks that go stereo, mono on another setting and back,
+the voice tail of mono and stereo tracks, and the gain passes of
+`<syntakt/voice-gain.h>` with the parameter row's copy, against the natives.
+
+`test_st_sram_code.py` runs `mods/sram-code-st`'s AUDIO initializer in Unicorn with
+invented tables and invented code: the three tables moved word for word, their readers
+given the new addresses and look-alikes kept, the windows filled, no other SRAM
+written, a changed stock instruction left alone. It needs an m68k GCC
+(`SGDK_BIN`) and no firmware. The regressions run it when the bank holds the module.
+
 `test_st_filters_cfbench.py --core BUILD --cfbench CFBENCH` builds
 `mods/filter-st`'s AUDIO side and runs it in analog-emu, which models the EMAC,
 after the build's own AUDIO image: every type's instructions against the stock
 types', responses and effects against their formulas, COMB's tuning and decay,
 what FOLD and CRSH alias, overflow, tails, silence,
 the step at a change of type, the stock types word for word, BASE/WDTH's Q (cost,
-both peaks, slopes, levels), and stereo tracks against two mono runs. `test_st_filters_emu.py` runs its MAIN module over the
+both peaks, slopes, levels), and stereo tracks against two mono runs, also with `mods/chain-fast-st` beside it, which must
+give the same words when a track goes from a stock type to a new one and back. `test_st_filters_emu.py` runs its MAIN module over the
 stock image (`SYNTAKT_STOCK`): TYPE's range, labels and curves, stock pictures
 unchanged, refusals, and the OS's Sound decoder. `test_st_filters_q_emu.py --core
 BUILD --bank BANK` runs Q on the build's own core and bank: the OS's page
@@ -391,7 +412,8 @@ after four updates on fresh rows, row word `1a` (A.POS, the native drive's
 mix) is 0 and every other word as found, while osc 1 and the stock update got
 A.POS; it fails on 0.1.0.
 `tests/test_wavetable_st_cfbench.py --cfbench <cfbench>` counts one track's
-block on analog-emu's ColdFire (instructions only). Core 2.8's tempo alias:
+block on analog-emu's ColdFire (instructions only) and requires `osc.s` to give the C
+loop's samples and state (`tests/st_wavetable_same.c`, 3,072 blocks). Core 2.8's tempo alias:
 `test_st_parameters.c` (every index 8..23, publication on a tempo change
 alone) and `test_st_smz_extensions.c` (accepted at 8..23 only).
 SP WAVETBL's SYN pages: `tests/test_wavetable_st_page_emu.py --stock <OS 1.42>
@@ -548,6 +570,18 @@ python tests/test_st_fm_recipe.py --digitone Digitone_and_Digitone_Keys_OS1.44.s
 python -B tests/test_st_playhead_emu.py --bank <bank with playhead-st> --stock "$SYNTAKT_STOCK"   # Unicorn
 python tests/test_md_st.py        # the MD machine: $LLVM_MINGW_BIN; Unicorn step also $SGDK_BIN; EMAC step also $MD_CFBENCH (analog-emu's cfbench)
 ```
+
+`python tests/test_st_fm_same.py --reference <revision>` is the same for FM DTONE's
+AUDIO code: `operators.s` against the imported kernels on random and extreme
+states, then both versions' engine through random scores, output and state. It
+needs `mods/fm-tone-st/imported`, `$SGDK_BIN` and `$CFBENCH`.
+
+`python tests/test_md_st_same.py --reference <revision>` is for a change to MD KIT that
+must not change its sound: it builds the voices of that revision and of the tree as the
+bank does, with the EMAC, plays each through the same random notes and knob turns in
+analog-emu's cfbench ($SGDK_BIN and $MD_CFBENCH or $CFBENCH), and requires every
+32-sample block to be equal. It also prints each voice's instructions a block, before and
+now.
 
 `test_md_st.py` also runs `tests/md_st_note.c` (MD KIT 0.5.0): the note's pitch on
 every voice. C4 is the word itself, voices without PTCH do not move, a clear tone moves
@@ -1158,6 +1192,13 @@ probe ([its README](../examples/usb-sram-probe-st/README.md)) and runs it in
 Unicorn with a fake MAIN SRAM: it never writes SRAM, marks the 64-byte cells
 that changed and those that held data, draws them on its two map pages and
 handles YES/NO/page keys. It does not run USB or the OS.
+
+`tests/test_st_audio_sram_probe.py --cc <m68k gcc>` compiles both sides of the
+AUDIO SRAM probe ([its README](../examples/audio-sram-probe-st/README.md)) and
+runs them in Unicorn: the boot measurements in every mode, a caught fault, an
+occupied and a changed zone, the live run in front of the AMP stage, the
+mailbox and the page. RAMBAR, CACR and the timer are played; times mean
+nothing there.
 
 `tests/test_st_usb_sram_lender.py --cc <m68k gcc> [--build <core-st out folder>]`
 compiles the core's USB SRAM lender (`mods/core-st/usb-sram.c`/`.s`) with a
