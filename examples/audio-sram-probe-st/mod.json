@@ -1,0 +1,7 @@
+{
+  "id": "audio-sram-probe-st", "version": "0.2", "license": "GPL-2.0-or-later",
+  "title": "AUDIO SRAM probe", "device": "syntakt", "os": "1.42",
+  "sources": ["main.c", "menu.s"],
+  "smz_module": {"descriptor": "audio_sram_probe_module",
+    "audio": {"sources": ["audio.c", "kernels.s"], "init": "asp_audio_init"}}
+}

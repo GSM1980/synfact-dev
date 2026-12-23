@@ -74,6 +74,43 @@ class BankModules(unittest.TestCase):
                     bank(names+['filter_module'],init=0)]:
             with self.assertRaises(AssertionError):check_bank_modules(*bad,ALLOWED)
 
+    def test_chain_fast_has_no_event_and_an_audio_initializer(self):
+        names=['sp_sampler_input_module',*ALLOWED[0]]
+        def bank(modules,name=b'CHAIN FAST\0',events=0,subs=0xffffffff,init=0x4204f750+64,inits=(2,)):
+            report,raw=fixture(modules);i=modules.index('chain_fast_module')
+            raw[80+640:80+640+len(name)]=name
+            struct.pack_into('>4I',raw,80+16*i,640,128,subs,events)
+            struct.pack_into('>2I',raw,72,1056-48,512)          # the AUDIO section, no machines
+            raw+=bytes(1056+512-len(raw));struct.pack_into('>I',raw,1056+16,init)
+            struct.pack_into('>%dI'%len(inits),raw,1056+64,*inits)
+            return report,raw
+        for good in [names+['chain_fast_module'],names+['chain_fast_module','mix_fast_module','modulation_skip_module']]:
+            check_bank_modules(*bank(good),ALLOWED)
+        for bad in [bank(['chain_fast_module',*names]),bank(names+['mix_fast_module','chain_fast_module']),
+                    bank(names+['chain_fast_module','chain_fast_module']),bank(names+['chain_fast_module'],b'OTHER\0'),
+                    bank(names+['chain_fast_module'],events=1,subs=672),bank(names+['chain_fast_module'],init=0),
+                    bank(names+['chain_fast_module'],inits=()),bank(names+['chain_fast_module'],inits=(2,4))]:
+            with self.assertRaises(AssertionError):check_bank_modules(*bad,ALLOWED)
+
+    def test_sram_code_follows_chain_fast_with_its_own_initializer(self):
+        names=['sp_sampler_input_module',*ALLOWED[0]]
+        def bank(modules,inits=(2,),label=b'SRAM CODE\0'):
+            report,raw=fixture(modules)
+            for module,at,name in (('chain_fast_module',640,b'CHAIN FAST\0'),('sram_code_module',656,label)):
+                if module not in modules:continue
+                raw[80+at:80+at+len(name)]=name
+                struct.pack_into('>4I',raw,80+16*modules.index(module),at,128,0xffffffff,0)
+            struct.pack_into('>2I',raw,72,1056-48,512)
+            raw+=bytes(1056+512-len(raw));struct.pack_into('>I',raw,1056+16,0x4204f750+64)
+            struct.pack_into('>%dI'%len(inits),raw,1056+64,*inits)
+            return report,raw
+        check_bank_modules(*bank(names+['sram_code_module']),ALLOWED)
+        check_bank_modules(*bank(names+['chain_fast_module','sram_code_module','mix_fast_module'],(2,4)),ALLOWED)
+        for bad in [bank(names+['sram_code_module','chain_fast_module'],(2,4)),bank(names+['chain_fast_module','sram_code_module']),
+                    bank(names+['sram_code_module'],(2,4)),bank(names+['sram_code_module'],()),
+                    bank(names+['sram_code_module'],label=b'OTHER\0')]:
+            with self.assertRaises(AssertionError):check_bank_modules(*bad,ALLOWED)
+
     def test_unknown_duplicate_or_reordered_modules_are_rejected(self):
         names=['sp_sampler_input_module',*ALLOWED[0]]
         for bad in [names+['unknown'],names+['sp_sampler_input_module'],

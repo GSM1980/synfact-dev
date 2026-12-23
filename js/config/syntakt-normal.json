@@ -126,6 +126,18 @@
       ]
     },
     {
+      "id": "chain-fast-st",
+      "path": "mods/chain-fast-st",
+      "kind": "module",
+      "always": true
+    },
+    {
+      "id": "sram-code-st",
+      "path": "mods/sram-code-st",
+      "kind": "module",
+      "always": true
+    },
+    {
       "id": "mix-fast-st",
       "path": "mods/mix-fast-st",
       "kind": "module",

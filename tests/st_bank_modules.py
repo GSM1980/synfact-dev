@@ -122,26 +122,34 @@ def check_bank_modules(report, raw, allowed):
         at=max(names.index(n) for n in own)+1 if own else 0
         return names[:at]+['grain_input_module']+names[at:]
     expected += [after_grain(names) for names in list(expected)]
-    expected += [names+['sample_manager_module'] for names in list(expected)]
+    # Only the lists that hold exactly the bank's own optional modules can match it:
+    # both forms of every module would double the lists at each one.
+    def optional(name):
+        return [names+[name] for names in expected] if name in modules else expected
+    expected=optional('sample_manager_module')
     # Optional modules in bank order: Chorus, COMP, KITLOAD, Playhead, then Modulation Skip.
     # (docs/SYNTAKT-BUILD.md puts modulation skip last in every bank)
-    expected += [names+['chorus_module'] for names in list(expected)]
-    expected += [names+['comp_module'] for names in list(expected)]
+    expected=optional('chorus_module')
+    expected=optional('comp_module')
     # kitload-st (core 2.7): after COMP, before Playhead.
-    expected += [names+['kitload_module'] for names in list(expected)]
+    expected=optional('kitload_module')
     # livemute-st (host API 10): after KIT BANK (after COMP without it), before Playhead.
-    expected += [names+['livemute_module'] for names in list(expected)]
-    expected += [names+['playhead_module'] for names in list(expected)]
-    expected += [names+['microtune_module'] for names in list(expected)]
+    expected=optional('livemute_module')
+    expected=optional('playhead_module')
+    expected=optional('microtune_module')
     # filter-st (core 2.19): after Microtune.
-    expected += [names+['filter_module'] for names in list(expected)]
+    expected=optional('filter_module')
     # seq128-st (core 2.17): after Microtune, before the MAIN optimization modules.
-    expected += [names+['seq128_module'] for names in list(expected)]
-    expected += [names+['br_module'] for names in list(expected)]
+    expected=optional('seq128_module')
+    expected=optional('br_module')
+    # chain-fast-st (core 2.19, AUDIO): before the MAIN optimization modules.
+    expected=optional('chain_fast_module')
+    # sram-code-st (AUDIO, after Chain fast): the busiest AUDIO code in its SRAM.
+    expected=optional('sram_code_module')
     # mix-fast-st and icache-lock-st (experimental, no UI): before modulation skip.
-    expected += [names+['mix_fast_module'] for names in list(expected)]
-    expected += [names+['icache_lock_module'] for names in list(expected)]
-    expected += [names+['modulation_skip_module'] for names in list(expected)]
+    expected=optional('mix_fast_module')
+    expected=optional('icache_lock_module')
+    expected=optional('modulation_skip_module')
     # Playhead 1.2's modal must receive global KEY/ENC before the other UI
     # modules. Machine-owned view callbacks retain their original prefix.
     prefix={'sp_sampler_input_module','st_stereo_module','fm_tone_module','st_subtype_module','wt_slot_module',
@@ -218,6 +226,20 @@ def check_bank_modules(report, raw, allowed):
         assert event==11 and fn<report['main_bytes'] and not fn&1
         audio=48+struct.unpack_from('>I',raw,72)[0];machines=struct.unpack_from('>I',raw,44)[0]
         assert struct.unpack_from('>I',raw,audio+16+16*machines)[0], 'filter-st without its AUDIO initializer'
+    for module,label in (('chain_fast_module',b'CHAIN FAST'),('sram_code_module',b'SRAM CODE')):
+        if module not in modules:continue
+        # No event: its work is on AUDIO, started by its initializer (after filter-st's, when that is there).
+        image=80+4*struct.unpack_from('>I',raw,56)[0]
+        at=image+directory+16*report['modules'].index(module)
+        name,init,subs,n=struct.unpack_from('>4I',raw,at)
+        assert raw[image+name:raw.index(0,image+name)]==label
+        assert init<report['main_bytes'] and not init&1 and not n and subs==0xffffffff
+        audio=48+struct.unpack_from('>I',raw,72)[0];machines=struct.unpack_from('>I',raw,44)[0]
+        first=struct.unpack_from('>I',raw,audio+16+16*machines)[0];inits=[]
+        assert first, module+' without its AUDIO initializer'
+        at=audio+first-0x4204f750                          # the list, zero-terminated
+        while struct.unpack_from('>I',raw,at)[0]:inits.append(struct.unpack_from('>I',raw,at)[0]);at+=4
+        assert len(set(inits))==len(inits)==len({'filter_module','chain_fast_module','sram_code_module'}&set(modules)), 'AUDIO initializers and modules differ'
     if 'sp_sampler_input_module' not in modules:return
     assert any(Path(name).as_posix().endswith('/mods/samplers-st/input.c')
                for name in report['source_sha256']), 'sampler input source not pinned'

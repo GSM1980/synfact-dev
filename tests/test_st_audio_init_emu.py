@@ -7,7 +7,7 @@ and a bad list (or checksum) publishes nothing. Integer code only.
 
   python tests/test_st_audio_init_emu.py --core <core build folder> --bank <smz4 with filter-st> [--bank ...]
 """
-import argparse, struct, sys, zlib
+import argparse, json, struct, sys, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +17,15 @@ from unicorn import Uc, UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, UC_HOOK_CODE   # noqa:
 from unicorn.m68k_const import UC_CPU_M68K_CFV4E, UC_M68K_REG_A7, UC_M68K_REG_PC, UC_M68K_REG_SR  # noqa: E402
 
 LOAD, BANK, STACK, STOP, DIRECTORY = 0x40000400, 0x4204f750, 0x80007f00, 0x4f000000, 0x40040f30
+
+# AUDIO SRAM that a module of the bank frees and fills with the bank's own code (SMZ4.md)
+WINDOWS = [(int(at, 16), size) for at, size in
+           json.loads((ROOT / 'mods/sram-code-st/mod.json').read_text())['smz_module']['audio']['windows']]
+
+
+def in_window(at, code, section):
+    """at is inside a window, and what the initializer left there is the bank's."""
+    return any(w <= at and at + len(code) <= w + size for w, size in WINDOWS) and any(code) and code in section
 
 
 def install(core, sym, section, inits):
@@ -48,7 +57,7 @@ def install(core, sym, section, inits):
                  and word(sym['audio_machine_renders'] + 4 * (t - 52)) == render
                  and u.mem_read(sym['audio_machine_types'] + t, 1)[0] == t - 52]
     return dict(types=[e[0] for e in entry], published=published, cleared=not any(state), ran=ran,
-                multimode=word(DIRECTORY + 12))
+                multimode=word(DIRECTORY + 12), code=bytes(u.mem_read(word(DIRECTORY + 12), 32)))
 
 
 def main():
@@ -78,7 +87,8 @@ def main():
         assert r['published'] == r['types'] and r['cleared'] and r['ran'] == inits, (path.name, r, inits)
         assert (r['multimode'] == 0x400019d6) == (not inits), hex(r['multimode'])
         if inits:
-            assert r['multimode'] in range(BANK + state + 384, BANK + size)
+            assert r['multimode'] in range(BANK + state + 384, BANK + size) or in_window(r['multimode'], r['code'], section), hex(r['multimode'])
+            assert not in_window(r['multimode'], bytes(32), section) and not in_window(0x8000c890, r['code'], section)
             r = install(core, sym, variant((state, 0)), inits)
             assert r['published'] == r['types'] and not r['ran'] and r['multimode'] == 0x400019d6
             # Each bad list needs the whole checksum again: the small banks are enough.
