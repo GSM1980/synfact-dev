@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,13 +38,31 @@ def main():
         obj = (a.out / (name + '.o')).resolve()
         run([a.sgdk_bin / 'gcc.exe', *flags, '-c', src, '-o', obj])
         objects.append(obj)
+    # osc.s, and engine.c again without it (its names ending in _c), to compare
+    names = ('wt_increment', 'wt_level', 'wt_sample_starts', 'wt_osc_init', 'wt_osc_trig', 'wt_osc_block')
+    for name, src, extra in (('same', 'tests/st_wavetable_same.c', ()),
+                             ('engine-c', 'mods/wavetable-st/engine.c', ('-U__mcoldfire__', *('-D%s=%s_c' % (n, n) for n in names)))):
+        obj = (a.out / (name + '.o')).resolve()
+        run([a.sgdk_bin / 'gcc.exe', *flags, *extra, '-c', src, '-o', obj])
+        objects.append(obj)
+    obj = (a.out / 'osc.o').resolve()
+    run([a.sgdk_bin / 'as.exe', *DEVICE.toolchain['asflags'], 'mods/wavetable-st/osc.s', '-o', obj])
+    objects.append(obj)
     script = a.out / 'image.ld'
-    script.write_text('SECTIONS { .image 0x40001000 : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
+    script.write_text('SECTIONS { .image 0x40001000 : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                       '*(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')
     exe, binary = (a.out / 'image.elf').resolve(), (a.out / 'image.bin').resolve()
     run([a.sgdk_bin / 'ld.exe', '-T', script.resolve(), *objects, '-o', exe])
     run([a.sgdk_bin / 'objcopy.exe', '-O', 'binary', '-j', '.image', exe, binary])
     syms = {s.name: s.value for s in Elf.load(exe).symbols if s.name}
+
+    def same(seed):
+        out = run([a.cfbench, binary, '40001000', f'{syms["same_wt"]:x}:18,{seed:x}']).stdout
+        return int(re.search(r'-> d0 ([0-9a-f]{8})', out)[1], 16)
+    with ThreadPoolExecutor(4) as pool:
+        bad = list(pool.map(same, (1, 77, 4242, 90001)))
+    print('osc.s against the C loop: 3072 blocks, %d differing words' % sum(bad))
+    assert not any(bad)
     costs = {}
     for case, bit in (('anim', 0), ('fixed', 1 << 16), ('sample', 3 << 16)):
         for note in (24, 48, 60, 72, 96, 120):

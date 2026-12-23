@@ -1,12 +1,18 @@
 # SP WAVETBL (Syntakt)
 
-Version **0.1.1**, machine type **72**. Requires **core 2.8** (wavetables in
+Version **0.1.2**, machine type **72**. Requires **core 2.8** (wavetables in
 the pool, the tempo control); an older core refuses a bank with it.
 
 Two wavetable oscillators, each with its own ANIM modulator on position and
 level, mixed on one track. It does what the Tonverk's Wavefinder SRC machine
 does; the design, the decisions and the open points are in
 [docs/SP-WAVETBL.md](../../docs/SP-WAVETBL.md).
+
+0.1.2: the native gain and output ramps run in one pass
+(`<syntakt/voice-gain.h>`), and the parameter row is copied by longwords: less AUDIO CPU,
+the same words. The oscillator's loop is in assembly (`osc.s`) for a mono sample or a
+wavetable whose position stays between the same two waves for the block; the C loop
+plays the rest and is the reference.
 
 ## The native drive stays dry (0.1.1)
 
@@ -114,6 +120,7 @@ that opens it.
 | `input.c` | the `WT SLOT LIST` module: SLOT's encoder opens the list, NO/YES, FUNC + a knob, SYN + NO (MAIN) |
 | `audio.c` | the AUDIO glue: controls, pool, native declick/gain (as SY MnM) |
 | `engine.c`, `engine.h` | the oscillator and ANIM, portable integer C |
+| `osc.s` | the oscillator's loop on the AUDIO CPU |
 | `tables.h`, `tools/gen_tables.py` | pitch, ANIM times, tempo divisions, level limits |
 
 ## Tests and cost
@@ -128,9 +135,10 @@ that opens it.
   every other word is as found, while osc 1 and the stock update have got A.POS.
 - `tests/test_wavetable_st_cfbench.py --cfbench <cfbench>`: instructions of one
   track's block on analog-emu's ColdFire, both oscillators on a 64-wave table:
-  about 3,100 with a fixed position between two waves (a table or a plain
-  sample alike), about 3,800 with ANIM on position. Instructions only, not cache stalls; no unit measurement
-  yet.
+  about 2,400 with a fixed position between two waves (2,300 with a plain
+  sample), about 3,500 with ANIM on position. Instructions only, not cache stalls. It
+  also runs `osc.s` against the C loop (`tests/st_wavetable_same.c`): 3,072 blocks of
+  random tables, notes, positions, levels and shapes, samples and state equal.
 
 - `tests/test_wavetable_st_page_emu.py --stock <OS 1.42> --bank <bank>`
   (in the regressions with Unicorn and `SYNTAKT_STOCK`): the bank's draw and
