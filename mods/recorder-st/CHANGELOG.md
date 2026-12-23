@@ -6,6 +6,7 @@ Generated from git history by `tools/changelog.py`. Latest version: 1.6.1.
 
 - Audio Recorder 1.6.1: the page keys do nothing while the Recorder is shown (`9536c63`, 2026-12-22)
 - Changelogs: SP 1.6.5, Audio Recorder 1.6.1, Sample Manager 1.3.6, MD KIT 0.5.0 (`857253c`, 2026-12-22)
+- Changelogs: core 2.19.0, SP 1.6.6, Digital Filters 0.1.0 (`e7e0043`, 2026-12-22)
 
 ## 1.6.0 (2026-12-21)
 

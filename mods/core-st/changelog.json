@@ -8,9 +8,19 @@
       "date": "2026-12-22",
       "commits": [
         {
+          "sha": "ecaaf58",
+          "date": "2026-12-23",
+          "subject": "Bank builder: AUDIO SRAM windows for a bank's busiest code"
+        },
+        {
           "sha": "513250c",
           "date": "2026-12-22",
           "subject": "Core 2.19.0: a module can bring AUDIO code, started by an initializer"
+        },
+        {
+          "sha": "e7e0043",
+          "date": "2026-12-22",
+          "subject": "Changelogs: core 2.19.0, SP 1.6.6, Digital Filters 0.1.0"
         }
       ]
     },

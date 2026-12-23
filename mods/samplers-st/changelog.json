@@ -1,8 +1,19 @@
 {
   "id": "samplers-st",
   "title": "SP sample machines",
-  "latest": "1.6.6",
+  "latest": "1.6.7",
   "entries": [
+    {
+      "version": "1.6.7",
+      "date": "2026-12-23",
+      "commits": [
+        {
+          "sha": "f44ae9d",
+          "date": "2026-12-23",
+          "subject": "SP 1.6.7: less AUDIO CPU for mono and stereo tracks, the same sound"
+        }
+      ]
+    },
     {
       "version": "1.6.6",
       "date": "2026-12-22",
@@ -11,6 +22,11 @@
           "sha": "600fb04",
           "date": "2026-12-22",
           "subject": "SP 1.6.6: stereo tracks run the filter types a module adds"
+        },
+        {
+          "sha": "e7e0043",
+          "date": "2026-12-22",
+          "subject": "Changelogs: core 2.19.0, SP 1.6.6, Digital Filters 0.1.0"
         }
       ]
     },

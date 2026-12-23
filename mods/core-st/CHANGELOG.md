@@ -4,7 +4,9 @@ Generated from git history by `tools/changelog.py`. Latest version: 2.19.0.
 
 ## 2.19.0 (2026-12-22)
 
+- Bank builder: AUDIO SRAM windows for a bank's busiest code (`ecaaf58`, 2026-12-23)
 - Core 2.19.0: a module can bring AUDIO code, started by an initializer (`513250c`, 2026-12-22)
+- Changelogs: core 2.19.0, SP 1.6.6, Digital Filters 0.1.0 (`e7e0043`, 2026-12-22)
 
 ## 2.18.0 (2026-12-21)
 

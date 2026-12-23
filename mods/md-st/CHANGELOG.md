@@ -1,11 +1,16 @@
 # Changelog: MD MACHINEDRUM
 
-Generated from git history by `tools/changelog.py`. Latest version: 0.5.0.
+Generated from git history by `tools/changelog.py`. Latest version: 0.5.1.
+
+## 0.5.1 (2026-12-23)
+
+- MD KIT 0.5.1: TRX, EFM-CY and PI metals in less AUDIO CPU, the same sound (`bb4c7a6`, 2026-12-23)
 
 ## 0.5.0 (2026-12-22)
 
 - MD KIT 0.5.0: the note tunes the voices from their PTCH (`2a4f0cc`, 2026-12-22)
 - Changelogs: SP 1.6.5, Audio Recorder 1.6.1, Sample Manager 1.3.6, MD KIT 0.5.0 (`857253c`, 2026-12-22)
+- Changelogs: core 2.19.0, SP 1.6.6, Digital Filters 0.1.0 (`e7e0043`, 2026-12-22)
 
 ## 0.4.3 (2026-12-21)
 

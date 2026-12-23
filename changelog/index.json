@@ -9,6 +9,13 @@
       "path": "mods/arp-st"
     },
     {
+      "slug": "chain-fast-st",
+      "id": "chain-fast-st",
+      "title": "Chain fast: lighter stock drive, filter, SWARM and CHORD on the AUDIO CPU",
+      "latest": "0.1.0",
+      "path": "mods/chain-fast-st"
+    },
+    {
       "slug": "chorus-st",
       "id": "chorus-st",
       "title": "Chorus",
@@ -33,28 +40,28 @@
       "slug": "digimono-st",
       "id": "digimono-st",
       "title": "SY MnM",
-      "latest": "0.9.2",
+      "latest": "0.9.3",
       "path": "mods/digimono-st"
     },
     {
       "slug": "filter-st",
       "id": "filter-st",
       "title": "Digital Filters",
-      "latest": "0.1.0",
+      "latest": "0.1.1",
       "path": "mods/filter-st"
     },
     {
       "slug": "fm-tone-st",
       "id": "fm-tone-st",
       "title": "SY FM DTONE",
-      "latest": "1.1.2",
+      "latest": "1.1.3",
       "path": "mods/fm-tone-st"
     },
     {
       "slug": "grain-st",
       "id": "grain-st",
       "title": "SP GRAIN",
-      "latest": "0.1.0",
+      "latest": "0.1.1",
       "path": "mods/grain-st"
     },
     {
@@ -96,7 +103,7 @@
       "slug": "md-st",
       "id": "md-st",
       "title": "MD MACHINEDRUM",
-      "latest": "0.5.0",
+      "latest": "0.5.1",
       "path": "mods/md-st"
     },
     {
@@ -159,7 +166,7 @@
       "slug": "samplers-st",
       "id": "samplers-st",
       "title": "SP sample machines",
-      "latest": "1.6.6",
+      "latest": "1.6.7",
       "path": "mods/samplers-st"
     },
     {
@@ -177,6 +184,13 @@
       "path": "mods/seqstep-st"
     },
     {
+      "slug": "sram-code-st",
+      "id": "sram-code-st",
+      "title": "SRAM code: the bank's busiest audio code in the AUDIO CPU's own memory",
+      "latest": "0.1.0",
+      "path": "mods/sram-code-st"
+    },
+    {
       "slug": "state-st",
       "id": "state-st",
       "title": "Core parameter storage",
@@ -187,21 +201,21 @@
       "slug": "system-info-smz-st",
       "id": "system-info-smz-st",
       "title": "System info",
-      "latest": "1.3.1",
+      "latest": "1.3.2",
       "path": "mods/system-info-smz-st"
     },
     {
       "slug": "system-info-st",
       "id": "system-info-st",
       "title": "System info",
-      "latest": "1.3.1",
+      "latest": "1.3.2",
       "path": "mods/system-info-st"
     },
     {
       "slug": "wavetable-st",
       "id": "wavetable-st",
       "title": "SP WAVETBL",
-      "latest": "0.1.1",
+      "latest": "0.1.2",
       "path": "mods/wavetable-st"
     }
   ]

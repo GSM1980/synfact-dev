@@ -1,8 +1,19 @@
 {
   "id": "grain-st",
   "title": "SP GRAIN",
-  "latest": "0.1.0",
+  "latest": "0.1.1",
   "entries": [
+    {
+      "version": "0.1.1",
+      "date": "2026-12-23",
+      "commits": [
+        {
+          "sha": "de7ecca",
+          "date": "2026-12-23",
+          "subject": "SP GRAIN 0.1.1: lighter gain and row copy, code marked for SRAM"
+        }
+      ]
+    },
     {
       "version": "0.1.0",
       "date": "2026-12-03",
@@ -11,6 +22,11 @@
           "sha": "857253c",
           "date": "2026-12-22",
           "subject": "Changelogs: SP 1.6.5, Audio Recorder 1.6.1, Sample Manager 1.3.6, MD KIT 0.5.0"
+        },
+        {
+          "sha": "e7e0043",
+          "date": "2026-12-22",
+          "subject": "Changelogs: core 2.19.0, SP 1.6.6, Digital Filters 0.1.0"
         },
         {
           "sha": "49338dc",

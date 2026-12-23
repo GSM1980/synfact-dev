@@ -1,10 +1,15 @@
 # Changelog: SY FM DTONE
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.1.2.
+Generated from git history by `tools/changelog.py`. Latest version: 1.1.3.
+
+## 1.1.3 (2026-12-23)
+
+- FM DTONE 1.1.3: rewritten operators, about a quarter less AUDIO CPU, the same sound (`e52c713`, 2026-12-23)
 
 ## 1.1.2 (2026-11-17)
 
 - Changelogs: SP 1.6.5, Audio Recorder 1.6.1, Sample Manager 1.3.6, MD KIT 0.5.0 (`857253c`, 2026-12-22)
+- Changelogs: core 2.19.0, SP 1.6.6, Digital Filters 0.1.0 (`e7e0043`, 2026-12-22)
 - Changelogs: core 2.17.2, MD 0.4.2/0.4.3, SY MnM 0.9.2 and the 2.17.1 work (`49338dc`, 2026-12-21)
 - Changelogs: core 2.18.0, Audio Recorder 1.6.0, Sample Manager 1.3.4 (HZFS v3) (`4f28775`, 2026-12-21)
 - Changelogs: SP 1.6.4, Chorus 1.3.8, ARP 1.11.4, Sample Manager 1.3.5 (`4af7bee`, 2026-12-21)

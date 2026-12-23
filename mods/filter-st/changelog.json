@@ -1,8 +1,19 @@
 {
   "id": "filter-st",
   "title": "Digital Filters",
-  "latest": "0.1.0",
+  "latest": "0.1.1",
   "entries": [
+    {
+      "version": "0.1.1",
+      "date": "2026-12-23",
+      "commits": [
+        {
+          "sha": "00e5934",
+          "date": "2026-12-23",
+          "subject": "Digital Filters 0.1.1: the stock types run on Chain fast's lighter filter"
+        }
+      ]
+    },
     {
       "version": "0.1.0",
       "date": "2026-12-22",
@@ -11,6 +22,11 @@
           "sha": "8c751e3",
           "date": "2026-12-22",
           "subject": "Digital Filters 0.1.0: fifteen filter types and a RESO for BASE/WDTH"
+        },
+        {
+          "sha": "e7e0043",
+          "date": "2026-12-22",
+          "subject": "Changelogs: core 2.19.0, SP 1.6.6, Digital Filters 0.1.0"
         }
       ]
     }

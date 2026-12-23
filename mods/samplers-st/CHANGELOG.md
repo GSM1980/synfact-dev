@@ -1,10 +1,15 @@
 # Changelog: SP sample machines
 
-Generated from git history by `tools/changelog.py`. Latest version: 1.6.6.
+Generated from git history by `tools/changelog.py`. Latest version: 1.6.7.
+
+## 1.6.7 (2026-12-23)
+
+- SP 1.6.7: less AUDIO CPU for mono and stereo tracks, the same sound (`f44ae9d`, 2026-12-23)
 
 ## 1.6.6 (2026-12-22)
 
 - SP 1.6.6: stereo tracks run the filter types a module adds (`600fb04`, 2026-12-22)
+- Changelogs: core 2.19.0, SP 1.6.6, Digital Filters 0.1.0 (`e7e0043`, 2026-12-22)
 
 ## 1.6.5 (2026-12-22)
 
