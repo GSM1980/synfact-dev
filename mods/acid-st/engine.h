@@ -26,6 +26,9 @@ typedef unsigned int acid_u32;
 typedef int acid_s32;
 #define ACID_BLOCK 32u
 enum {ACID_SAW, ACID_SQUARE, ACID_TRIANGLE, ACID_WAVES};
+/* DTYP (0.6.0): where DRIV drives. PRE: into the filter (the 303's input,
+ * as before 0.6); the others: a distortion after the filter. */
+enum {ACID_PRE, ACID_OVERDRIVE, ACID_DISTORTION, ACID_FUZZ, ACID_FOLD, ACID_DISTS};
 
 /* One block's controls. Knob values are 0..127 (the Sound word >> 8);
  * pitch is Q8 semitones (MIDI note << 8). */
@@ -36,6 +39,8 @@ struct acid_in {
     acid_u32 trig;             /* a new note starts this block */
     acid_u32 accented;         /* that note is accented */
     acid_u32 slide;            /* that note slides in from the last one: no envelope restart */
+    acid_u32 dist;             /* DTYP: ACID_PRE .. ACID_FOLD */
+    acid_u32 tone;             /* DTON 0..127: the distortion's low-pass (127: open) */
 };
 
 struct acid_voice {
@@ -50,6 +55,7 @@ struct acid_voice {
     acid_s32 s[4];             /* the low-pass stages' states, Q22 */
     acid_s32 fb, hin, hout;    /* the three high-passes' states, Q22 */
     acid_s32 osc;              /* the oscillator's rounding low-pass, Q22 */
+    acid_s32 tone;             /* the distortion's tone low-pass, Q16 */
     acid_u32 gain;             /* last block's output gain, Q12 */
 };
 

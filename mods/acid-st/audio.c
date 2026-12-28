@@ -24,9 +24,9 @@
 #define ACID_AENR 0x33u
 #define ACID_SIGNATURE 0x41430101u
 #define ACID_REST_BLOCKS 32u
-/* Extended controls 8..11 (main.c): TUNE, WAVE, DRIV, LEV. */
-#define ACID_EXT 4u
-static const unsigned short acid_ext_default[ACID_EXT]={0x4000,0,0x1000,0x6400};
+/* Extended controls 8..13 (main.c): TUNE, WAVE, DRIV, LEV, DTYP, DTON. */
+#define ACID_EXT 6u
+static const unsigned short acid_ext_default[ACID_EXT]={0x4000,0,0x1000,0x6400,0,0x7f00};
 struct acid_track {
     struct acid_voice voice;
     unsigned loaded,live,quiet;
@@ -77,6 +77,7 @@ void acid_update(unsigned pitch,void *voice,const unsigned short *params)
     in->accented=knob(params[0x1a])!=0;in->slide=knob(params[0x19])!=0;
     in->pitch=(int)(pitch>>8)+((int)s->ext[0]-0x4000);
     in->wave=knob(s->ext[1]);in->drive=knob(s->ext[2]);in->level=knob(s->ext[3]);
+    in->dist=knob(s->ext[4]);in->tone=knob(s->ext[5]);
     in->trig=trig;
     if(trig){s->live=1;s->quiet=0;}
     /* Sleep only after the native AMP has finished; the next trig wakes the voice. */

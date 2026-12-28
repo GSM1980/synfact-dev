@@ -19,9 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 BLOCK = 32
 FIELDS = ('pitch', 'wave', 'cutoff', 'reso', 'envmod', 'decay', 'accent',
-          'slide_time', 'drive', 'level', 'trig', 'accented', 'slide')
+          'slide_time', 'drive', 'level', 'trig', 'accented', 'slide', 'dist', 'tone')
 BASE = dict(pitch=36 * 256, wave=0, cutoff=40, reso=100, envmod=70, decay=50, accent=100,
-            slide_time=40, drive=20, level=100, trig=0, accented=0, slide=0)
+            slide_time=40, drive=20, level=100, trig=0, accented=0, slide=0, dist=0, tone=127)
 failures = []
 
 
@@ -82,8 +82,9 @@ def random_blocks(seed, n=3000):
             cur['accented'] = rnd.random() < 0.4
             cur['slide'] = rnd.random() < 0.3
         if rnd.random() < 0.05:
-            k = rnd.choice(FIELDS[1:10])
-            cur[k] = rnd.randint(0, 3) if k == 'wave' else rnd.choice([0, 127, rnd.randint(0, 200)])
+            k = rnd.choice(FIELDS[1:10] + ('dist', 'tone'))
+            cur[k] = (rnd.randint(0, 3) if k == 'wave' else rnd.randint(0, 6) if k == 'dist'
+                      else rnd.choice([0, 127, rnd.randint(0, 200)]))
         blocks.append(dict(cur, accented=int(cur['accented']), slide=int(cur['slide'])))
     return blocks
 
@@ -98,8 +99,10 @@ def host_checks(exe):
     for wave in range(3):
         for reso in (0, 127):
             for drive in (0, 127):
-                extremes += note(400, wave=wave, cutoff=127, reso=reso, envmod=127, drive=drive, level=127,
-                                 accented=1, accent=127, pitch=131 * 256 if drive else 0)
+                for dist in range(5):
+                    extremes += note(200, wave=wave, cutoff=127, reso=reso, envmod=127, drive=drive, level=127,
+                                     accented=1, accent=127, pitch=131 * 256 if drive else 0, dist=dist,
+                                     tone=0 if dist == 4 else 127)
     check(run_host(exe, extremes) is not None, 'extreme settings: every sample under 2^30')
     bright = [highs(run_host(exe, note(600, cutoff=c, reso=0, envmod=0))[4800:]) for c in (20, 50, 80, 110)]
     check(all(a < b for a, b in zip(bright, bright[1:])), 'the cutoff opens the filter: %s' % ['%.3f' % b for b in bright])
@@ -112,6 +115,27 @@ def host_checks(exe):
     long_ = run_host(exe, note(400, decay=127, envmod=127, reso=0, cutoff=10))
     tail = slice(300 * BLOCK, 400 * BLOCK)
     check(highs(long_[tail]) > highs(short[tail]), 'a longer DEC keeps the filter open longer')
+    # 0.6.0: DRIV and DTYP change the sound, the triangle has overtones to sweep
+    names = ('PRE', 'OVDR', 'DIST', 'FUZZ', 'FOLD')
+    def shape(x):
+        r = rms(x)
+        return [v / 2 ** 30 / r for v in x]
+    for dist in range(5):
+        lo = run_host(exe, note(600, dist=dist, drive=0))[4800:]
+        hi = run_host(exe, note(600, dist=dist, drive=127))[4800:]
+        change = rms([(a - b) * 2 ** 30 for a, b in zip(shape(hi), shape(lo))])
+        check(change > 0.3, '%s: DRIV 127 changes the waveform (%.2f), level %.3f vs %.3f'
+              % (names[dist], change, rms(hi), rms(lo)))
+        if dist:
+            check(rms(hi) < rms(lo) * 2.2, '%s: and keeps the level within about +7 dB' % names[dist])
+        tail = run_host(exe, note(1000, dist=dist, drive=127, accented=1))[16000:]
+        mean = sum(tail) / len(tail) / 2 ** 30
+        check(abs(mean) < 0.05 * rms(tail), '%s: no DC (mean %.4f, rms %.3f)' % (names[dist], mean, rms(tail)))
+    dark = highs(run_host(exe, note(600, dist=2, drive=100, tone=0))[4800:])
+    open_ = highs(run_host(exe, note(600, dist=2, drive=100, tone=127))[4800:])
+    check(dark < open_ * 0.7, 'DTON darkens the distortion: %.3f vs %.3f' % (dark, open_))
+    tri = [highs(run_host(exe, note(600, wave=2, cutoff=c, reso=0, envmod=0))[4800:]) for c in (20, 110)]
+    check(tri[1] > tri[0] * 1.25, 'the cutoff is heard on the triangle (0.5: none): %.3f -> %.3f' % tuple(tri))
     a = note(100, pitch=36 * 256) + note(100, pitch=48 * 256, slide=1, slide_time=100)
     b = note(100, pitch=36 * 256) + note(100, pitch=48 * 256, slide=0)
     sa, sb = run_host(exe, a), run_host(exe, b)
@@ -163,7 +187,7 @@ def coldfire_checks(exe, out):
     call('acid_cf_init')
     got, costs = [], []
     for b in blocks:
-        u.mem_write(sym['acid_cf_in'], struct.pack('>13i', *[int(b[f]) for f in FIELDS]))
+        u.mem_write(sym['acid_cf_in'], struct.pack('>%di' % len(FIELDS), *[int(b[f]) for f in FIELDS]))
         costs.append(call('acid_cf_block'))
         got += struct.unpack('>32i', bytes(u.mem_read(sym['acid_cf_acc'], 4 * BLOCK)))
     check(got == want, 'ColdFire build matches the host bit for bit over %d blocks' % len(blocks))

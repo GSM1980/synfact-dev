@@ -1,6 +1,6 @@
 # SY ACID (Syntakt)
 
-Version **0.5.0**, machine type **74**. Built and tested against **core 2.16.0**.
+Version **0.6.0**, machine type **74**. Built and tested against **core 2.16.0**.
 Status: **in development**, not yet heard on a unit.
 
 A 303-style bass voice for the digital tracks, voiced for hypnotic and psy
@@ -22,6 +22,8 @@ example).
 | SLD | | 0..127 | glide time constant of a slide, 2..200 ms; 94 (the default) is the 303's 60 ms |
 | ACNT | | OFF, ON | this step is accented: p-lock it on a trig |
 | SLDE | | OFF, ON | this step slides in from the last note: p-lock it on a trig |
+| | DTYP | PRE, OVDR, DIST, FUZZ, FOLD | where DRIV drives (0.6.0): PRE into the filter (the 303's input); the others a distortion after the filter |
+| | DTON | 0..127 | the distortion's tone: a low-pass from about 470 Hz (0) to open (127) |
 
 ## The generator
 
@@ -40,6 +42,25 @@ An accented step (ACNT on) does what the original circuit does:
   together do not let it discharge, and their sweep rises from note to note;
   as on the 303, more resonance makes the capacitor slower, for a deeper
   "wow".
+
+## Drive and distortion (0.6.0)
+
+DRIV drives the stage DTYP picks:
+
+- **PRE**: into the filter, as on a 303 fed hot (1x to 8x; 1x to 4x before 0.6). It thickens and gets louder, the filter keeps it round.
+- **OVDR**: an asymmetric soft overdrive after the filter (up to 12x): warm, even harmonics.
+- **DIST**: the same curve, symmetric and much harder (up to 32x): the classic psy acid scream.
+- **FUZZ**: clipped with a crossover gap (up to 40x): spitting, broken.
+- **FOLD**: a wavefolder (up to 8x): overtones that move as DRIV turns; p-lock or modulate it.
+
+After the distortion, DTON low-passes it and the output high-pass takes any
+DC away. The post types make up their level (1/sqrt of the drive), so DRIV
+changes the character more than the loudness (+3 dB at most). A post type
+costs about 25 instructions a sample more.
+
+The triangle (WAVE TRI) is three times as hot into the input drive since
+0.6.0: a plain triangle has almost no overtones, so the filter had nothing
+to sweep and it sounded dull and quiet; now it is a rounded trapezoid.
 
 ## Level
 
@@ -91,12 +112,13 @@ that consecutive accents climb, that DEC keeps the filter open longer and
 that a slide glides. `--coldfire` also builds it with the bank's flags,
 runs it in Unicorn's ColdFire V4e and compares it with the host bit for bit
 (it needs `unicorn` and `m68k-elf-` binutils and GCC on the path, or the
-prefix in `ACID_CROSS`). Cost there (0.4.0): about 7,700 instructions per 32-frame
+prefix in `ACID_CROSS`). Cost there (0.4.0, PRE): about 7,700 instructions per 32-frame
 block on average, 8,500 at worst (instructions, not cycles), down from 9,700
 and 10,500 in 0.3: the filter's loop solve and the edge rounding use one
 multiply where the result is not integrated by a slow filter state (the
 output moves by -75 dB against 0.3's; the slow high-passes and the four
-stages keep the exact two-part product).
+stages keep the exact two-part product). With 0.6.0's random DTYP in the mix the
+mean is about 8,500 and the worst block about 10,100.
 
 ```bash
 python tests/test_acid_legato_emu.py --stock "$SYNTAKT_STOCK" --out out/<new folder>

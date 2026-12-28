@@ -60,7 +60,7 @@ void acid_init(struct acid_voice *v)
     v->sounding = 0;
     for (i = 0; i < 4; i++)
         v->s[i] = 0;
-    v->fb = v->hin = v->hout = v->osc = 0;
+    v->fb = v->hin = v->hout = v->osc = v->tone = 0;
     v->gain = 0;
 }
 
@@ -97,9 +97,59 @@ static acid_s32 tpt(acid_s32 *s, acid_s32 x, acid_s32 g)
     return y;
 }
 
+/* The distortions (0.6.0), on the filter's output in Q16 (65536 = 1.0)
+ * after the drive gain: bounded (|y| < 2^17), silent in silence (no DC at
+ * rest), no division. soft4 is soft() in Q16: flat beyond +-2. */
+static acid_s32 soft4(acid_s32 u)
+{
+    return soft(clamp(u, -131072, 131072) >> 2) << 2;
+}
+
+static acid_s32 distort(acid_u32 type, acid_s32 u)
+{
+    acid_s32 v, m;
+    switch (type) {
+    case ACID_OVERDRIVE:          /* soft, asymmetric: even harmonics, like a tube */
+        return soft4(u + 16384) - soft4(16384);
+    case ACID_DISTORTION:         /* the same curve, symmetric, hit much harder */
+        return soft4(u);
+    case ACID_FUZZ:               /* clipped, with a crossover gap: spitting, broken */
+        v = soft4(u);
+        v = v > 13107 ? v - 13107 : v < -13107 ? v + 13107 : 0;
+        return v + (v >> 2);
+    case ACID_FOLD:               /* a triangle fold at +-1: overtones that move with DRIV */
+        m = (u + 65536) & 262143;  /* period 4.0 */
+        return (m < 131072 ? m : 262144 - m) - 65536;
+    default:
+        return u;
+    }
+}
+
+/* DRIV's gain into each distortion, Q8 per knob step (1x at 0): up to
+ * 12x, 32x, 40x and 8x. */
+static const unsigned short acid_dist_gain[ACID_DISTS] = {0, 22, 62, 78, 14};
+
+/* floor(sqrt(x)), for the distortion's make-up once a block. */
+static acid_u32 isqrt(acid_u32 x)
+{
+    acid_u32 r = 0, b = 1u << 30;
+    while (b > x)
+        b >>= 2;
+    while (b) {
+        if (x >= r + b) {
+            x -= r + b;
+            r = (r >> 1) + b;
+        } else {
+            r >>= 1;
+        }
+        b >>= 2;
+    }
+    return r;
+}
+
 void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
 {
-    acid_u32 inc, dt, inv, gain0, gain1, i, wave, drive, coef, charge;
+    acid_u32 inc, dt, inv, gain0, gain1, i, wave, drive, coef, charge, dist, dgain, tone, makeup;
     acid_s32 note, a, g, g2, g4, c1, c2, c3, c4, k, kh, d, meg14;
 
     /* A new note: the pitch jumps and both envelopes restart, unless it
@@ -189,7 +239,17 @@ void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
         dt = 1;
     inv = 0xffffffffu / dt;
     wave = in->wave < ACID_WAVES ? in->wave : ACID_SAW;
-    drive = 4096u + knob(in->drive) * 96u;                    /* Q12: 1 .. 4 */
+    dist = in->dist < ACID_DISTS ? in->dist : ACID_PRE;
+    /* PRE: DRIV into the filter, 1 .. 8 (0.6; 1 .. 4 before). The post
+     * types keep a fixed, light input drive and work after the filter. */
+    drive = dist == ACID_PRE ? 4096u + knob(in->drive) * 225u : 4096u + 20u * 96u;   /* Q12 */
+    dgain = 256u + knob(in->drive) * acid_dist_gain[dist];   /* Q8 */
+    /* Make-up 1 / sqrt(gain), Q12: DRIV changes the character more than
+     * the level (about +3 dB at most instead of +14). */
+    makeup = 65536u / isqrt(dgain);
+    /* DTON: a one-pole low-pass after the distortion, from about 470 Hz
+     * (0) to open (127, bypassed). */
+    tone = knob(in->tone) >= 127u ? 0u : acid_cutoff_g[70u + (knob(in->tone) * 65u) / 127u];
 
     for (i = 0; i < ACID_BLOCK; i++) {
         acid_u32 t = v->phase >> 16;
@@ -202,8 +262,11 @@ void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
             x += blep(t, dt, inv);
             x -= blep((t + 32768u) & 65535u, dt, inv);
         } else {
+            /* 0.6.0: three times as hot (+-3.0), so the input drive rounds it into
+             * a soft trapezoid whose overtones the filter can sweep; a plain
+             * triangle has almost none, and sounded dull and quiet. */
             x = (acid_s32)t - 32768;
-            x = (x < 0 ? -x : x) - ONE14;
+            x = ((x < 0 ? -x : x) - ONE14) * 3;
         }
         v->phase += inc;
         /* Drive (soft-clipped), rounded edges, then the input coupling's high-pass. */
@@ -224,7 +287,15 @@ void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
         y = tpt(&v->s[2], y, g);
         y = tpt(&v->s[3], y, g);
         tpt(&v->fb, y, ACID_G_FEEDBACK_HP);
-        /* The output coupling's high-pass, then the gain. */
+        /* The distortion after the filter (Q16), its tone, then the output
+         * coupling's high-pass (which also takes any DC it made), then the gain. */
+        if (dist != ACID_PRE) {
+            acid_s32 d = clamp(y >> 6, -131071, 131071);
+            d = distort(dist, (d * (acid_s32)dgain) >> 8);   /* |d x dgain| < 2^31 */
+            if (tone)
+                d = tpt(&v->tone, d, (acid_s32)tone);
+            y = ((d * (acid_s32)makeup) >> 12) * 48;            /* x 0.75, back to Q22 */
+        }
         y -= tpt(&v->hout, y, ACID_G_OUTPUT_HP);
         out = clamp(y >> 6, -131071, 131071);                   /* Q16 */
         gain = (acid_s32)(gain0 + (((acid_s32)(gain1 - gain0) * (acid_s32)i) >> 5));
