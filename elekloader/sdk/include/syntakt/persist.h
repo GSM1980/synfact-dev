@@ -20,4 +20,10 @@ struct st_persistence_api {
 #define ST_PREF_LIVE_MUTE 3u
 #define ST_PREF_MICROTUNE 4u
 #define ST_PREF_MICROTUNE_A4 5u
+/* ACID GEN 0.2's shared settings: three words {41470001h, ...} in key 5.
+ * Every key is taken, so it shares Microtune's A4 key: the lengths differ (3
+ * and 1), and a record of another length reads as absent for both, so
+ * neither takes the other's value. With both installed, a save of one
+ * resets the other to its default at the next start. */
+#define ST_PREF_ACID_GEN ST_PREF_MICROTUNE_A4
 #endif

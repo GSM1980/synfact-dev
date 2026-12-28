@@ -1,6 +1,6 @@
 # SY ACID (Syntakt)
 
-Version **0.6.0**, machine type **74**. Built and tested against **core 2.16.0**.
+Version **0.7.0**, machine type **74**. Built and tested against **core 2.16.0**.
 Status: **in development**, not yet heard on a unit.
 
 A 303-style bass voice for the digital tracks, voiced for hypnotic and psy
@@ -63,6 +63,13 @@ The triangle (WAVE TRI) is three times as hot into the input drive since
 to sweep and it sounded dull and quiet; now it is a rounded trapezoid.
 
 ## Level
+Since 0.7.0 the output has a soft limiter: straight up to 2.5 dB under full
+scale, then a smooth curve that never reaches it, so LEV 127 with accent,
+RES and drive at the top rounds off instead of clipping hard. The filter's
+input is bounded, so RES 127 with the cutoff falling fast cannot wrap into a
+tick, and the gain stops at 4.0 (it only came near at LEV 127 with a full
+accent and RES).
+
 
 0.5.0 raises the output by 6 dB: at LEV 127 a plain note peaks about 7 dB
 below full scale and stacked accents about 2 dB below it (0.4 was 6 dB

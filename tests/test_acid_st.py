@@ -131,6 +131,21 @@ def host_checks(exe):
         tail = run_host(exe, note(1000, dist=dist, drive=127, accented=1))[16000:]
         mean = sum(tail) / len(tail) / 2 ** 30
         check(abs(mean) < 0.05 * rms(tail), '%s: no DC (mean %.4f, rms %.3f)' % (names[dist], mean, rms(tail)))
+    # 0.7.0: RES 127 with the cutoff falling from open to shut in one block
+    # does not wrap (a wrap is a full-scale jump between two samples).
+    fall = []
+    for n in range(8):
+        hi = note(60, reso=127, cutoff=127, envmod=127, accented=1, drive=127, wave=n % 2)
+        lo = [dict(b, cutoff=0, envmod=0, trig=0) for b in note(60, reso=127, wave=n % 2)]
+        fall += hi + lo
+    y = run_host(exe, fall)
+    jump = max(abs(y[i] - y[i - 1]) for i in range(1, len(y))) / 2 ** 30
+    check(jump < 0.5, 'RES 127, cutoff falling fast: largest step %.3f of full scale' % jump)
+    # The soft limiter: extreme settings stay under full scale and keep their shape.
+    loud = run_host(exe, note(600, level=127, drive=127, reso=127, accent=127, accented=1, dist=2, tone=127))
+    check(peak(loud) < 1.0, 'LEV 127 at the extremes stays under full scale: peak %.3f' % peak(loud))
+    flat = sum(1 for v in loud if abs(v) > 0.999 * 2 ** 30)
+    check(flat == 0, 'and is never flattened at full scale (%d samples)' % flat)
     dark = highs(run_host(exe, note(600, dist=2, drive=100, tone=0))[4800:])
     open_ = highs(run_host(exe, note(600, dist=2, drive=100, tone=127))[4800:])
     check(dark < open_ * 0.7, 'DTON darkens the distortion: %.3f vs %.3f' % (dark, open_))

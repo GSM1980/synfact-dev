@@ -172,6 +172,17 @@ def run(bank, core):
         elif pc in (0x400f7fb6, 0x400f7d9a):
             state['drawn'].append(('box', [word(sp + 8 + 4 * i) for i in range(4)]))
             ret()
+        elif pc == state.get('prefs_at'):
+            key, values, count, write = (word(sp + 4 + 4 * i) for i in range(4))
+            state['pref_calls'].append((key, count, write))
+            if write:
+                state['store'][key] = [word(values + 4 * i) for i in range(count)]
+                ret(1)
+            elif key in state['store'] and len(state['store'][key]) == count:
+                put(values, *state['store'][key])
+                ret(1)
+            else:
+                ret(0)
         elif pc == 0x400f8b68:
             text = bytes(uc.mem_read(word(sp + 24), 32)).split(b'\0')[0].decode()
             state['drawn'].append(('text', [word(sp + 12), word(sp + 16)], text))
@@ -190,6 +201,9 @@ def run(bank, core):
         0x400f6884, 0x400f6a96, 0x4003a1c2, 0x400f9478, 0x400f7fb6, 0x400f7d9a, 0x400f8b68, 0x400f8bd0}
     for address in boundaries:
         uc.hook_add(UC_HOOK_CODE, hook, begin=address, end=address)
+    # The core's preferences (key 1..8): a store in the fixture.
+    state.update(prefs_at=symbols['core:core_preferences'], store={}, pref_calls=[])
+    uc.hook_add(UC_HOOK_CODE, hook, begin=state['prefs_at'], end=state['prefs_at'])
 
     def call(address, *args):
         uc.reg_write(UC_M68K_REG_SR, 0x2700)
@@ -475,6 +489,54 @@ def run(bank, core):
     put(main_screen, 0)
     check(not tap(YES) and turn(1, 1) == 0, 'another screen on top: nothing taken')
     put(main_screen, MAIN_SCREEN)
+    # UNDO only over the line the generator wrote (0.2.0): an edit, or another
+    # project loaded at the same address, leaves the pattern alone.
+    setup(4, 16)
+    state['notifications'] = []
+    tap(YES)
+    tap(UP)
+    tap(UP)
+    tap(YES)
+    check(state['notifications'] == ['NEW LINE'], 'a new line to undo')
+    written = snapshot(4, 16)
+    step = next(s for s in range(16) if written[s][0])
+    uc.mem_write(record(4) + 0x2c0 + step, bytes([(written[step][1] + 1) % 128]))
+    changed = snapshot(4, 16)
+    state['notifications'] = []
+    tap(YES)
+    tap(DOWN)
+    tap(DOWN)
+    tap(YES)
+    check(state['notifications'] == ['PATTERN CHANGED, NO UNDO'] and snapshot(4, 16) == changed,
+          f'UNDO after the pattern changed: refused, nothing written ({state["notifications"]})')
+
+    # The shared settings on the unit: written once the page is left, read at start.
+    tick = handlers[0]
+    setup(9, 16)
+    state['pref_calls'] = []
+    turn(3, 7)
+    turn(5, -4)
+    call(tick, ui)
+    check(not any(w for _, _, w in state['pref_calls']), 'no write while the page is shown')
+    page(0)
+    call(tick, ui)
+    call(tick, ui)
+    writes = [c for c in state['pref_calls'] if c[2]]
+    want = [0x41470001, (90 << 24) | (40 << 16) | (37 << 8) | 64, (16 << 8) | 32]
+    check(writes == [(5, 3, 1)] and state['store'].get(5) == want,
+          f'leaving the page writes key 5 once: {writes} {[hex(v) for v in state["store"].get(5, [])]}')
+    check(call(init, api) == 0, 'the module starts again (power-on)')
+    setup(9, 16)
+    state['drawn'] = []
+    call(draw, view, bitmap, 0)
+    check(texts()[:6] == ['DENS', '90', 'ACCP', '40', 'SLDP', '37'], f'every track starts from the saved set: {texts()[:6]}')
+    state['store'][5] = [0x41470001, 0xff000000, 0]
+    check(call(init, api) == 0, 'a record out of range')
+    setup(9, 16)
+    state['drawn'] = []
+    call(draw, view, bitmap, 0)
+    check(texts()[:2] == ['DENS', '90'] and texts()[4:6] == ['SLDP', '30'], f'is ignored: the defaults ({texts()[:6]})')
+
     check(all(native.values()), 'every native ran: ' + str({hex(k): v for k, v in native.items()}))
     print(f'{len(failures)} failed')
     return 1 if failures else 0

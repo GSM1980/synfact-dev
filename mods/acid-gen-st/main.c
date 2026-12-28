@@ -3,7 +3,10 @@
  * every audio track (syntakt/trig-pages.h). UI task only, no AUDIO code.
  *
  * The page shows six settings on encoders A..F (DENS, ACCP, SLDP, RNGE,
- * OCTP, MUT), kept per track in this module's memory. YES opens a menu
+ * OCTP, MUT), kept per track in this module's memory. The last ones turned
+ * are kept on the unit as one shared set (core preferences, key
+ * ST_PREF_ACID_GEN, written once the page is left) and every track starts
+ * from them at power-on (0.2.0). YES opens a menu
  * (GENERATE NEW LINE, MUTATE LINE, UNDO LAST; UP/DOWN choose, YES applies,
  * NO leaves); TRIG + YES generates at once, as TRIG + YES randomizes the
  * native pages. The line (gen.c) is written into the active track:
@@ -73,6 +76,10 @@ typedef st_u32 u32;typedef unsigned char u8;typedef unsigned short u16;
  * it overrides every trig type off, which is a trigless lock (yellow, no
  * sound), as the lock editors make. 4002787c: the step plays a note. */
 #define TRIG_SET ((void (*)(void *,u32,u32))0x40029f32u)
+/* (t,s,mask,on): the track model's step-flag setter that 40029f32 itself
+ * calls; UNDO puts back the bits 800h..4000h that a trig on/off clears. */
+#define FLAG_SET ((void (*)(void *,u32,u32,u32))0x40029db4u)
+#define TRIG_BITS 0x7800u
 #define TRIG_PLAYS ((u8 (*)(void *,u32))0x4002787cu)
 #define NOTE_SET ((void (*)(void *,u32,u32))0x4002817au)
 #define VELOCITY_SET ((void (*)(void *,u32,u32))0x40028362u)
@@ -99,8 +106,13 @@ static struct {
 } gen_menu DATA={0};
 static struct {
     void *pattern_track,*pattern_data;u32 length,valid,acid;
-    struct gen_step step[ACID_GEN_STEPS];
+    struct gen_step step[ACID_GEN_STEPS],after[ACID_GEN_STEPS];
 } gen_undo DATA={0};
+/* The shared set kept on the unit: {magic, DENS..RNGE, OCTP MUT}. */
+#define PREF_MAGIC 0x41470001u
+static u8 gen_saved[GEN_FIELDS] DATA={0};
+static u32 gen_dirty DATA=0;
+static void prefs(u32 write);
 static u32 gen_seed DATA=0x9e3779b9u;
 static struct acid_line gen_line DATA;
 static struct gen_step gen_before[ACID_GEN_STEPS] DATA;
@@ -127,7 +139,7 @@ static u8 *settings_of(u32 track)
 {
     u32 t,i;
     if(!gen_settings_ready){
-        for(t=0;t<GEN_TRACKS;t++)for(i=0;i<GEN_FIELDS;i++)gen_settings[t][i]=gen_defaults[i];
+        for(t=0;t<GEN_TRACKS;t++)for(i=0;i<GEN_FIELDS;i++)gen_settings[t][i]=gen_saved[i];
         gen_settings_ready=1;
     }
     return gen_settings[track<GEN_TRACKS?track:0];
@@ -177,6 +189,11 @@ static int same(const struct gen_step *a,const struct gen_step *b)
     return a->trig==b->trig && (!b->trig || (a->note==b->note && a->velocity==b->velocity &&
         a->accent==b->accent && a->slide==b->slide));
 }
+/* same, and the trig's 800h..4000h flags too (UNDO) */
+static int same_all(const struct gen_step *a,const struct gen_step *b)
+{
+    return same(a,b) && (!b->trig || (a->flags&TRIG_BITS)==(b->flags&TRIG_BITS));
+}
 static int step_restore(void *view,u32 s,const struct gen_step *b)
 {
     void *t=gen_menu.pattern_track;struct gen_step now;
@@ -186,9 +203,15 @@ static int step_restore(void *view,u32 s,const struct gen_step *b)
     if(b->trig){
         NOTE_SET(t,s,raw_value(b->note));VELOCITY_SET(t,s,raw_value(b->velocity));
         if(gen_menu.acid){lock_restore(view,s,ACID_ACNT,b->accent);lock_restore(view,s,ACID_SLDE,b->slide);}
+        step_read(view,s,&now);
+        {
+            u32 bit;
+            for(bit=0x800u;bit<=0x4000u;bit<<=1)
+                if((now.flags^b->flags)&bit)FLAG_SET(t,s,bit,(b->flags&bit)?1u:0u);
+        }
     }
     step_read(view,s,&now);
-    return same(&now,b);
+    return same_all(&now,b);
 }
 static const char *line_write(void *view,const struct acid_line *line,const struct gen_step *before)
 {
@@ -246,6 +269,14 @@ static void apply(u8 *view,u32 choice)
         if(!gen_undo.valid || gen_undo.pattern_track!=gen_menu.pattern_track ||
            gen_undo.pattern_data!=gen_menu.pattern_data || gen_undo.length!=length ||
            gen_undo.acid!=gen_menu.acid){gen_menu.status="NOTHING TO UNDO";return;}
+        /* 0.2.0: only over the very line the generator wrote. Another project,
+         * pattern or edit at the same address shows as a changed step. */
+        for(s=0;s<length;s++){
+            struct gen_step now;
+            if(kept(&gen_undo.step[s]))continue;
+            step_read(view,s,&now);
+            if(!same_all(&now,&gen_undo.after[s])){gen_undo.valid=0;gen_menu.status="PATTERN CHANGED, NO UNDO";return;}
+        }
         for(s=0;s<length;s++)if(!kept(&gen_undo.step[s]) && !step_restore(view,s,&gen_undo.step[s]))n++;
         gen_undo.valid=0;gen_menu.status=n?"CHECK THE PATTERN":"LINE RESTORED";return;
     }
@@ -262,7 +293,7 @@ static void apply(u8 *view,u32 choice)
     if(error){gen_menu.status=error;return;}
     gen_undo.pattern_track=gen_menu.pattern_track;gen_undo.pattern_data=gen_menu.pattern_data;
     gen_undo.length=length;gen_undo.acid=gen_menu.acid;
-    for(s=0;s<length;s++)gen_undo.step[s]=gen_before[s];
+    for(s=0;s<length;s++){gen_undo.step[s]=gen_before[s];step_read(view,s,&gen_undo.after[s]);}
     gen_undo.valid=1;
     gen_menu.status=choice==MUTATE?"LINE MUTATED":"NEW LINE";
 }
@@ -367,7 +398,11 @@ static int gen_encoder(void *app,const void *event)
     if(!(steps=enc_steps(knob-1,event)))return 1;
     v=settings_of(track);n=(int)v[knob-1]+steps;
     if(n<0)n=0;if(n>127)n=127;
-    if(v[knob-1]!=(u8)n){v[knob-1]=(u8)n;VIEW_INVALIDATE(view);}
+    if(v[knob-1]!=(u8)n){
+        u32 i;v[knob-1]=(u8)n;VIEW_INVALIDATE(view);
+        for(i=0;i<GEN_FIELDS;i++)gen_saved[i]=v[i];
+        gen_dirty=1;
+    }
     return 1;
 }
 /* ---- drawing, after the TRIG view (as ARP's page) ---- */
@@ -438,12 +473,36 @@ static void gen_tick(void *ui)
     if(gen_menu.open && (!(trig=gen_page()) || !bound(trig))){
         gen_menu.open=0;if(trig)VIEW_INVALIDATE(trig);
     }
+    if(gen_dirty && !gen_page()){gen_dirty=0;prefs(1);}
+}
+/* The shared set on the unit (host API 20, task only). A record that is
+ * missing, short or out of range leaves the defaults; one write per visit
+ * of the page, and a failed write is not retried until the next change. */
+static void prefs(u32 write)
+{
+    u32 w[3],i;
+    if(!gen_host || gen_host->version<20 || !gen_host->persistence || !gen_host->persistence->preferences)return;
+    if(write){
+        w[0]=PREF_MAGIC;
+        w[1]=(u32)gen_saved[0]<<24|(u32)gen_saved[1]<<16|(u32)gen_saved[2]<<8|gen_saved[3];
+        w[2]=(u32)gen_saved[4]<<8|gen_saved[5];
+        gen_host->persistence->preferences(ST_PREF_ACID_GEN,w,3,1);
+        return;
+    }
+    if(gen_host->persistence->preferences(ST_PREF_ACID_GEN,w,3,0)!=1 || w[0]!=PREF_MAGIC || (w[2]>>16))return;
+    {
+        u8 v[GEN_FIELDS]={(u8)(w[1]>>24),(u8)(w[1]>>16),(u8)(w[1]>>8),(u8)w[1],(u8)(w[2]>>8),(u8)w[2]};
+        for(i=0;i<GEN_FIELDS;i++)if(v[i]>127)return;
+        for(i=0;i<GEN_FIELDS;i++)gen_saved[i]=v[i];
+    }
 }
 static int gen_init(const struct st_smz_api *a)
 {
     if(!a || a->version<3 || !a->ui || !a->ui->host || a->ui->host->version<10 ||
        !a->ui->host->native_interest || !a->ui->host->native_page_view || !a->ui->host->native_original)return 1;
-    gen_host=a->ui->host;settings_of(0);gen_menu.open=0;gen_menu.down=0;gen_undo.valid=0;enc_reset();
+    gen_host=a->ui->host;
+    {u32 i;for(i=0;i<GEN_FIELDS;i++)gen_saved[i]=gen_defaults[i];}
+    gen_dirty=0;gen_settings_ready=0;prefs(0);settings_of(0);gen_menu.open=0;gen_menu.down=0;gen_undo.valid=0;enc_reset();
     gen_host->native_interest((void (*)(void))gen_native,(1u<<ST_NATIVE_PAGE_SYNC)|(1u<<ST_NATIVE_PAGE_LAYOUT));
     gen_host->native_page_view((void (*)(void))gen_native,ST_TRIG_VIEW);
     st_trig_gen_bank=1;

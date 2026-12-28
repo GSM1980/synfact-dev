@@ -89,6 +89,19 @@ static acid_s32 soft(acid_s32 u)
     return u - ((c * 21845) >> 16);       /* u - u^3 / 12 */
 }
 
+/* The output's soft limiter (0.7.0), Q28 (2^29 is full scale once doubled):
+ * straight up to K = 0.75 x 2^29 (-2.5 dB), then 2^29 - 2^54 / (|p| - 2^28),
+ * which leaves the knee with slope 1 and never reaches 2^29. One divide,
+ * only above the knee. */
+static acid_s32 limit(acid_s32 p)
+{
+    acid_u32 a = p < 0 ? 0u - (acid_u32)p : (acid_u32)p;
+    if (a <= 3u << 27)
+        return p;
+    a = (1u << 29) - (((1u << 31) / ((a - (1u << 28)) >> 12)) << 11);
+    return p < 0 ? -(acid_s32)a : (acid_s32)a;
+}
+
 /* A trapezoidal one-pole low-pass step (Q22): returns the low-pass of x. */
 static acid_s32 tpt(acid_s32 *s, acid_s32 x, acid_s32 g)
 {
@@ -230,6 +243,8 @@ void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
     gain1 = (gain1 * (v->vca >> 16)) >> 14;
     gain1 += (gain1 * (acid_u32)v->cap) >> 13;
     gain1 += (gain1 * (acid_u32)k) >> 15;
+    if (gain1 > 16383u)         /* 0.7.0: |out x gain| stays < 2^31 */
+        gain1 = 16383u;
     gain0 = v->gain ? v->gain : gain1;
     v->gain = gain1;
 
@@ -280,7 +295,9 @@ void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
         /* The filter: solve for the stages' input, clip it softly, run the
          * stages, then the feedback path's high-pass. */
         s = mul15f(v->s[0], c1) + mul15f(v->s[1], c2) + mul15f(v->s[2], c3) + mul15f(v->s[3], c4);
-        u = mul15f(x - ((((s - v->fb) >> 8) * kh) >> 4), d);
+        /* 0.7.0: bounded to +-4.0 (the soft clip after it ends at +-2.0), so
+         * mul15f cannot wrap at RES 127 while the cutoff falls fast. */
+        u = mul15f(clamp(x - ((((s - v->fb) >> 8) * kh) >> 4), -(1 << 24), 1 << 24), d);
         u = soft(u >> 8) << 8;
         y = tpt(&v->s[0], u, g);
         y = tpt(&v->s[1], y, g);
@@ -301,6 +318,6 @@ void acid_block(struct acid_voice *v, const struct acid_in *in, acid_s32 *acc)
         gain = (acid_s32)(gain0 + (((acid_s32)(gain1 - gain0) * (acid_s32)i) >> 5));
         /* Q16 x Q12 = Q28, doubled (0.5.0): 1.0 sits 6 dB below the Q30
          * full scale (12 dB in 0.4, quieter than the other machines). */
-        acc[i] += clamp(out * gain, 1 - (1 << 29), (1 << 29) - 1) * 2;
+        acc[i] += limit(out * gain) * 2;
     }
 }
