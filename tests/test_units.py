@@ -1002,6 +1002,37 @@ def test_optional_machine_composition_keeps_exact_directory_checks():
     else:raise AssertionError('accepted lying machine report')
 
 
+def test_normal_web_catalog_lists_every_smz_eligible_mod():
+    # Every mods/*/mod.json with a top-level "smz" (a machine) or "smz_module"
+    # (a module) key can be built into a bank. js/tools/smz_release.py reads
+    # js/config/syntakt-normal.json to decide what a web release offers; a mod
+    # left out of that list is never built, audited or shown on the site, even
+    # though the native build/test commands in SYNTAKT-BUILD.md and the mod's
+    # own README describe it as available (this is exactly how filter-st went
+    # unnoticed: its mod.json and docs were complete, only the catalog entry
+    # was missing).
+    root = os.path.dirname(HERE)
+    catalog = json.load(open(os.path.join(root, 'js/config/syntakt-normal.json'), encoding='utf-8'))
+    cataloged = {m['id']: m['kind'] for m in catalog['modules']}
+    eligible = {}
+    for name in sorted(os.listdir(os.path.join(root, 'mods'))):
+        mod_json = os.path.join(root, 'mods', name, 'mod.json')
+        if not os.path.isfile(mod_json):
+            continue
+        doc = json.load(open(mod_json, encoding='utf-8-sig'))
+        if 'smz' in doc:
+            eligible[doc['id']] = 'machine'
+        elif 'smz_module' in doc:
+            eligible[doc['id']] = 'module'
+    missing = sorted(set(eligible) - set(cataloged))
+    assert not missing, (
+        'js/config/syntakt-normal.json is missing %s; add each with the path '
+        'and ordering SYNTAKT-BUILD.md documents for it' % missing)
+    wrong_kind = sorted(mid for mid in eligible if mid in cataloged and cataloged[mid] != eligible[mid])
+    assert not wrong_kind, (
+        'js/config/syntakt-normal.json disagrees with mod.json on "kind" for %s' % wrong_kind)
+
+
 def test_os142_bank_allows_only_declared_optional_modules():
     from copy import deepcopy
     from test_st_os142 import check_module_composition
