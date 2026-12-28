@@ -328,6 +328,7 @@ static int initialize(const struct st_smz_api *api)
     {extern const struct st_persistence_api *state_persistence;
      state_persistence=host->version>=20?host->persistence:0;}
     if(host->version<7){refused=5;return 0;}          /* core older than 0.12.14 */
+    {extern void lfo3_shapes_init(void);lfo3_shapes_init();}   /* before any render */
     use_ddr();
     kits_base=0x41ad6134u;pool_base=0x41b94ec9u;image_container=0x40653514u;
     save_buffer=0x40600554u;reload_buffer=0x405fe354u;

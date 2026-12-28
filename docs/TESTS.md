@@ -7,6 +7,19 @@ with ARP, POLY and COMP in the bank. It checks native page shortcuts,
 clipboard type checks, module values and Paste Undo with a fixture for
 clipboard ownership, heap allocation, model selection and popup rendering.
 
+LFO3 2.1 (waves after RND): `python tests/test_st_lfo3_shapes.py` builds
+`mods/lfo3-st/shapes.c` with the host compiler and checks that DK1..DK4 end
+every cycle ducked (the fade is in the last block, 6 blocks at SLEW 0 and 30
+at SLEW 127) at speeds from 128 s to 1/12 s a cycle, both ways, that no step
+hides a jump, and that US1..US4 join their start; removing the fade makes it
+fail. `python tests/test_st_lfo3_shapes_emu.py --stock "$SYNTAKT_STOCK"`
+builds `shapes.c`/`shapes.s` with the bank's m68k compiler and flags and runs
+them in Unicorn with stock MAIN: `lfo3_shapes_init` keeps the stock wave and
+value tables 0..6, waves 7..14 go through `lfo3_wave_entry` with the frame
+render.s gives it, and 4000 target results equal the host build's (a wrong
+word 5 offset in `shapes.s` fails it). `test_st_lfo3_activity_emu.py` checks
+that the kernel still installs in SRAM.
+
 Performance FX 0.6 / core 2.15: the [Beat Repeat notes](../mods/perffx-st/beat-repeat/README.md#integration-tests-and-build)
 lists the linked USB and physical output checks, the standalone engine bench,
 and the analog-emu comparisons for the linked mixer, USB stem scaling, stereo

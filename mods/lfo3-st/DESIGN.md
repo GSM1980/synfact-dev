@@ -3,6 +3,43 @@
 Desktop OS 1.42 release: **2.0.1**, core **2.9 / host API 20**.
 2.0.1: the TRIG page clipboard (TRIG + REC/STOP) acts only on POLY's and
 ARP's pages, never on ACID GEN's.
+
+## Waves after RND (2.1, 2026-12-28)
+
+WAVE runs 0..14: the seven stock waves, DK1..DK4 (7..10) and US1..US4
+(11..14), in `shapes.c`. The renderer is unchanged but for three things, so
+it still fits its SRAM window (830 of 832 bytes before COMP's code, which
+starts at `ST_SRAM_COMP_CODE`; a larger kernel would fall back to DDR):
+
+- the WAVE clamp is 14 instead of 6;
+- the wave call and the three latched-value lookups (HALF and ONE modes)
+  read 15-entry DDR copies of the stock tables (`0x40245b58`, `b04`, `b20`,
+  `b3c`), filled by `lfo3_shapes_init` at initialization. Entries 0..6 are
+  the stock ones; 7..14 call `lfo3_wave_entry` (`shapes.s`), which passes
+  the wave (D3), the per-block increment (D5) and the engine's word 5 (at 52
+  of its stack: the phase and the return address are in front of the
+  frame's 44) to `lfo3_shape`;
+- a trig resets DK waves to phase 0: their word 5 is SLEW, not SPH.
+
+`lfo3_shape` keeps the native wave contract (one cycle is the u32 range,
+signed Q31). A DK wave rests at 0 and ducks to -1, and the end of each cycle
+fades back to -1 over 6 + SLEW x 24 / 127 blocks of its own increment (4 to
+20 ms at 1500 blocks a second, at most half a cycle), so a restart never
+jumps. Going backwards, the shape still runs forwards in time. US waves are
+32 points, linear and periodic (`user_shapes.h`, generated from
+`user-shapes.json` by `tools/user_shapes.py`).
+
+Page and metadata: WAVE's range is 0..e00h (query 13 and the validator);
+its value text is LFO3's own names (query 17) and its cached dial alias is
+the plain scalar 13h (16/23), because LFO2's WAVE dial and formatter end at
+RND. Its relative edit keeps LFO3's own ID so the native edit uses that range.
+Knob 6 reads SLEW (ID +5) on RND and on DK1..DK4. The stock wave preview
+clamps to RND; for WAVE 7..14 `lfo3_shape_preview` clears its box
+(20,6)-(72,24) and draws the cycle there. Stored records and locks are
+unchanged: WAVE was already a full byte in every record and lane.
+
+
+Desktop OS 1.42 release: **2.0.0**, core **2.9 / host API 20**.
 The descriptor only enables the optional LFO feature. The established
 metadata and lock backend is now the automatically included internal
 `state-st` service, so ARP and Playhead do not require the third LFO.
