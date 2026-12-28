@@ -26,4 +26,7 @@ struct st_persistence_api {
  * neither takes the other's value. With both installed, a save of one
  * resets the other to its default at the next start. */
 #define ST_PREF_ACID_GEN ST_PREF_MICROTUNE_A4
+/* LFO3's user shapes US1..US4 (mods/lfo3-st/editor.c): keys 6, 7 and 8,
+ * eight words each, 6 bits a point. */
+#define ST_PREF_LFO3_SHAPES 6u
 #endif

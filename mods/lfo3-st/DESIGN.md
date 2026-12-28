@@ -4,6 +4,32 @@ Desktop OS 1.42 release: **2.0.1**, core **2.9 / host API 20**.
 2.0.1: the TRIG page clipboard (TRIG + REC/STOP) acts only on POLY's and
 ARP's pages, never on ACID GEN's.
 
+## The shape editor (2.2, 2026-12-28)
+
+`editor.c`, in the state service with the rest of LFO3. It subscribes to
+the global KEY and ENC events (as ACID GEN's page does) and DRAW after a view;
+its tick runs from `lfo3_tick`. It finds the page as `st_trig_current` finds
+TRIG's: the MainScreen's +C0h (the view the page keys set, 400338c2..4003392e),
+here LFO's view (402403ec, +88h = 17h) on LFO3's page. YES there, with WAVE
+US1..US4 (40039160), no FUNC and no held trigs, opens it; while open, YES
+and NO and their releases are taken, A..H are taken (A..E edit, F..H inert),
+LEVEL and every other key pass, and any other key, page, wave or view
+closes it without keeping. Edits write `lfo3_user` (single bytes, read whole
+by the renderer) and recompute the shape's three latched values
+(`lfo3_user_tables`).
+
+Storage: the core's preferences, keys 6..8 (`ST_PREF_LFO3_SHAPES`), 8
+words each, 6 bits a point (level + 31; 63 is never written and refuses a
+record), 4 x 32 points, first point in the high bits. YES writes the three
+keys; `lfo3_user_load` (from `st_state_enable_lfo`, task context, before
+any render) takes them only if all three are present and valid. No project,
+Kit or Sound format changes. The level is 63 steps of a point's -127..127:
+`lfo3_user_level`/`lfo3_user_point` round-trip every level.
+
+The 2.1 preview of the new waves drew them upside down (the bitmap's y
+runs up: the stock preview's box is y 6..24 on the second row); it now draws
+positive values up, as the stock waves.
+
 ## Waves after RND (2.1, 2026-12-28)
 
 WAVE runs 0..14: the seven stock waves, DK1..DK4 (7..10) and US1..US4

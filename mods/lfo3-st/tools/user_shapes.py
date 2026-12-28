@@ -48,10 +48,14 @@ def header(shapes):
              ' * LFO3 WAVE US1..US4, 32 points a cycle, -127..127. */',
              '#ifndef LFO3_USER_SHAPES_H',
              '#define LFO3_USER_SHAPES_H',
-             'static const signed char lfo3_user_shapes[%d][%d]={' % (SHAPES, POINTS)]
+             '#define LFO3_USER_SHAPES { \\']
     for i, points in enumerate(shapes):
-        lines.append('    {%s}%s' % (','.join(str(p) for p in points), ',' if i < SHAPES - 1 else ''))
-    lines += ['};', '#endif', '']
+        lines.append('    {%s}%s \\' % (','.join(str(p) for p in points), ',' if i < SHAPES - 1 else ''))
+    lines += ['}',
+              '/* The shapes a bank starts with (shapes.c plays a copy that the',
+              ' * editor on the unit can change and keep). */',
+              'static const signed char lfo3_user_shapes[%d][%d]=LFO3_USER_SHAPES;' % (SHAPES, POINTS),
+              '#endif', '']
     return '\n'.join(lines)
 
 

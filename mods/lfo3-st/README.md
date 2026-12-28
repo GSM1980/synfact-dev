@@ -1,6 +1,6 @@
 # Third LFO
 
-Desktop OS 1.42 version **2.1.0** (core 2.2 or later). A third LFO on every
+Desktop OS 1.42 version **2.2.0** (core 2.2 or later). A third LFO on every
 track and the FX track, on its own LFO page after LFO1 and LFO2. The design
 notes are in [DESIGN.md](DESIGN.md).
 
@@ -47,17 +47,50 @@ listen to it pumping a chord, then copy the file it shows. Save it as
 
 and rebuild the bank. LFO3 plays the line between the 32 points and from the
 last point back to the first, so a shape never jumps; draw the end near the
-start for a smooth duck. The shapes are built into the bank, not saved on the
-unit: changing them means a new bank. On a duck, 0 is rest and -127 the full
-duck, as on DK.
+start for a smooth duck. On a duck, 0 is rest and -127 the full duck, as on
+DK. These are the shapes a bank starts with; the editor below changes them
+on the unit.
 
 The defaults: US1 two ducks a cycle, US2 an eighth-note gate, US3 a sine,
 US4 a stepped pattern.
+
+## The shape editor on the unit (2.2.0)
+
+On LFO3's page, set WAVE to US1, US2, US3 or US4 and press **YES**. The
+editor opens over the page and shows the shape's 32 points, with the point
+you edit marked. LFO3 plays every change at once, so edit while it runs.
+
+| Control | What it does |
+|---|---|
+| A (POS) | chooses the point, 1 to 32 |
+| B (VAL) | sets that point's level, -31 to 31 (63 levels; 0 is the middle) |
+| C (DRAW) | moves the point and gives every point it passes B's level: turn B, then sweep C |
+| D (SHFT) | turns the whole cycle, a point a step |
+| E (PRST) | replaces the shape with a preset: BANK (the bank's own), FLAT, SINE, TRI, SAW DN, SAW UP, SQUARE, DUCK, GATE 8 |
+| F, G, H | nothing while the editor is open |
+| YES | keeps the shape (below) and closes |
+| NO | puts the shape back as it was when you opened the editor |
+
+Leaving any other way (another key, another page, FUNC) also puts it back.
+FUNC + YES and FUNC + NO stay the Syntakt's own save and reload.
+
+**Where the shapes are kept.** YES writes all four shapes to the unit's
+settings (the same store Live Mute and the Recorder use, keys 6 to 8), and
+the screen says `US1 KEPT`. They are the unit's, not a project's: every
+project plays the same US1 to US4, they survive power-off, and saving or
+loading a project does not touch them. If the write fails the screen says
+`NOT SAVED`; the shape still plays until power-off. At start LFO3 takes the
+kept shapes; with none kept (or a damaged record) it plays the bank's. A
+new bank keeps the shapes you kept on the unit; choose BANK on E and press
+YES to go back to a bank's shape.
 
 **Going back to an older bank.** An older LFO3 does not know WAVE 7 to 14.
 It plays them as RND, and how its page shows them was not checked. Set those
 LFO3 waves back to a stock wave before installing an older bank.
 
-Tests: `tests/test_st_lfo3_shapes.py` (host) and
-`tests/test_st_lfo3_shapes_emu.py --stock <OS 1.42 .syx>` (the unit's build in
-Unicorn); see [TESTS.md](../../docs/TESTS.md).
+An older LFO3 does not read the kept shapes; they stay in the settings.
+
+Tests: `tests/test_st_lfo3_shapes.py` (host),
+`tests/test_st_lfo3_shapes_emu.py --stock <OS 1.42 .syx>` and
+`tests/test_st_lfo3_editor_emu.py --stock <OS 1.42 .syx>` (the unit's build
+in Unicorn); see [TESTS.md](../../docs/TESTS.md).

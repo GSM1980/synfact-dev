@@ -20,6 +20,17 @@ render.s gives it, and 4000 target results equal the host build's (a wrong
 word 5 offset in `shapes.s` fails it). `test_st_lfo3_activity_emu.py` checks
 that the kernel still installs in SRAM.
 
+LFO3 2.2 (the shape editor): `python tests/test_st_lfo3_editor_emu.py --stock
+"$SYNTAKT_STOCK"` builds `editor.c`, `shapes.c` and `shapes.s` with the bank's
+compiler and runs them in Unicorn with stock MAIN, answering the OS routines
+the editor calls (UI controller, value getter, drawing, encoder helpers,
+popup) at their entries with a fake MainScreen and LFO view, and the core's
+preferences with a dictionary. It checks the 6-bit codec, start with no,
+partial, damaged and kept records, when YES opens the editor, A..H, NO and
+every other way out, YES writing keys 6..8 and a refused write, and that
+drawing stays inside the page. Not restoring on NO, or loading a partial
+record, makes it fail.
+
 Performance FX 0.6 / core 2.15: the [Beat Repeat notes](../mods/perffx-st/beat-repeat/README.md#integration-tests-and-build)
 lists the linked USB and physical output checks, the standalone engine bench,
 and the analog-emu comparisons for the linked mixer, USB stem scaling, stereo

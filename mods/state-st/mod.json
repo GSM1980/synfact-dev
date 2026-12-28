@@ -1,6 +1,6 @@
 {
   "id": "state-st",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "title": "Core parameter storage",
   "device": "syntakt",
   "os": "1.42",
@@ -9,6 +9,7 @@
     "../lfo3-st/main.c",
     "../lfo3-st/ui.c",
     "../lfo3-st/shapes.c",
+    "../lfo3-st/editor.c",
     "../lfo3-st/shadow.c",
     "../lfo3-st/codec.c",
     "../lfo3-st/actions.c",
