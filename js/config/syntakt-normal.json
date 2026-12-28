@@ -117,6 +117,11 @@
       "kind": "module"
     },
     {
+      "id": "filter-st",
+      "path": "mods/filter-st",
+      "kind": "module"
+    },
+    {
       "id": "seq128-st",
       "path": "mods/seq128-st",
       "kind": "module",
