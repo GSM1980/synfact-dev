@@ -17,6 +17,7 @@
 #define BD_NEXT(p) (((p) & ~0x1ffu) | (((p) + 1u) & 0x1ffu))
 
 #if defined(MD_PI_BODY_QUARTER) && defined(MD_AP_STRUCT)
+#include "pi_quarter_out.h"
 /* The feedback delay retains the high sixteen bits of each 24-bit word. */
 typedef int16_t md_bd_delay_word __attribute__((may_alias));
 static inline md_bd_delay_word md_bd_pack_delay(int32_t value)
@@ -91,39 +92,7 @@ static void bd_block(mdkit_pi_bd *s)
         s->quarter_key[2] = s->decay;
     }
     md_quarter_modes(c, s->quarter_coefficients, drive, bus);
-    int32_t carry=md_s(w[0x7f]);
-    for (unsigned j=0; j<8; ++j) {
-        const int32_t value=bus[j];
-        const int32_t difference=value-carry;
-#ifdef MD_PI_AIR
-        #if !defined(MD_ST_TARGET) || defined(MD_ST_NO_NATIVE)
-        const int32_t edge=(difference >> 3)*MD_PI_AIR;
-#endif
-#if !defined(MD_ST_TARGET) || defined(MD_ST_NO_NATIVE)
-        s->block[4*j]=(uint32_t)(md_sat(carry+(difference>>2)+edge));
-#endif
-#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
-        s->block[4*j+1] = (uint32_t)(carry + (difference >> 2) + (difference >> 4));
-#else
-        s->block[4*j+1]=(uint32_t)(md_sat(((carry+value)>>1)-edge));
-#endif
-#if !defined(MD_ST_TARGET) || defined(MD_ST_NO_NATIVE)
-        s->block[4*j+2]=(uint32_t)(md_sat(value-((difference+3)>>2)-edge));
-#endif
-#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
-        s->block[4*j+3] = (uint32_t)md_sat(value + (difference >> 3));
-#else
-        s->block[4*j+3]=(uint32_t)(md_sat(value+edge));
-#endif
-#else
-        s->block[4*j]=md_w24(carry+(difference>>2));
-        s->block[4*j+1]=md_w24((carry+value)>>1);
-        s->block[4*j+2]=md_w24(value-((difference+3)>>2));
-        s->block[4*j+3]=md_w24(value);
-#endif
-        carry=value;
-    }
-    w[0x7f]=md_w24(carry);
+    md_pi_quarter_out(s->block, bus, &w[0x7f], s->quarter_tail);
 }
 #else
 static void bd_block(mdkit_pi_bd *s) {

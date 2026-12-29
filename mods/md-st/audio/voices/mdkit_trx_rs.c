@@ -16,6 +16,7 @@
 /* Synfact: the control clock in integers (tools/md_port.py, port_clock) */
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -266,7 +267,7 @@ static const double trx_rs_c[255]={-0.000891254800889,-0.00168620959926,-0.00143
 
 
 static void trx_rs_rs_controls(mdkit_trx_rs*s)
-{uint32_t p[4];trx_rs_trx_rs_packet(s->clock.current,p);s->decay=p[0];s->pitch=p[1];s->threshold=p[2];s->bias=p[3];}
+{uint32_t p[4];trx_rs_trx_rs_packet(s->clock.current,p);s->decay=p[0];s->pitch=md_note(p[1],0x7ffffu);s->threshold=p[2];s->bias=p[3];}
 static void trx_rs_rs_init(void*state)
 {
  mdkit_trx_rs*s=state;trx_rs_md_trx_events_init(&s->clock,&s->events);s->pos=0;
@@ -434,3 +435,10 @@ void md_st_trx_rs_render_words(void*state,int32_t *out,unsigned frames)
 static const char*const trx_rs_names[]={"PTCH","DEC","DIST"};
 const mdkit_voice mdkit_voice_trx_rs={"TRX-RS",20,3,trx_rs_names,sizeof(mdkit_trx_rs),trx_rs_rs_init,trx_rs_rs_target,trx_rs_rs_trigger,MD_ST_RENDER(trx_rs_rs_render), mdkit_trx_rs_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_trx_rs_retune(void *state)
+{
+    mdkit_trx_rs *s = state;
+    uint32_t p[4]; trx_rs_trx_rs_packet(s->clock.current, p); s->pitch = md_note(p[1], 0x7ffffu);
+}

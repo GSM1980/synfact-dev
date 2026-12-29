@@ -78,7 +78,7 @@ def native_probe(cc,out):
     idx=Index(20,0xe90,3,[e,{**e,'id':2,'first':0x604,'folder':0}],version=2,folders=[dict(id=1,parent=0,name='Drums'),dict(id=2,parent=1,name='Acoustic')],next_folder=3)
     golden=out/'folders-golden.hzfs';result=out/'folders-c-result.hzfs';golden.write_bytes(idx.pack())
     exe=out/'folders-native.exe'
-    subprocess.run([cc,'-O2','-Wl,--large-address-aware','-I',str(root/'elekloader/sdk/include'),str(root/'tests/test_st_sample_folders_native.c'),str(root/'mods/core-st/high-storage.c'),str(root/'mods/core-st/crc.c'),'-o',str(exe)],check=True)
+    subprocess.run([cc,'-O2','-DCORE_HZFS_WRITER','-Wl,--large-address-aware','-I',str(root/'elekloader/sdk/include'),str(root/'tests/test_st_sample_folders_native.c'),str(root/'mods/core-st/high-storage.c'),str(root/'mods/core-st/crc.c'),'-o',str(exe)],check=True)
     subprocess.run([str(exe),str(golden),str(result)],check=True)
     got=Index.unpack(result.read_bytes());assert got and not problems(got)
     assert got.folders==idx.folders and [e['id'] for e in got.entries]==[2,3]

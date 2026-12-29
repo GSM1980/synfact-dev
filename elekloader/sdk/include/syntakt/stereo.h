@@ -71,6 +71,9 @@
  * not version 2 (core 2.5). The engine is mods/samplers-st/stereo/audio.c
  * and multimode.s (linked into the bank) until it moves into the core. */
 int *st_stereo_claim(unsigned int track);
+/* Bit t: track t was claimed in the previous block. R of any other track is
+ * silence (the engine clears it when a claim ends), so it needs no reading. */
+extern unsigned int st_stereo_last;
 /* AUDIO, for a machine deciding whether a track's tail still needs R: one of
  * 32 Q31 samples at or above ST_STEREO_QUIET in magnitude (2^16, -96 dBFS:
  * below one 16-bit step). Exact zero is not the test: the native multimode's

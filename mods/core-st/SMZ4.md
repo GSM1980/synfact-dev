@@ -111,7 +111,8 @@ Machine-specific presentation uses the optional UI directory below.
 **AUDIO section**: starts at a file offset aligned to 16 bytes, then:
 `{SMA3, count, exact_section_bytes, Adler32(section[16:])}`;
 `count` entries `{type, absolute_update, absolute_render, 0}` (16 bytes each);
-384 zero-initialized bytes for core-owned extended parameter state;
+384 zero-initialized bytes for core-owned extended parameter state (the first
+word may name the AUDIO initializers, below);
 then linked machine code/data/state. Update/render must be even and inside the
 code portion, with the same type set as MAIN. The complete section is padded
 to 2048-byte pages with zeros; the final page ends exactly at EOF.
@@ -148,6 +149,60 @@ Knob lookup and page actions use a scoped layout; LEVEL remains native. Empty
 knobs return zero. Native Sound codecs run first; added words are then copied
 within the unchanged 172-byte record. Extended storage IDs and lock lanes use
 the original native geometry. These application paths still need hardware QA.
+
+## AUDIO initializers (core 2.19, host API 31)
+
+A module, or a machine folder, may name one function in its AUDIO sources that
+runs once at boot:
+
+```json
+"smz_module": {"descriptor": "my_module",
+  "audio": {"sources": ["audio.c"], "init": "my_audio_init"}}
+```
+
+The builder writes the absolute addresses, in bank order, as a zero-terminated
+word-aligned list after the AUDIO code, and the list's address in the **first
+word of the 384-byte parameter state**. Zero there means none, as in every
+bank before 2.19. The list and each even address must lie in the code portion,
+which starts after the state. MAIN's parser checks this, and the AUDIO
+installer checks it again before it publishes anything; a bad list installs
+no machine and runs nothing.
+
+The installer publishes the machines, clears the 384 bytes and then calls each
+`void init(void)`, before audio starts. An initializer writes private state and
+the directories offered to a bank, such as word 3 of the chain directory
+(`40040f3c`, the per-track multimode routine): it keeps the entry it finds there
+and calls it for whatever it does not handle. It must not wait or use storage.
+
+An older core does not call the list. The module's MAIN initializer must check
+`host->version >= 31` and return nonzero below it.
+
+## AUDIO SRAM windows (core 2.19)
+
+One module of a bank, with an AUDIO initializer, may offer AUDIO SRAM that it
+has freed:
+
+```json
+"audio": {"sources": ["audio.c"], "init": "my_audio_init",
+  "windows": [["0x8000a080", 10248], ["0x800040b0", 2352], ["0x8000d890", 4104]]}
+```
+
+Addresses are 16-aligned, sizes a multiple of 4, and windows do not overlap.
+The builder fills them with the sections `.hot.NN.name` of every AUDIO source of
+the bank (`ST_AUDIO_HOT(NN,name)` in `<syntakt/audio-hot.h>`): by `NN`, two
+digits, the lowest first, then in link order, each in the first window with
+room. Sections that do not fit, and all of them when no module offers windows,
+are linked in DDR after `.text`. Code in a window is linked at its SRAM address.
+
+Its bytes follow the AUDIO image, at the symbol `st_hot_windows`:
+`{address, bytes, data...}` for each window that is not empty, then a zero word.
+The module's initializer copies them there and drops the instruction cache. After
+the list come `jmp` instructions, 8 bytes each, for the machines' `update` and
+`render` that were placed in SRAM: the core only takes entries inside the bank's
+own code. Initializers run in bank order, so one that comes earlier must not
+call hot code. The report's `audio_sram` lists the result. The core does not
+know about any of this; `js/src/smz-bank.ts` writes the same bytes.
+`mods/sram-code-st` is the module that offers the windows.
 
 ## MAIN/AUDIO transport
 
@@ -353,7 +408,9 @@ and disk ABI are unchanged. No second module scan or machine input registry
 is introduced.
 
 A module-only file has machine count zero and a minimal SMA3 section containing
-its header and 384 zero bytes; no machine AUDIO pages are published. Existing
+its header and 384 zero bytes; no machine AUDIO pages are published. From core
+2.19 the section may also hold modules' AUDIO code and initializers, and its
+pages are then published. Existing
 banks remain accepted. Older cores reject new feature bits before execution.
 Build the example separately or combine it with machines:
 

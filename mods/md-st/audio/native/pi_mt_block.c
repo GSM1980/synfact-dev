@@ -22,6 +22,7 @@
  */
 
 #if defined(MD_PI_BODY_QUARTER) && defined(MD_AP_STRUCT)
+#include "pi_quarter_out.h"
 #include "pi_delay_word.h"
 static void mt_block(mdkit_pi_mt *s)
 {
@@ -126,30 +127,7 @@ static void mt_block(mdkit_pi_mt *s)
     }
     md_quarter_modes(c, s->quarter_coefficients, drive, bus);
 
-#if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
-    for (unsigned j = 0; j < 8; ++j)
-        s->block[4*j+3] = (uint32_t)bus[j];
-#else
-    int32_t carry=md_s(w[0x7f]);
-    for (unsigned j=0; j<8; ++j) {
-        const int32_t current=bus[j];
-        const int32_t difference=current-carry;
-#ifdef MD_PI_AIR
-        const int32_t edge=(difference >> 3)*MD_PI_AIR;
-        s->block[4*j]=(uint32_t)(md_sat(carry+(difference>>2)+edge));
-        s->block[4*j+1]=(uint32_t)(md_sat(((carry+current)>>1)-edge));
-        s->block[4*j+2]=(uint32_t)(md_sat(current-((difference+3)>>2)-edge));
-        s->block[4*j+3]=(uint32_t)(md_sat(current+edge));
-#else
-        s->block[4*j]=(uint32_t)(carry+(difference>>2));
-        s->block[4*j+1]=(uint32_t)((carry+current)>>1);
-        s->block[4*j+2]=(uint32_t)(current-((difference+3)>>2));
-        s->block[4*j+3]=(uint32_t)(current);
-#endif
-        carry=current;
-    }
-    w[0x7f]=md_w24(carry);
-#endif
+    md_pi_quarter_out(s->block, bus, &w[0x7f], s->quarter_tail);
 }
 #else
 static void mt_block(mdkit_pi_mt *s)

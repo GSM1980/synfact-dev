@@ -42,6 +42,15 @@ void chorus_bind_main_output(const struct st_machine_host_api *host)
     if(host && host->version>=ST_MAIN_OUTPUT_HOST_API && host->main_output)
         chorus_main_replacing=host->main_output->replacing;
 }
+int st_chorus_capture(const s32 **wet)
+{
+    extern u32 chorus_refused;
+    /* The production 48 kHz engine renders its wet block at DELAY_IN.
+     * The older 24 kHz comparison engine may defer or skip reconstruction. */
+    int available=!chorus_refused && chorus_sample_rate==48000;
+    if(wet)*wet=available && chorus_ch->initialized && !chorus_ch->idle?chorus_samples_wet:0;
+    return available;
+}
 void chorus_sends(const struct st_track_sends *t) {chorus_e.sends(t);}
 void chorus_before_delay(const struct st_fx_mixer *mixer,u32 muted)
 {

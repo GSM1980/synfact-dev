@@ -27,6 +27,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # versions are listed under it.
 FIRST_RELEASE = {'comp-st': '1.0.0'}
 
+# Versions a work branch named for its test builds, folded into the one
+# release it reached main as (one version step per delivery): their commits
+# are listed under that release. Each applies to commits dated up to its last
+# day only: the number can be released later (core 2.18.0, 2026-12-21).
+DEV_BUILDS = {'core': {'2.18.0': ('2.17.0', '2026-12-18'), '2.19.0': ('2.17.0', '2026-12-18')}}
+
 
 def git(*args):
     return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True,
@@ -78,7 +84,11 @@ def build(folder, manifest):
         if info is None or 'version' not in info:
             pending.append(commit)
             continue
-        versions.setdefault(info['version'], []).append(commit)
+        version = info['version']
+        fold = DEV_BUILDS.get(manifest['id'], {}).get(version)
+        if fold and commit['date'] <= fold[1]:
+            version = fold[0]
+        versions.setdefault(version, []).append(commit)
     # Commits from before the first manifest belong to the earliest version.
     if pending and versions:
         earliest = min(versions, key=version_key)

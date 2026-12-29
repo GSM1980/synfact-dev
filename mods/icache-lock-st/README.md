@@ -1,4 +1,4 @@
-# I-cache lock (`icache-lock-st`) 0.2.0
+# I-cache lock (`icache-lock-st`) 0.2.1
 
 Locks half of MAIN's 8 KiB instruction cache and preloads hot stock audio code
 to reduce instruction fetches from DDR. It runs from the UI tick and has no
@@ -80,6 +80,35 @@ core leaves the pointer out and the module keeps `lines.c`.
 In the emulator's cache model, default project playing and lent: MAIN 51.8 %
 with `lines.c`, 49.0 % with `lines_lent.c`; the AUDIO plan lent, 58.0 % with
 `lines.c`, 56.0 % with `lines_lent_audio.c`.
+
+## Full-bank profiles (0.2.1)
+
+Core 2.17.1 was built on `d2426e3` with nine machines and 25 modules,
+including Seq128 and its sequencer service. The profiler recorded instruction
+line references by cache set. For each set, the replay tried pairs of hot
+stock lines and counted misses in the remaining two ways. It chose pairs
+that reduced the total without increasing modeled misses in any of four
+training scenes. The scenes were idle, three digital tracks, tracks 9-11
+and track 12. Each table has 256 stock lines and keeps the existing refill
+routine.
+
+The four-analog-track and ten-track mixed scenes were held out. The gain
+also held in all twelve follow-up runs with the Seq128 store initialized.
+The blank-card fixture used the firmware's catalog and working-table writes
+after completing the usable-block map for the verified empty storage range.
+The first-boot scan otherwise checks 64 KiB per UI tick across 187 MiB.
+The following figures compare lists on the same core and full bank after
+that scan.
+
+| USB mode | Scene with ten mixed tracks | Saving on the mixed scene | Savings across four scenes |
+| --- | ---: | ---: | ---: |
+| USB MIDI | 59.60% to 57.48% | 2.12 pp | 1.88 to 3.21 pp |
+| USB AUDIO/MIDI | 69.30% to 67.68% | 1.62 pp | 1.29 to 2.14 pp |
+| Overbridge | 83.80% to 82.67% | 1.13 pp | 1.12 to 1.18 pp |
+
+The firmware A/B matched all eight 24-bit codec channels with track 12
+and the mixed scene in every mode. The CPU figures measure the cache model
+and need a hardware comparison.
 
 ## Regenerating `lines.c`
 

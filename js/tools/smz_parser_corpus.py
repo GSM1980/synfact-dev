@@ -53,6 +53,8 @@ def main():
  add('AUDIO-header',[(audio,0)],audio=True)
  add('AUDIO-type',[(audio+16,63)],audio=True)
  add('AUDIO-entry',[(audio+20,0x4204f750)],audio=True)
+ add('AUDIO-initializer-odd',[(audio+16+16*u(44),0x4204f750+u(76)-3)],audio=True)
+ add('AUDIO-initializer-outside',[(audio+16+16*u(44),0x4204f750)],audio=True)
  add('metadata-terminator',byte_values=[(start+u(60),0)],repair=True)
  # The parser checks file structure, not DSP semantics. Input hashes and
  # native differential tests are the separate protection for compiled code.

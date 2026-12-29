@@ -260,7 +260,8 @@ void poly_preview(u32 *event)
      * took its high byte, i.e. step 0 for any held step. */
     step=*(volatile u32 *)0x402d5aacu;
     if(event[1]==1 && poly_seq_config.states[track]>=3 && step<64) {
-        count=poly_prepare(event,(const volatile u8 *)poly_seq_config.sequence,step,
+        count=poly_prepare(event,(const volatile u8 *)poly_seq_config.sequence,
+            (const volatile u8 *)poly_seq_config.sequence,step,
                            poly_seq_config.states[track]-1u,batch);
         if(count && poly_submit(batch,count,0,1)) {
             for(i=0;i<4;i++)preview_notes[track][i]=128;
@@ -334,13 +335,17 @@ static u32 poly_live_from_keys(void)
  * (43bd7430), refreshed from that model, so the  fixup of that copy alone
  * was lost. : a chord is the set of keys held together that fall on the
  * same recorder step. Each key press while live recording (same test as
- * 400087d6 -> 400c2f6a) notes the step the recorder will use (4008da6e on the
- * same clock, clamp, 4002a3b6 remap). In the UI loop (draw dispatch), once the
- * recorder has written that step for the newest note (NOTE = note, NOT2..NOT4
- * = FFh), the step gets the played chord as its own trig values, in the model
- * and in the sequencer copy: NOTE = first key, NOT2..NOT4 = the other keys as
- * intervals, unused ones OFF (64). Existing step values and track defaults
- * are not used. */
+ * 400087d6 -> 400c2f6a) notes the step of the recorder's message (4008dae6 on
+ * the same clock). In the UI loop (draw dispatch) that step becomes the one
+ * the recorder 4001ecb6 writes, in its way: past 63 (a track longer than 64
+ * steps, whose message carries its real step, already in its page loop) the
+ * step & 63 in the half the recorder loaded; else the track's Page Loop
+ * remap, asked of the stock (4002a382, 4002a3b6) as the recorder asks it.
+ * Once the recorder has written that step for the newest note (NOTE = note,
+ * NOT2..NOT4 = FFh), the step gets the played chord as its own trig values,
+ * in the model and in the sequencer copy: NOTE = first key, NOT2..NOT4 = the
+ * other keys as intervals, unused ones OFF (64). Existing step values and
+ * track defaults are not used. */
 struct rec_chord {u32 sequence,age;u8 dirty,step,count,notes[4];};
 static struct rec_chord rec_chords[12] DATA={{0}};
 
@@ -355,21 +360,12 @@ static void poly_rec_note(u32 track,u32 note,u32 held)
 {
     u8 position[4];
     s32 step;
-    const volatile u8 *data;
     struct rec_chord *chord=&rec_chords[track];
-    u32 length;
     if(!poly_seq_config.sequence || !poly_rec_active())return;
-    data=(const volatile u8 *)poly_seq_config.sequence+track*0x499u;
     POLY_CALL(0x4008dae6u,void (*)(u32,u32,u8 *))(*(volatile u32 *)0x800046ecu,track,position);
     step=(s32)(signed char)position[0];
     if(step<0)step=0;
-    if(step>63)step=63;
-    length=data[0x458];
-    if(length) {
-        step=(s32)(signed char)data[0x459u+(u32)step%length];
-        if(step<0)step=0;
-        if(step>63)step=63;
-    }
+    if(step>127)step=127;               /* the message's step; poly_rec_step makes it the recorder's */
     if(held && chord->count && chord->step==(u8)step && chord->sequence==poly_seq_config.sequence) {
         if(chord->count>=4)return;
         chord->notes[chord->count++]=(u8)note;
@@ -381,10 +377,24 @@ static void poly_rec_note(u32 track,u32 note,u32 held)
     chord->dirty=1;
 }
 
+/* The step 4001ecb6 writes for a message's step: past 63 (only a track
+ * longer than 64 steps has one) its & 63; else its Page Loop remap, if the
+ * track has one (4002a382 answers as the recorder reads it), within 0..63. */
+static u32 poly_rec_step(u32 trk,u32 step)
+{
+    s32 remapped;
+    if(step>63u)return step&63u;
+    if(!(POLY_CALL(0x4002a382u,u32 (*)(u32))(trk)&0xffu))return step;
+    remapped=(s32)POLY_CALL(0x4002a3b6u,u32 (*)(u32,u32))(trk,step);
+    if(remapped<0)remapped=0;
+    if(remapped>63)remapped=63;
+    return (u32)remapped;
+}
+
 /* UI loop only (draw dispatch): the same context as the native recorder. */
 void poly_rec_ui(void)
 {
-    u32 t,k,interval,app,pattern,trk;
+    u32 t,k,interval,app,pattern,trk,step;
     volatile u8 *model,*mirror;
     struct rec_chord *chord;
     u8 lanes[4];
@@ -399,7 +409,8 @@ void poly_rec_ui(void)
         trk=pattern+(t+1u)*0x70u;
         model=((volatile u8 *(*)(u32))(*(u32 **)trk)[0x28/4])(trk);
         if(!model)continue;
-        model+=chord->step;
+        step=poly_rec_step(trk,chord->step);
+        model+=step;
         /* The recorder has not written the newest key of this step yet. */
         if(model[0x2c0]!=chord->notes[chord->count-1u] || model[0x300]!=255u || model[0x340]!=255u ||
            model[0x380]!=255u)continue;
@@ -411,7 +422,7 @@ void poly_rec_ui(void)
                 if(interval<=127u)lanes[k]=(u8)interval;
             }
         }
-        mirror=(volatile u8 *)poly_seq_config.sequence+t*0x499u+chord->step;
+        mirror=(volatile u8 *)poly_seq_config.sequence+t*0x499u+step;
         for(k=0;k<4;k++){model[0x2c0u+k*0x40u]=lanes[k];mirror[0x2c0u+k*0x40u]=lanes[k];}
         chord->dirty=0;
     }
@@ -733,7 +744,8 @@ static u32 poly_live_chord(u32 *event,u32 track,u32 voices)
         step=*(volatile u32 *)0x402d5aacu;
         for(i=1;i<4;i++)chord_notes[track][i]=128;
         for(i=1;i<voices;i++) {
-            note=poly_chord_note((const volatile u8 *)poly_seq_config.sequence,track,step,i,root);
+            note=poly_chord_note((const volatile u8 *)poly_seq_config.sequence,
+                (const volatile u8 *)poly_seq_config.sequence,track,step,i,root);
             if(note<0)continue;
             chord_notes[track][i]=(u8)note;
         }

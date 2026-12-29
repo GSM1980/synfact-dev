@@ -99,8 +99,12 @@ The routine reads the frequency at argument 1 + 4, which is row + `0x56`,
 that is **row word 43**, one past the `slot + 14` rule (slot 28 gives 42).
 The buffer argument is `0x80003840 + t * 128`; the third argument is taken
 from `(a3)+` with `a3 = 0x80008188`, a word of the native frame.
-Read from the disassembly only; not run. Until a run agrees, treat word 43
-as the likely frequency word and still do not write it.
+
+**Settled (2026-12-22, `mods/filter-st`, run in analog-emu).** Row word 43
+(`+0x56`) is **RESO**, so slot + 14 holds for the filter too: 41 type, 42
+frequency, 43 resonance. The multimode routine reads RESO from the row, and its
+frequency from the third argument, `*(0x80008188 + 4t)`: 31 bits, with the
+filter envelope and the modulation already added.
 
 Still open: whether MAIN rebuilds the working copy at `0x80006364` every block
 (its address is computed, so there is no literal reference to search for), and
@@ -129,7 +133,7 @@ small. Nothing of this is built.
 
 ## Suggested order
 
-1. (Done in these notes) the slot of each parameter and the filter's call site (row word 43, unrun). Next, confirm it in the corrected Unicorn and settle the working-copy rebuild.
+1. (Done in these notes) the slot of each parameter and the filter's call site (row word 43 is RESO, confirmed). Next, settle the working-copy rebuild.
 2. Prove on the emulator that a PUBLISH subscriber's row writes reach AUDIO's
    rows and that the next block starts from the stock value again.
 3. Then one parameter effect (a filter sweep) as a Perf FX kind, with the same

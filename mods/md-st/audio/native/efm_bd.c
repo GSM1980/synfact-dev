@@ -25,6 +25,7 @@
  */
 #include "efm_bd.h"
 #include "efm-rate.h"
+#include "md_note.h"
 #include "../voices/md-native.h"
 #include "../voices/md-tables.h"
 
@@ -80,10 +81,17 @@ static inline int32_t md_q24(float v)
 }
 /* max(1, k) for a knob k >= 0: positive floats order as their bits */
 static inline float md_at_least_1(float k) { md_f32_bits b, one; b.f = k; one.f = 1.0f; return b.u < one.u ? 1.0f : k; }
+/* 0.000581 2^(k/32 + the note's octaves), Q37: up to 2^4.74, where the word ends */
+static int32_t md_efm_bd_ptch(float k)
+{
+    int32_t x = md_q24(k * (1.0f / 32.0f)) + md_note_octaves;
+    if (x > 79523328) x = 79523328;         /* 4.74 */
+    return md_scale_exp2(319408128, x, 2);
+}
 static struct md_efm_bd_coeff md_efm_bd_coeff(const float k[8])
 {
     struct md_efm_bd_coeff c;
-    c.ptch = md_scale_exp2(319408128, md_q24(k[0] * (1.0f / 32.0f)), 2);                             /* 0.000581 2^(k/32), Q37 */
+    c.ptch = md_efm_bd_ptch(k[0]);
     /* the decays as 1 - decay, Q37 (a Q31 decay's rounding, 2^-32 a sample, would be 1e-5 a second) */
     c.dec  = md_scale_exp2(1301409450, md_q24(k[1] * (-1.0f / 13.5f)), 0);     /* 0.009469 2^(-k/13.5) */
     c.rdec = md_scale_exp2(1301272011, md_q24(k[3] * (-1.0f / 12.6f)), 0);     /* 0.009468 2^(-k/12.6) */
@@ -133,6 +141,13 @@ static void md_efm_bd_refresh(md_efm_bd *s)
     if (!moved) return;
     s->c = md_efm_bd_coeff(s->clock.current);
     md_efm_bd_powers(s->p1, s->c.rdec); md_efm_bd_powers(s->p2, s->c.mdec); md_efm_bd_powers(s->pf, s->c.dec);
+}
+
+/* the pitch again, for a pitch that moves (md_note.h) */
+void md_st_efm_bd_retune(void *state)
+{
+    md_efm_bd *s = state;
+    s->c.ptch = md_efm_bd_ptch(s->clock.current[0]);
 }
 
 static void md_efm_bd_trigger(void *state)

@@ -67,11 +67,12 @@ claims `machine:<id>`, as a `contribute` entry and a resource name would.
 Sources are compiled and assembled with this SDK's `include` folder on the
 include path too (`digitakt-mk1/core3.h` and `core3.inc`: core 3.0).
 
-A `fixed` source is placed at `addr` inside the stock image. It must be
-inside one of the device's free image areas (`image_free`, zero in stock).
-It may only have `.text`. `symbol` (optional) names its first byte. It
-becomes an ordinary site over those zeros, and its labels become absolute
-symbols, so nothing new is needed to load it.
+A `fixed` source is placed at `addr` inside the stock image. It may only
+have `.text`. `symbol` (optional) names its first byte. Specify
+`stock_sha256` for an in-place replacement to pin the original bytes
+over the exact assembled length. Otherwise the source must fit inside
+one of the device's zero-filled `image_free` areas. Both forms become
+ordinary sites with absolute symbols.
 """
 import argparse
 import hashlib
@@ -289,7 +290,7 @@ def build(mdir, stock_path, out_dir=None, extra=None):
         run([prefix + 'objcopy', '--rename-section', '.text=' + name, o])
         if fx.get('symbol'):
             run([prefix + 'objcopy', '--add-symbol', '%s=%s:0,global' % (fx['symbol'], name), o])
-        fixed[name] = (at, fx['source'])
+        fixed[name] = (at, fx['source'], fx.get('stock_sha256'))
         objs.append(o)
     secs, sec_of, fsec = {}, {}, {}
     if objs:
@@ -403,18 +404,24 @@ def build(mdir, stock_path, out_dir=None, extra=None):
 
     sites = []
     for idx, s in sorted(fsec.items()):
-        at, src = fixed[s.name]
+        at, src, preimage = fixed[s.name]
         if not s.size:
             raise BuildError('%s: no code to place' % src)
-        if not any(a <= at and at + s.size <= b for a, b in dev.image_free):
+        if preimage is not None:
+            if not dev.main_load <= at < at + s.size <= dev.image_end(rel):
+                raise BuildError('%s: fixed replacement outside the MAIN image' % src)
+        elif not any(a <= at and at + s.size <= b for a, b in dev.image_free):
             raise BuildError('%s: 0x%08x-0x%08x is not inside a free area of the %s image (%s)'
                              % (src, at, at + s.size, dev.name,
                                 ', '.join('0x%08x-0x%08x' % ab for ab in dev.image_free)
                                 or 'it declares none'))
         stockb = image[at - dev.main_load:at - dev.main_load + s.size]
-        if any(stockb):
+        stock_hash = sha(stockb)
+        if preimage is not None and preimage != stock_hash:
+            raise BuildError('%s: stock SHA-256 mismatch at 0x%08x over %d bytes' % (src, at, s.size))
+        if preimage is None and any(stockb):
             raise BuildError('%s: the stock bytes at 0x%08x are not all zero' % (src, at))
-        sites.append({'addr': '0x%08x' % at, 'len': s.size, 'stock_sha256': sha(stockb),
+        sites.append({'addr': '0x%08x' % at, 'len': s.size, 'stock_sha256': stock_hash,
                       'new': s.data.hex(), 'kind': 'data', 'relocs': frel.get(idx, [])})
     for s in mod.get('sites', []) + list(extra.get('sites', [])):
         addr = int(s['addr'], 16) if isinstance(s['addr'], str) else s['addr']

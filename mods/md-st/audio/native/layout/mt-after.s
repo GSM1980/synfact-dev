@@ -2,6 +2,6 @@
 /* Unexecuted padding for the AUDIO cache sets. */
 .text
 .p2align 2
-.rept 288
+.rept 176
   nop
 .endr

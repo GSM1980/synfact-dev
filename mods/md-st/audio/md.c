@@ -13,10 +13,12 @@
  * after its tail. This keeps the synthesis state advancing during transport
  * stops and quiet passages.
  */
+#include <syntakt/audio-hot.h>
 #include <syntakt/machines.h>
 #include "md-voices.h"
 #include "voices/md-native.h"
 #include "native/efm-rate.h"
+#include "native/md_note.h"
 
 /* The stock routines and memory this file uses; tests/md_st_glue_check.c
  * defines its own before including it. */
@@ -31,6 +33,7 @@
  * reset both native readers when a note arrives. The remaining pitch
  * calculation takes the MAC state on entry exactly
  * as the first source does in the full native update. */
+ST_AUDIO_HOT(20,md_voice_update_native)
 static __attribute__((noinline)) void md_voice_update_native(uint32_t pitch, uint32_t *v,
                                                             const unsigned short *native)
 {
@@ -94,29 +97,29 @@ static __attribute__((noinline)) void md_voice_update_native(uint32_t pitch, uin
     } \
 } while (0)
 
+/* The stock TwinShot filter's DC tracker (c2 = 0x000ab845, about 5 Hz, stepped
+ * twice a sample), as one step a sample: TRX's output stage and the PI voices
+ * (MD 0.4.2). A tracker stepped once in eight samples left a staircase of its
+ * own: lines at 6 kHz plus and minus the voice's partials, about 60 dB under it. */
+#define MD_TRX_DC_COEFFICIENT (2 * 0x000ab845)
+
 /* PI voices synthesized from a reduced-rate block already interpolate
  * before output. Test the response with the native DC blocker alone. */
 static __attribute__((noinline)) void md_voice_filter_highpass(int32_t *buffer, uint32_t *state)
 {
     const int32_t *end = buffer + 32;
-    int32_t history = (int32_t)state[3], word, delta, mean;
-    const int32_t coefficient = 5590041;
+    int32_t history = (int32_t)state[3], word, delta;
+    const int32_t coefficient = MD_TRX_DC_COEFFICIENT;
     state[2] = (uint32_t)buffer[31];
     __asm__ volatile (
-        "1: move.l 4(%[p]),%[mean]\n\tasr.l #2,%[mean]\n\t"
-        "move.l 28(%[p]),%[word]\n\tasr.l #2,%[word]\n\tadd.l %[word],%[mean]\n\t"
-        "move.l 20(%[p]),%[word]\n\tasr.l #2,%[word]\n\tadd.l %[word],%[mean]\n\t"
-        "move.l 12(%[p]),%[word]\n\tasr.l #2,%[word]\n\tadd.l %[word],%[mean]\n\t"
-        "sub.l %[history],%[mean]\n\tsats.l %[mean]\n\t"
-        "mac.l %[c],%[mean],%%acc0\n\tmovclr.l %%acc0,%[delta]\n\t"
-        "add.l %[delta],%[history]\n\tsats.l %[history]\n\t"
-        ".rept 8\n\t"
-        "move.l (%[p]),%[word]\n\tsub.l %[history],%[word]\n\tsats.l %[word]\n\tmove.l %[word],(%[p])+\n\t"
+        "1:\n\t"
+        ".rept 2\n\t"
+        "move.l (%[p]),%[word]\n\tsub.l %[history],%[word]\n\tsats.l %[word]\n\t"
+        "mac.l %[c],%[word],%%acc0\n\tmove.l %[word],(%[p])+\n\t"
+        "movclr.l %%acc0,%[delta]\n\tadd.l %[delta],%[history]\n\t"
         ".endr\n\t"
-        "add.l %[delta],%[history]\n\tsats.l %[history]\n\t"
-        "cmpa.l %[end],%[p]\n\tbne.w 1b"
-        : [p] "+&a" (buffer), [history] "+&d" (history), [word] "=&d" (word), [delta] "=&d" (delta),
-          [mean] "=&d" (mean)
+        "cmpa.l %[end],%[p]\n\tbne.s 1b"
+        : [p] "+&a" (buffer), [history] "+&d" (history), [word] "=&d" (word), [delta] "=&d" (delta)
         : [c] "a" (coefficient), [end] "a" (end)
         : "cc", "memory");
     state[3] = (uint32_t)history;
@@ -137,25 +140,20 @@ static __attribute__((noinline)) int md_voice_filter_gain(int32_t *buffer, int32
     if ((mode & 0x70u) != 0x20u) return 0;
     const int32_t ramp = (int32_t)voice[6];
     const int32_t *end = buffer + 32;
-    int32_t history = (int32_t)state[3], word, delta, mean;
-    const int32_t coefficient = 5590041;
+    int32_t history = (int32_t)state[3], word, delta;
+    const int32_t coefficient = MD_TRX_DC_COEFFICIENT;
     state[2] = (uint32_t)buffer[31];
     __asm__ volatile (
-        "1: move.l 4(%[p]),%[mean]\n\tasr.l #2,%[mean]\n\t"
-        "move.l 28(%[p]),%[word]\n\tasr.l #2,%[word]\n\tadd.l %[word],%[mean]\n\t"
-        "move.l 20(%[p]),%[word]\n\tasr.l #2,%[word]\n\tadd.l %[word],%[mean]\n\t"
-        "move.l 12(%[p]),%[word]\n\tasr.l #2,%[word]\n\tadd.l %[word],%[mean]\n\t"
-        "sub.l %[history],%[mean]\n\tsats.l %[mean]\n\t"
-        "mac.l %[c],%[mean],%%acc0\n\tmovclr.l %%acc0,%[delta]\n\t"
-        "add.l %[delta],%[history]\n\tsats.l %[history]\n\t"
-        ".rept 8\n\t"
+        "1:\n\t"
+        ".rept 2\n\t"
         "move.l (%[p])+,%[word]\n\tsub.l %[history],%[word]\n\tsats.l %[word]\n\t"
-        "mac.l %[ramp],%[word],%%acc0\n\tmovclr.l %%acc0,%[word]\n\tmove.l %[word],(%[out])+\n\t"
+        "mac.l %[c],%[word],%%acc0\n\tmovclr.l %%acc0,%[delta]\n\t"
+        "mac.l %[ramp],%[word],%%acc0\n\tadd.l %[delta],%[history]\n\t"
+        "movclr.l %%acc0,%[word]\n\tmove.l %[word],(%[out])+\n\t"
         ".endr\n\t"
-        "add.l %[delta],%[history]\n\tsats.l %[history]\n\t"
-        "cmpa.l %[end],%[p]\n\tbne.w 1b"
+        "cmpa.l %[end],%[p]\n\tbne.s 1b"
         : [p] "+&a" (buffer), [history] "+&d" (history), [word] "=&d" (word), [delta] "=&d" (delta),
-          [mean] "=&d" (mean), [out] "+&a" (out)
+          [out] "+&a" (out)
         : [c] "a" (coefficient), [end] "a" (end), [ramp] "d" (ramp)
         : "cc", "memory");
     state[3] = (uint32_t)history;
@@ -229,6 +227,7 @@ static __attribute__((noinline)) void md_voice_filter(int32_t *buffer, uint32_t 
 
 /* The regular two-pole filter and the flat native gain share the same
  * sample register. This path keeps the original fixed-point operations. */
+ST_AUDIO_HOT(20,md_efm_filter_gain)
 static __attribute__((noinline)) int md_efm_filter_gain(const int32_t *buffer, int32_t *out,
                                                        uint32_t *state, uint32_t *voice)
 {
@@ -350,8 +349,9 @@ static __attribute__((noinline)) void md_voice_gain(int32_t *buffer, int32_t *ou
 #define MD_STEP 147u
 #define MD_UNIT 160u
 #define MD_TRX_TYPES 0x00003ffeu
-#define MD_RATE_HALF (0x78c00000u | MD_EFM_RATE_HALF)
-#define MD_RATE_QUARTER 0x03000000u
+/* MD 0.4.2: PI-MT and ML (24, 25) give words at 22,050 Hz too (native/pi_quarter_out.h). */
+#define MD_RATE_HALF (0x7bc00000u | MD_EFM_RATE_HALF)
+#define MD_RATE_QUARTER 0x00000000u
 
 struct md_track {
     uint32_t loaded;                      /* voice index + 1; 0: none yet */
@@ -361,6 +361,10 @@ struct md_track {
     short near[4];                        /* the last four words read, rounded to 16 bits */
     int32_t block[32];                    /* the voice's current block */
     uint32_t at;                          /* next sample of block; 32: render one */
+    uint32_t pitch;                       /* the pitch these were made from (native/md_note.h) */
+    uint32_t ratio;
+    int32_t octaves;
+    uint32_t tuned;                       /* the ratio the voice's pitch words have */
     union md_voice_state state __attribute__((aligned(4)));
 };
 static struct md_track md_tracks[MD_TRACKS];
@@ -561,37 +565,39 @@ static __attribute__((noinline)) void md_resample_linear(int32_t *out, const sho
 }
 
 /* TRX's fixed unity and half-scale gains can be applied while writing
- * the resampled PCM. Carry the DC state across blocks and leave the
- * standard two-ramp chain in use while a gain changes. */
+ * the resampled PCM, with the native DC blocker: the stock filter's
+ * second one-pole (coefficient 0x000ab845 a half sample, so twice that a
+ * sample) follows the PCM at every sample. MD 0.4 moved it once a block:
+ * a 1.5 kHz staircase that modulated the voice ~44 dB under its level,
+ * heard as high artifacts on BD, SD, XT, XC and B2 (MD 0.4.2). The
+ * standard two-ramp chain stays in use while a gain changes. */
+ST_AUDIO_HOT(50,md_trx_linear_out)
 static __attribute__((noinline)) void md_trx_linear_out(int32_t *out, const short *input,
                                                         const uint32_t *weights, uint32_t advance,
                                                         uint32_t *filter)
 {
     const int32_t *end = out + 32;
-    int32_t mean = (input[0]+input[4]+input[8]+input[12]+input[16]+input[20]+input[24]+input[28]) * 8192;
-    const int32_t history = (int32_t)filter[3], coefficient = 22186154;
-    int32_t midpoint, change, next;
-    __asm__ volatile (
-        "sub.l %[history],%[mean]\n\tsats.l %[mean]\n\t"
-        "mac.l %[coefficient],%[mean],%%acc0\n\tmovclr.l %%acc0,%[change]\n\t"
-        "move.l %[history],%[midpoint]\n\tadd.l %[change],%[midpoint]\n\tsats.l %[midpoint]\n\t"
-        "move.l %[midpoint],%[next]\n\tadd.l %[change],%[next]\n\tsats.l %[next]"
-        : [mean] "+&d" (mean), [midpoint] "=&d" (midpoint), [change] "=&d" (change), [next] "=&d" (next)
-        : [history] "d" (history), [coefficient] "a" (coefficient) : "cc");
-    int32_t word, weight, raw;
+    const int32_t coefficient = MD_TRX_DC_COEFFICIENT;
+    int32_t history = (int32_t)filter[3];
+    int32_t word, weight, raw, delta;
+    /* ACC0 is clear between samples: the DC product is read back before
+     * the next sample's interpolation. */
     __asm__ volatile (
         "1: move.l (%[weights])+,%[weight]\n\tmove.w (%[input]),%[word]\n\t"
         "mac.w %[word]l,%[weight]u,%%acc0\n\tmove.w 2(%[input]),%[word]\n\t"
         "mac.w %[word]l,%[weight]l,%%acc0\n\tmovclr.l %%acc0,%[raw]\n\t"
         "add.l %[raw],%[raw]\n\tmove.l %[raw],%[word]\n\t"
-        "sub.l %[midpoint],%[word]\n\tsats.l %[word]\n\tasr.l #1,%[word]\n\t"
-        "move.l %[word],(%[out])+\n\t"
+        "sub.l %[history],%[word]\n\tsats.l %[word]\n\t"
+        "mac.l %[coefficient],%[word],%%acc0\n\t"
+        "asr.l #1,%[word]\n\tmove.l %[word],(%[out])+\n\t"
         "add.l %[advance],%[advance]\n\tbcc.s 2f\n\taddq.l #2,%[input]\n\t"
-        "2: cmpa.l %[end],%[out]\n\tbne.s 1b"
+        "2: movclr.l %%acc0,%[delta]\n\tadd.l %[delta],%[history]\n\t"
+        "cmpa.l %[end],%[out]\n\tbne.s 1b"
         : [out] "+&a" (out), [input] "+&a" (input), [weights] "+&a" (weights),
-          [advance] "+&d" (advance), [word] "=&d" (word), [weight] "=&d" (weight), [raw] "=&d" (raw)
-        : [end] "a" (end), [midpoint] "d" (midpoint) : "cc", "memory");
-    filter[2]=(uint32_t)raw; filter[3]=(uint32_t)next;
+          [advance] "+&d" (advance), [word] "=&d" (word), [weight] "=&d" (weight), [raw] "=&d" (raw),
+          [delta] "=&d" (delta), [history] "+&d" (history)
+        : [end] "a" (end), [coefficient] "a" (coefficient) : "cc", "memory");
+    filter[2] = (uint32_t)raw; filter[3] = (uint32_t)history;
 }
 
 static __attribute__((noinline)) void md_resample_hermite(int32_t *out, const short *input,
@@ -620,6 +626,7 @@ static __attribute__((noinline)) void md_resample_hermite(int32_t *out, const sh
 
 /* The four input words form two big-endian pairs. The ColdFire accepts
  * word-aligned longword reads, so either input parity uses the same taps. */
+ST_AUDIO_HOT(30,md_efm_resample_hermite)
 static __attribute__((noinline)) void md_efm_resample_hermite(int32_t *out, const short *input,
                                                             const short *weights, uint32_t advance)
 {
@@ -763,6 +770,12 @@ static void md_pull(struct md_track *s, short *x, uint32_t n, unsigned stride)
     uint32_t i, k;
     while (n) {
         if (s->at >= 32u) {
+            md_note_ratio = s->ratio; md_note_octaves = s->octaves;
+            if (s->ratio != s->tuned) {
+                void (*const retune)(void *) = md_voice_retune[s->loaded - 1u];
+                if (retune) retune(&s->state);
+                s->tuned = s->ratio;
+            }
             if (md_emac_status == 2) {
                 for (i = 0; i < 32; ++i) block[i] = 0;
             } else {
@@ -810,10 +823,11 @@ void md_update(uint32_t pitch, void *voice, const unsigned short *params)
     const unsigned short *ext;
     struct md_track *s;
     int t = md_track_of(voice);
-    (void)pitch;
     if (t < 0) return;
     md_pick_voices();
     s = md_tracks + t;
+    /* C4 is the voice's own PTCH; another pitch moves it (native/md_note.h) */
+    if (pitch != s->pitch || !s->ratio) { s->pitch = pitch; md_note_make(pitch, &s->ratio, &s->octaves); }
     trigger = v[0x38 / 4] != 0;
     ext = MD_EXTENDED(params);
     /* TYPE is a configuration control (main.c); past the last voice (an older Sound's "none
@@ -841,6 +855,7 @@ void md_update(uint32_t pitch, void *voice, const unsigned short *params)
         if (save_emac) md_emac_begin(&emac);
 #endif
         const mdkit_voice *d;
+        md_note_ratio = s->ratio; md_note_octaves = s->octaves;     /* an init or a trigger can make controls */
         if (!s->loaded || (trigger && s->loaded != s->type + 1u)) md_load(s, s->type);
         d = MD_VOICE(s->loaded - 1u);
         const uint32_t snap_efm = trigger && s->loaded >= 14u && s->loaded <= 21u;
@@ -877,6 +892,7 @@ void md_update(uint32_t pitch, void *voice, const unsigned short *params)
 
 #if defined(MD_ST_TARGET) && !defined(MD_ST_NO_NATIVE)
 #include "md-direct-rate.h"
+ST_AUDIO_HOT(40,md_render_endpoints)
 static __attribute__((noinline)) void md_render_endpoints(struct md_track *s, int32_t *out, unsigned stride)
 {
     const struct md_rate_step *row = (stride == 2u ? md_rate_2 : md_rate_4) + (s->phase >> 5);
@@ -913,6 +929,7 @@ static __attribute__((noinline)) void md_render_endpoints(struct md_track *s, in
 }
 #endif
 
+ST_AUDIO_HOT(42,md_render)
 void md_render(void *out, void *voice)
 {
     /* Each 32-frame callback adds 64/160 to the fractional phase.

@@ -1,0 +1,19 @@
+{
+  "id": "chain-fast-st",
+  "title": "Chain fast: lighter stock drive, filter, SWARM and CHORD on the AUDIO CPU",
+  "latest": "0.1.0",
+  "entries": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-23",
+      "commits": [
+        {
+          "sha": "5bf0442",
+          "date": "2026-12-23",
+          "subject": "Chain fast 0.1.0: the stock overdrive, filter, SY SWARM and SY CHORD in less AUDIO CPU"
+        }
+      ]
+    }
+  ],
+  "slug": "chain-fast-st"
+}

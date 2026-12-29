@@ -13,6 +13,7 @@ def verify(core,bank,overflow_reference=None):
     assert 'PLAYHEAD' in m.initialized
     expected={'lfo3_native','arp_native','poly_native','chorus_native','playhead_native'}
     if 'comp_native' in m.bs:expected.add('comp_native')
+    if 'filter_native' in m.bs:expected.add('filter_native')
     if 'lm_native' in m.bs:
         assert 'LIVE MUTE' in m.initialized
         expected.add('lm_native')

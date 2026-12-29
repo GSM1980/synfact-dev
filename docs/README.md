@@ -24,10 +24,17 @@ and change with the code, so a commit's docs match its code.
   the recorder, with automatic restoration when the worker returns.
 - **[Native sample/core overlap](STOCK-SAMPLE-CORE-OVERLAP.md)**: valid stock
   samples, the original MAIN collision and the streamed 64-slot fix.
+- **[128 steps and double p-locks](SEQ-128-STEPS-FEASIBILITY.md)** (Spanish):
+  feasibility study, a shadow pattern for steps 65..128, an extra file per
+  project, eight pages on four LEDs, MAIN cost.
 - **[Sample transfer at boot](SAMPLE-BOOT-TRANSFER.md)** (Spanish): the MAIN to
   AUDIO page protocol, where boot time goes, core 2.16's read-ahead and
   next-page preparation, and the SMZ4 bank load before the animated logo
   (validated once, in RAM).
+- **[HZFS v3 study](HZFS-V3-STUDY.md)** (Spanish): why a sample takes at
+  least 512 KiB of high memory, 4 KiB units with extents instead of a FAT
+  chain, migrating a library in place, the audition's kept catalogue
+  (core 2.17.2) and version 3 in the core (2.18.0).
 - **[Pool samples by content](SAMPLE-CONTENT-ID.md)**: why projects lost
   library samples deleted and uploaded again, and core 2.14's version 2 record.
 - **[Unused-module MAIN work](IDLE-MAIN-PERFORMANCE.md)**: idle dispatch,
@@ -53,6 +60,14 @@ and change with the code, so a commit's docs match its code.
   the Tonverk's Wavefinder, its canonical wavetable layout and the core change.
 - **[SP GRAIN](../mods/grain-st/README.md)**: a granular sample machine like
   the Tonverk's Grainer, up to seven grains a track, four stereo-panned.
+- **[Digital Filters](../mods/filter-st/README.md)**: fifteen filter types after
+  the stock ones for the digital tracks, a RESO for BASE/WDTH, and what each costs.
+- **[Chain fast](../mods/chain-fast-st/README.md)**: the digital tracks' stock overdrive
+  and filter, SY SWARM and SY CHORD without the work that changes nothing: how, what it saves, its checks.
+- **[SRAM code](../mods/sram-code-st/README.md)**: the busiest AUDIO code in the CPU's
+  internal SRAM: what moved out, what goes in, what it saves.
+- **[Resonance for BASE/WDTH](BASE-WIDTH-RESONANCE.md)** (Spanish): the
+  evaluation behind that RESO: options and prototype figures.
 - **[Parallel agents on this workstation](PARALLEL-AGENTS.md)**: one worktree
   per agent.
 - **[Safe core/SMZ4 startup proposal](SAFE-BOOT-SMZ4-07-16.md)**: compatibility

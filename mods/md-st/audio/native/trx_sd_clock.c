@@ -79,6 +79,7 @@ static void trx_sd_sd_controls(mdkit_trx_sd *s)
     s->snap_boost = raw[4] < 8192 ? 0 : (((raw[4] - 8192) * (raw[4] - 8192) >> 4) & 0xfffc00);
     s->pitch_a = (raw[0] >> 2) + 0x1000;
     s->pitch_b = ((s->pitch_a >> 6) * (0xb9 + (raw[6] >> 9))) >> 1;
+    s->pitch_a = md_note(s->pitch_a, 0x7ffffu); s->pitch_b = md_note(s->pitch_b, 0x7ffffu);    /* the note (md_note.h) */
     s->shape_decay = trx_sd_sd_clip_raw[(raw[7] * 0x62b3) >> 21];
     s->bump_step = (raw[2] * raw[2]) >> 18;
     s->filter_index = (raw[0] >> 5) + 0x400;

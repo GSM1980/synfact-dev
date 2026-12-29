@@ -69,6 +69,42 @@ static void efm_cy_resonance(const int32_t in[32], int32_t out[32], uint32_t coe
     *history = md_w24(hist); *delay = md_w24(previous);
 }
 
+#if defined(MD_ST_TABLES) && defined(MD_AP_MID) && defined(MD_EMAC)
+#define CY_OPERATOR_ASM 1
+/* One operator's 32 samples, in assembly: its constants stay in registers. p is
+ * read by address (struct cy_operator); the result is the loop's below. */
+struct cy_operator {
+    uint32_t pointer, step, phase, rate;
+    int32_t feedback, FB;
+    const int32_t *gain;
+    int32_t *mix;
+};
+void efm_cy_operator_run(struct cy_operator *p);
+__asm__ (
+"    .text\n    .balignw 16,0x4e71\n    .globl efm_cy_operator_run\n    .type efm_cy_operator_run,@function\n"
+"efm_cy_operator_run:\n"
+"    lea -44(%sp),%sp\n    movem.l %d2-%d7/%a2-%a6,(%sp)\n"
+"    movea.l 48(%sp),%a6\n"
+"    move.l (%a6),%d3\n    movea.l 4(%a6),%a5\n    movea.l 8(%a6),%a0\n    movea.l 12(%a6),%a4\n"
+"    move.l 16(%a6),%d1\n    move.l 20(%a6),%d5\n    movea.l 24(%a6),%a1\n    movea.l 28(%a6),%a3\n"
+"    lea md_efm_cb_sine_w,%a2\n    lea 128(%a3),%a6\n"
+"    move.l #0x7fff,%d4\n    move.l #0x4000,%d6\n    moveq #15,%d7\n"
+"1: .rept 2\n"
+"    move.l %d3,%d0\n    and.l %d4,%d0\n    add.l %a5,%d3\n"
+"    move.l (%a2,%d0.l*4),%d0\n    asr.l #8,%d0\n    muls.l (%a1)+,%d0\n    add.l %d6,%d0\n    asr.l %d7,%d0\n"
+"    add.l %d1,%d0\n    move.l %d0,%d2\n    add.l %a0,%d2\n    adda.l %a4,%a0\n    and.l %d4,%d2\n"
+"    move.l (%a2,%d2.l*4),%d1\n    add.l %d1,(%a3)+\n"
+"    asr.l #8,%d1\n    muls.l %d5,%d1\n    add.l %d6,%d1\n    asr.l %d7,%d1\n"
+"    .endr\n"
+"    cmpa.l %a6,%a3\n    bne.s 1b\n"
+/* the phase: the last index, less its modulation, and a step */
+"    sub.l %d0,%d2\n    add.l %a4,%d2\n    movea.l 48(%sp),%a6\n"
+"    move.l %d3,(%a6)\n    move.l %d2,8(%a6)\n    move.l %d1,16(%a6)\n"
+"    movem.l (%sp),%d2-%d7/%a2-%a6\n    lea 44(%sp),%sp\n    rts\n"
+"    .size efm_cy_operator_run,.-efm_cy_operator_run\n"
+);
+#endif
+
 #include "trx_output.h"
 void md_st_efm_cy_render_words(void *state, int32_t *out, unsigned frames)
 {
@@ -95,6 +131,16 @@ void md_st_efm_cy_render_words(void *state, int32_t *out, unsigned frames)
                 mix[i] = 0;
             }
             s->wave_env = md_w24(env);
+#ifdef CY_OPERATOR_ASM
+            for (op = 0; op < 4; ++op) {
+                struct cy_operator run = {s->scan_ptr[op], s->scan_step[op], s->fm_phase[op], s->fm_rate[op],
+                                          md_s(s->fm_fb_reg[op]), FB, gain, mix};
+                efm_cy_operator_run(&run);
+                s->scan_ptr[op] = 0x148000u | (run.pointer & 0x7fffu);
+                s->fm_phase[op] = run.phase & 0xffffffu;
+                s->fm_fb_reg[op] = md_w24(md_wrap(run.feedback));
+            }
+#else
             for (op = 0; op < 4; ++op) {
                 uint32_t pointer = s->scan_ptr[op], phase = s->fm_phase[op], f = 0, index = 0;
                 const uint32_t step = s->scan_step[op], rate = s->fm_rate[op];
@@ -113,6 +159,7 @@ void md_st_efm_cy_render_words(void *state, int32_t *out, unsigned frames)
                 s->fm_phase[op] = ((index & 0x7fffu) - f + rate) & 0xffffffu;
                 s->fm_fb_reg[op] = md_w24(md_wrap(feedback));
             }
+#endif
             for (i = 0; i < 32; ++i) mix[i] >>= 2;
 #else
             int32_t wave[4][32];

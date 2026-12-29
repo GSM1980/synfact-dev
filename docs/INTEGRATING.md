@@ -284,9 +284,9 @@ bank or accessing the instrument. The site must pair it with the same firmware
 core version and contract. A failed check returns no bank.
 
 `js/config/syntakt-normal.json` contains thirteen optional groups, including
-MD kit, COMP and SY MnM, and three `always` optimizations (mix-fast, I-cache lock,
+MD kit, COMP and SY MnM, and five `always` optimizations (chain-fast, sram-code, mix-fast, I-cache lock,
 modulation skip). ARP requires LFO3. With these dependencies there are 6,144
-permitted selections; an empty optional selection still emits the three internals.
+permitted selections; an empty optional selection still emits the five internals.
 
 ### Preparing a release
 
@@ -328,3 +328,13 @@ The release helper refuses dirty relevant sources by default (`--allow-dirty`
 is for private local review). `--core-build` and `--meter` package a verified
 core when it changes. Generated firmware, catalogs, objects and reports stay
 local and ignored. Publish the corresponding committed source with object code.
+
+
+### Merged string relocations
+
+The browser linker follows GNU ld for both forms of reference into a merged
+string section. A section symbol's addend selects the original input byte,
+which is then mapped into the folded string. A named label is folded first,
+and its addend remains relative to that label, even beyond its terminator
+(for example, a compiler's bounded-copy end pointer). Directed native
+comparisons retain their existing relocation and byte-equivalence checks.

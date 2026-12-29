@@ -59,8 +59,12 @@ the layout (`MACHINES.md`, section 6). A layout entry is a control index, and
 - The parameter providers for modules use `ST_MODULE_ID` (`0x3f9`) and
   `ST_MODULE_UI` (`0x4e0`), 128 of each (`machines.h`).
 - Allocations: LFO3 +0..+9, Chorus +10..+16, COMP +17..+23
-  (engine `40a..410`, UI `4f1..4f7`; +23 is SCF, COMP 0.3). COMP uses page 39
-  after FX DRIVE (32).
+  (engine `40a..410`, UI `4f1..4f7`; +23 is SCF, COMP 0.3), Chorus sends +24, +25,
+  Digital Filters' Q +26 (engine `413`, UI `4fa`). COMP uses page 39 after FX DRIVE (32).
+- Q's Sound slot is **0**, the "None" slot: native storage, codec and lock lane 0.
+  The OS adds the modulation of an LFO routed to None to the working word 0, so
+  read the mirror (`0x800021cc + 8e * track`), and it cannot be a modulation
+  destination. A machine's control 24 is the same word (section 2).
 
 The numbers next to a range are not free because they look free. Check every
 consumer of an ID before you assign it: arrays, comparisons, maps, the codec,
@@ -197,6 +201,16 @@ the parameters and the trigs.
 | `0x400019d6` multimode filter | row `+0x52`, buffer `0x80003840 + 128t`, `*(0x80008188 + 4t)`, `t`, trig mask, row word `0x41` | One track per call. The type at `0x80008560 + 4t` (0 to 7) picks the response; coefficients are computed each block and ramped over its 32 frames | Signal: `0x80008920 + 8t` (two words), `0x80008580 + 4t` (one word). Control: coefficients `0x80008740 + 32t` (eight words), mix weights `0x80008840 + 12t` (three words), `0x800088e0 + 4t`, the type, flags `0x80008550 + t` and `0x80008558 + t`. Scratch `0x80008720`, `0x80008900`, `0x80008960`, `0x800089e0` |
 | `0x4000168e` AMP | buffers, rows, trig mask, retrig mask, a flag byte | For each track, calls `0x40001476` with the buffer, the envelope state, row `+0x6a` (word `0x35`), its trig bits and `t`. That routine runs a stage machine (stages 0 to 6, time tables `0x40013c70`, `0x40014070`) and multiplies the buffer by the ramped level (`0x40001428`) | Control only: `0x800049e0 + 12t` (stage, counter, level). No signal memory |
 
+The core's bank can replace two of them with the same words and less work:
+`mods/chain-fast-st` writes its overdrive in the operand of `40000a46 jsr
+4000112c`, and its multimode in the chain directory's word 3.
+
+**The stock voices' operators.** `0x40003ee0` sets a voice up (its operators' words
+`80h` apart): operator `k` leaves its samples in `0x8000945c + 124h k` and its wave
+before the envelope in `0x80008c60 + 124h k`, buffers all tracks share. The update does
+not write those pointers, so a test of a stock render must call it first, or it compares
+silence. SY SWARM adds three sines at `0x80009c58 + 94h k` and a noise at `0x80009e14`.
+
 **Where the rows come from, and control 6.** At the start of the IRQ
 (`0x40000978` to `0x400009e8`) the stock code copies, for each track, 20 bytes
 of MAIN's frame (`0x80008000 + 20t`) into row bytes `0x3e..0x51` (words `0x1f`
@@ -214,6 +228,48 @@ stage 6). A machine must leave it: writing it to 0 takes AENR away.
 SY ACID 0.4.0 writes it to 0 on purpose for the block of a slide trig over a
 sounding note (legato; `mods/acid-st/README.md`); the next block's copy puts
 it back.
+
+Its arguments: the row's `+0x52` holds TYPE (a byte) and `+0x56` RESO
+(`0..0x7fff`); `*(0x80008188 + 4t)` is the cutoff, 31 bits, the filter envelope
+and modulation included. A TYPE above 7 plays as OFF in the stock routine.
+
+**The filter's TYPE on MAIN.** Three parameters are called filter type: ID 62 is
+the digital tracks', 61 the analog tracks', 135 the FX block's. Their records
+are 52 bytes from `0x4022d83c`. For ID 62, the largest value is at
+`0x4022e4e0` (`0x0700` in stock) and its formatter pointer is `0x41ba1e9c`
+(`0x40078248`). The FLTR page draws its curve through `jsr 0x4003a674` at
+`0x400426fe` (the analog one: `0x400394ea` at `0x400426d4`). The line routine is
+`0x400f78bc(bitmap, x0, y0, x1, y1, on)`, y upwards.
+The digital FLTR page is layout 11, `0x41ba0580` (44 bytes a layout from
+`0x41ba039c`, RAM built by the static constructors): two text pointers, eight
+knobs `[63, 0, 69, 0, 70, 71, 0, 0]`, the page index 10. Knob G (`0x41ba05a0`),
+right of WDTH, was the free one; `mods/filter-st` puts its RESO there. `0x4004291c`
+draws the pages: `0x400424fe` layout 10 (FLTR 1), `0x40042264` layout 11 (FLTR 2).
+FLTR 2 knows its IDs one by one:
+- `0x400424d4` (`cmpi.l #137,d2`): an ID past 71 gets a dial (at `0x400424c2`) only
+  if listed there; the rest go on without one.
+- `0x40042364` (`jsr 0x400f8bd0`): the name shown while a trig without locks is
+  held. It comes from the 505-entry table alone; an ID past it is 0 by then (d2,
+  and the knob in d5), which reads `ERR`.
+- `0x4004239e` (`jsr 0x4003a974`: view, bitmap, cell x, cell y, BASE, WDTH): the
+  graph. Its band's top is at y `44 - 27 * cell y`, BASE's column
+  `20 + 26 * cell x + BASE * 52 / 32768`, the upper one `WDTH * 52 / 32768` further.
+
+**TYPE's icon and knob.** The record of parameter `id` that the static
+constructors build is at `0x41ba0a24 + 84 * id`; its icon function is at `+44`
+(for 62: `0x41ba1eac`, stock `0x40070b3a(self, raw, bitmap, x, y, state)`, which
+clamps to its eight pictures, OFF the last). The pictures are 21 x 17, a word a
+column, the bottom row in bit 31. An encoder's step is
+`0x40012316(proxy, id, value, delta)`, which returns the new value; `lfo3-st` owns
+its first 8 bytes and goes on at `0x4001231e`, `mods/filter-st` the next 8, and the
+core `0x4001232e`.
+`mods/filter-st` checks every one of these before it writes.
+
+**The TYPE word's low byte.** MAIN sends TYPE to row `+0x52` as a whole word and
+AUDIO reads the high byte only. The low byte (`+0x53`; in MAIN's working block
+`+83 + 8e * track`) is not always 0, because MAIN smooths that word like the
+others. `mods/filter-st` writes it on every `ST_NATIVE_PUBLISH` with BASE/WDTH's
+Q. No other module may use it.
 
 **The trig words of a voice.** The scheduler (`0x40004324`) writes this
 block's trig bit to `+0x34` and the held bit to `+0x3c` before the update,
@@ -295,6 +351,21 @@ destination offsets 16, `NBYTES` 16, `SLAST` and `DLAST_SGA` zero. `CITER` and
 
 ### AUDIO's SRAM
 
+With `mods/sram-code-st` in the bank, `0x8000a080..0x8000c888`,
+`0x800040b0..0x800049e0` and `0x8000d890..0x8000e898` hold bank code. The stock
+pitch table that starts at `0x8000a888` (2,048 words, an octave) is then in DDR,
+at the bank's `st_pitch_table`. Its stock readers are the `lea` at `400025fa`, `400026e4`,
+`40006116`, `40006748`, `40007aae` and `4000915e`. A mod that reads the table
+names `0x8000a888` in a `lea table,An` or a `move.l table,Dn`: the module finds
+those two forms and changes them at boot. No other form is found.
+
+Two voice tables move with it. `0x8000a080` (two of 257 words) is named by
+`move.l #address,Dn` at `40008372` and `40008392`, in SD VINTAGE's update, and
+`0x8000d890` (two of 513 words) at `40008e6c`, `40008e72` and `40008f7a`, in SY
+BITS'. The updates store the addresses in the voice
+(`+0x1b0`, `+0x1b4`, `+0x230`, `+0x234`; `+0xb0`, `+0xb4`, `+0x1b4`). A mod must
+not name these two tables: nothing changes its copy of the address.
+
 AUDIO's SRAM is `0x80000000` to `0x8000ffff`; its stack is in DDR (`SP`
 `0x48000000`). The boot copies data to `0x80000000` to `0x80007f8f` and
 `0x80008000` to `0x8000e89f` and zeroes the rest. FM TONE's scratch is
@@ -331,10 +402,11 @@ as a difference:
    `ST_STEREO_R(t)` (`st_stereo_claim(t)`, `<syntakt/stereo.h>`). It runs the
    render filter `0x400068ea` on R with L's coefficients and R's own memory,
    and the two gain ramps (`0x400045a0`, `0x400049f4`) from the start values
-   L used. Since samplers-st 1.4 a stereo track does the filter on L and R in
-   one loop and both ramps of L and R in another, with the natives' own EMAC
-   operations in their order (`mods/samplers-st/audio/voice-stereo.c`, by
-   hand since 1.6; the same words, checked in analog-emu).
+   L used. Since samplers-st 1.6.7 the filter and both ramps are one loop a
+   channel, for mono tracks too, with the natives' own EMAC operations in their
+   order (`mods/samplers-st/audio/voice-stereo.c` and `voice-tail.s`; the same
+   words, checked in analog-emu). `<syntakt/voice-gain.h>` has the two ramps
+   alone, for a machine that does not use the filter.
 2. Inside the chain (core 2.5, samplers-st 1.6). The stock chain loads its
    per-track multimode routine with `movea.l 40040f3c,a4` (`40000a72`, the
    chain directory's word 3; the native `0x400019d6` until a bank writes its

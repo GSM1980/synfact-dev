@@ -35,8 +35,13 @@ static unsigned char input_view[0x100];
 static u32 input_id(void){return 0x1f9u+(input_type-64)*32+input_knob;}
 static u32 input_type_get(void *v){assert(v==input_view);return input_type;}
 static u32 input_track_get(void *v){assert(v==(void *)0x99);return input_track;}
+static u32 input_grid=4,input_grid_reads;
 static u32 input_get(void *v,u32 id,unsigned char *locked)
-{assert(v==input_view && id==input_id());*locked=(unsigned char)input_locked;return input_raw;}
+{
+    /* SLCE and LEN (69, knobs 4 and 5) also read their machine's GRID, knob 6. */
+    if(input_type==69 && (input_knob==4 || input_knob==5) && id==input_id()+6-input_knob){assert(v==input_view);*locked=0;input_grid_reads++;return input_grid<<8;}
+    assert(v==input_view && id==input_id());*locked=(unsigned char)input_locked;return input_raw;
+}
 static int input_event(void *e,u32 a,u32 b){assert(e==(void *)0x77 && a==1 && b==(input_func && input_knob==0?2u:1u));return input_delta;}
 static u32 input_press(void *e){assert(e==(void *)0x77);return input_pressed;}
 static u32 input_trig_get(void *v){assert(v==(void *)0x88);return input_trig;}
@@ -79,7 +84,7 @@ static void verify_mode_input(void)
 {
     static const u32 cases[][3]={
         {66,1,3},{67,1,3},{67,4,2},{67,5,3},{67,6,3},
-        {68,1,3},{68,6,3},{69,1,3},{69,4,64},{69,6,4}};
+        {68,1,3},{68,6,3},{69,1,3},{69,4,64},{69,5,63},{69,6,4}};
     struct st_machine_ui_api ui={0};struct st_smz_api api={3,&ui};u32 t,p,k,n;
     ui.version=7;ui.edit=input_edit;
     assert(sp_input_init(0));api.version=2;assert(sp_input_init(&api));api.version=3;
@@ -110,7 +115,7 @@ static void verify_mode_input(void)
         assert(input_turn(1) && input_edits==2 && input_raw==0x100 && input_locked);
         input_trig=input_held=0;
     }
-    /* Nonselected controls, including SLICE LEN, retain their native policy. */
+    /* Nonselected controls retain their native policy. */
     for(t=66;t<=69;t++)for(n=0;n<8;n++){
         u32 handled=0;for(k=0;k<sizeof(cases)/sizeof(cases[0]);k++)
             if(cases[k][0]==t && cases[k][1]==n)handled=1;
@@ -156,6 +161,34 @@ static void verify_mode_input(void)
     /* SLCE's full NOTE..64 range remains reachable in a batched event. */
     input_type=69;input_knob=4;input_max=64;input_raw=0;sp_input_reset(0,0,0);
     assert(input_turn(1024) && input_raw==0x4000);assert(input_turn(-1024) && input_raw==0);
+    /* 1.6.4: SLCE stops at GRID's last slice (4 << GRID). A value above it,
+     * left by a smaller GRID, turns down from the last slice. */
+    for(input_grid=0;input_grid<=4;input_grid++){
+        input_raw=0;sp_input_reset(0,0,0);input_grid_reads=0;
+        assert(input_turn(1024) && input_raw==(4u<<input_grid)<<8 && input_grid_reads);
+        assert(input_turn(16) && input_raw==(4u<<input_grid)<<8);
+        assert(input_turn(-16) && input_raw==((4u<<input_grid)-1)<<8);
+    }
+    input_grid=1;input_raw=40<<8;sp_input_reset(0,0,0);
+    assert(input_turn(16) && input_raw==8<<8);
+    input_raw=40<<8;sp_input_reset(0,0,0);
+    assert(input_turn(-16) && input_raw==7<<8);
+    /* 1.6.5: LEN (additional slices, shown +1) stops at GRID slices. */
+    input_knob=5;input_max=63;
+    for(input_grid=0;input_grid<=4;input_grid++){
+        u32 last=(4u<<input_grid)-1;
+        input_raw=0;sp_input_reset(0,0,0);input_grid_reads=0;
+        assert(input_turn(1024) && input_raw==last<<8 && input_grid_reads);
+        assert(input_turn(16) && input_raw==last<<8);
+        assert(input_turn(-16) && input_raw==(last-1)<<8);
+        assert(input_turn(-1024) && input_raw==0);
+    }
+    input_grid=1;input_raw=40<<8;sp_input_reset(0,0,0);
+    assert(input_turn(16) && input_raw==7<<8);
+    input_raw=40<<8;sp_input_reset(0,0,0);
+    assert(input_turn(-16) && input_raw==6<<8);
+    input_knob=4;input_max=64;
+    input_grid=4;input_raw=0;
     /* The previous four-step movement and a zero event cannot change a choice.
      * Fast batches use the same distance as slow turning, also with FUNC held. */
     for(input_func=0;input_func<2;input_func++){
@@ -165,7 +198,7 @@ static void verify_mode_input(void)
         assert(input_turn(32) && input_raw==0x300 && input_edits==2);
     }
     input_func=0;
-    puts("PASS: ten SP discrete controls require sixteen raw steps across their full ranges/both pages, pressed/FUNC/batched events, locks, limits and context resets; other controls decline");
+    puts("PASS: eleven SP discrete controls require sixteen raw steps across their full ranges/both pages, pressed/FUNC/batched events, locks, limits and context resets; other controls decline");
 }
 static int sample_name(u32 slot,char *out){if(slot!=127)return 0;strcpy(out,"POOL 128");return 1;}
 static u32 reference_octave(u32 raw,int direction,int extended)

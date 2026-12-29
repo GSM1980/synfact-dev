@@ -53,6 +53,7 @@ static u16 *create_private(store_t *s,u32 slot)
     }
     index->value[slot]=v;s->index=index;s->count++;return v;
 }
+extern u32 lfo3_lane_limit;
 u32 lfo3_bounded_set(store_t *s,u32 track,u32 step,u32 param,s32 value,u32 native)
 {
     u32 i,slot;u16 *v;index_t *index;store_t next;
@@ -61,7 +62,7 @@ u32 lfo3_bounded_set(store_t *s,u32 track,u32 step,u32 param,s32 value,u32 nativ
     index=s->index;slot=track*16+param;v=index ? index->value[slot] : 0;
     if(!v) {
         if(value<0) return 1;
-        if(native>=79 || s->count>=79-native) return 0;
+        if(s->count>=79 || native+s->count>=lfo3_lane_limit-1u) return 0;
         if(!index) {
             init(&next);
             if(!(v=create_private(&next,slot))) return 0;

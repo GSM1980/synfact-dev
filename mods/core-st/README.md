@@ -1,4 +1,110 @@
-# Syntakt core 2.16.2
+# Syntakt core 2.19.0
+
+A bank's modules can run code of their own on the AUDIO CPU. The bank lists
+**AUDIO initializers** and the core calls each one once at boot, after it has
+checked and published the bank ([SMZ4.md](SMZ4.md), "AUDIO initializers"). A
+bank of modules alone can carry AUDIO code too; before, one without machines
+published none.
+
+- Host API 31: the version alone says that initializers run. No new entry. A
+  module that needs one refuses an older core.
+- The installer's boot-only functions in `audio-machines.c` are compiled for
+  size, to fit the AUDIO companion's reserve.
+- The SMZ4 contract, the project record and the sample library are unchanged.
+  Banks without initializers install as before.
+- First user: [Digital Filters](../filter-st/README.md).
+
+## Core 2.18.0
+
+The core reads HZFS catalogue version 3: 4 KiB units instead of 512 KiB
+windows, and a file in up to 64 runs ([HZFS.md](HZFS.md), "Catalogue version
+3"). A one-shot takes its size rounded up to 4 KiB plus room for its waveform
+record, not a whole 512 KiB window. Version 1 and 2 libraries work as before;
+a blank zone is still created as version 1, and a library becomes version 3
+only when the user migrates it (Transfer or the SDK's `units-enable`).
+
+- Each loaded library sample keeps a map of its runs (sector, count pairs).
+  The boot sender, live loads, the waveform record and its idle reads, the
+  wavetable displays and the Sample Manager audition read through it
+  (`core_pool_map_read`, `core_hzfs_map`, `core_hzfs_sector`).
+- The `WAV1` record is the last 1024 bytes of a file's space: the last two
+  sectors of its units (version 3) or of its windows (1 and 2).
+- Data path `/hz4k/<unit>`: 4 KiB-aligned reads and writes in the data zone
+  (`30100h <= unit`, below the card end), for Transfer and the SDK.
+- Host API 30: `hz_open_units` opens any version. `hz_open` now refuses a
+  library with a version 3 copy (`ST_HZ_VERSION`), so a Recorder or Sample
+  Manager built before this core cannot write or list it at window
+  addresses. Recorder 1.6.0 and Sample Manager 1.3.4 use the new call.
+- `core_hzfs_put` and `core_hzfs_remove` are built only for the host tests
+  (`CORE_HZFS_WRITER`): nothing on the unit called them, and dropping them
+  pays for version 3 in MAIN's decompression margin.
+- The SMZ4 contract, the project record and AUDIO are unchanged.
+
+## Core 2.17.2
+
+A Sample Manager audition (FUNC+YES) no longer reads and checks the whole
+sample catalogue on every press. The newer copy, validated, is kept while the
+manager is open; a press reads only the first sector of each copy and uses
+it again while both headers are the same. Any commit changes its copy's
+header, so the catalogue is opened again; nothing is kept unless both copies
+are valid. With 813 files a press read 112 KiB and checked 221 KiB of CRC and
+85,000 comparisons (growing with the number of files); now it reads 1 KiB.
+Opening the catalogue also checks each copy's CRC once instead of twice.
+See [SAMPLE-POOL.md](SAMPLE-POOL.md) and
+[the HZFS v3 study](../../docs/HZFS-V3-STUDY.md), section 6.
+
+## Core 2.17.1
+
+The MAIN interrupt uses a compact oscillator control path for tracks 9-11.
+It combines waveform switch writes, calibration selection and the 32-value
+fixed-point ramp in the original code space.
+
+The USB MIDI plan uses the existing SRAM copy of the cymbal renderer on
+track 12 and preserves active callbacks through USB reclaim. Two more MAIN
+render paths use the last 44 bytes of the same SRAM window to resume the
+analog preparation in SRAM. See
+[MAIN analog voice control](../../docs/ANALOG-MAIN-CONTROL.md).
+
+## Core 2.17.0
+
+Host API 29 gives modules what they need to keep data per project: project
+save and load notifications, their own Data objects, and the project
+manager's workers. The 128-step tracks (`mods/seq128-st`) are the first user.
+
+**Project save and load for modules.** After the native save of the working
+project to a slot, the core notifies parameter providers with 40
+`{slot, result}`; after a successful project load, once its own pool record
+and pool are in place, with 41 `{slot, 1}`. NEW PROJECT keeps notification 27.
+A module that keeps data per project saves and loads its own file by slot
+with them. The save hook at `4001a7be` now calls the native save and returns
+its result after the notification; nothing else changes.
+
+**Modules' own Data objects.** A module registers a provider
+(`data_provider_set`, [syntakt/data.h](../../elekloader/sdk/include/syntakt/data.h))
+and answers native Data paths of its own: what a path is (RAM, read only, in
+high RAM; or eMMC in the mods' zone `03500000..0f400000`, sector-aligned),
+its id, the body a read returns and the largest body a write may bring. The
+core builds the native descriptor as for the `/samples` high windows: type 8,
+the header checked (type, id) before any body IO, the length and destination
+checked again at the writer, and a completion the module may turn into a
+failed close. Transfer and the web read and write these objects as they do
+`/projects` and `/mods`. The 128-step tracks' project files use it to travel
+with a project's `.stprj`. Its code is compiled for size (cold.h); its errors
+share one message, "Mod object refused".
+
+**Project manager notifications.** After every project manager worker (new,
+rename, copy, paste, clear, clear many, delete many, save, load) the core
+sends notification 42 `{worker, result, capture}`;
+[syntakt/project.h](../../elekloader/sdk/include/syntakt/project.h) names the
+workers and reads the slots one took. A module that keeps data per project
+slot copies it on a paste and drops it on a clear or a delete. The core only
+forwards, from the workers' wrapper (`project-operations.s`).
+
+`kit-meta.c` (the kit load, save and copy notifications, task-only) is now
+compiled for size (`cold.h`): with all of the above and 2.16.1/2.16.2, MAIN's
+in-place decompression margin is 4,375 bytes (the build's floor is 4,096).
+
+## Core 2.16.2
 
 At boot the core retries a failed native sample header read up to twice
 before leaving that slot empty for the session. See [Sample pool](SAMPLE-POOL.md#boot-and-the-native-progress-bar).

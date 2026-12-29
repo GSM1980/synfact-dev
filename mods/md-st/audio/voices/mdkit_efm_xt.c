@@ -10,6 +10,7 @@
 /* Synfact: the approximate forms this voice takes (tools/md_port.py, APPROX) */
 #define MD_AP_MID 1
 #define MD_AP_FM 1
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -342,7 +343,7 @@ static void xt_build_slots(const mdkit_efm_xt *s, const float k[MDKIT_EFM_XT_CON
     const unsigned rdec = md_efm_knob(k[MDKIT_EFM_XT_RDEC]) & 127u;
     const unsigned mdec = md_efm_knob(k[MDKIT_EFM_XT_MDEC]) & 127u;
 
-    y[1] = xt_ptch(s, ptch);
+    y[1] = md_note(xt_ptch(s, ptch), 0x7fffffu);
     y[2] = xt_decay(s, dec, 70u);
     y[3] = (md_efm_knob(k[MDKIT_EFM_XT_MFRQ]) << 16);
     if (y[3] < UINT32_C(0x10000)) y[3] = UINT32_C(0x10000);
@@ -464,3 +465,10 @@ const mdkit_voice mdkit_voice_efm_xt = {
     mdkit_efm_xt_init, mdkit_efm_xt_set_control, mdkit_efm_xt_trigger,
     MD_ST_RENDER(mdkit_efm_xt_render), mdkit_efm_xt_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_efm_xt_retune(void *state)
+{
+    mdkit_efm_xt *s = state;
+    s->slot[1] = md_note(xt_ptch(s, md_efm_knob(s->clock.current[MDKIT_EFM_XT_PTCH]) & 127u), 0x7fffffu);
+}

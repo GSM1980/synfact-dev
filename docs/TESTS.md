@@ -188,6 +188,19 @@ native-stack cases also run through retained/reentrant view fixtures.
 Core 2.0.3: `test_st_chorus_ui_emu.py` targets OS 1.42 and checks selected-model
 popup labels for every Chorus control, stock/filter labels and native fallbacks,
 in addition to metadata, values, codecs, pages and dials.
+Chorus 1.3.8 adds the page reload (page key + NO): through the core's native page
+BEGIN/END and the FX decode notification, a reload of page 25 restores the saved
+settings; REVERB page 1, other page actions and failed decodes change nothing.
+Sample Manager 1.3.6: `test_st_manager.c` (regression `sample-manager`) checks that
+FUNC+YES on a folder or ".." starts no audition, and still does on a sample inside.
+Recorder 1.6.1: `test_st_recorder.c` (regression `recorder`) checks that the page
+keys are taken over the Recorder, its naming editor and its track popup, and stay
+native elsewhere, each release with its press.
+SP 1.6.5: `test_st_sampler_ui.c` (regression `sampler-ui`) stops SLICE's LEN at
+GRID slices for every GRID, and turns a higher LEN down from there.
+SP 1.6.4: `test_st_sampler_ui.c` (regression `sampler-ui`) stops SLICE's SLCE at
+GRID's last slice for every GRID, and turns a higher SLCE down from it.
+ARP 1.11.4: `test_st_arp_runtime.c` checks the RANGE labels -3..-1, 1..4.
 The 2.0.3 validation with Unicorn 2.1.4 also found CPU exceptions in the broad
 `test_st_arp_view_emu.py` (the long-gate `arp_frame` case) and
 `test_st_patchers_emu.py` (`probe_modulation`, native PC `40097b3e`). Both
@@ -226,7 +239,8 @@ request arms the timing, blocks under the sample cursors' query are still
 timed, the timing lapses after its last armed block, and every untimed block
 followed by a request starts a new epoch, which the replies carry.
 `test_st_system_info.py` checks that every reply adds to the window, a window
-without one holds the reading, epochs, and the mailbox turn (owner bit 8);
+without one holds the reading, epochs, the mailbox turn (owner bit 8), and a
+cursor query left behind by a closed sampler page, which it collects;
 `test_st_pool.c` (the regressions' `project-pool`) checks that the cursors
 leave System info its turn.
 
@@ -249,6 +263,48 @@ detune across grouped voices. The owner map models a POLY group commit and
 the fixture supplies preference records. It reports executed instructions
 per block and during IRQ exclusion. Physical CPU percentage requires
 measurement on the instrument.
+
+`test_st_chain_fast_cfbench.py --core BUILD --cfbench CFBENCH` runs
+`mods/chain-fast-st`'s overdrive and filter against the stock routines of the
+build's own AUDIO image in analog-emu, block after block with random rows, types,
+drives, trigs and signals: outputs and every state word equal, every shortcut taken,
+its initializer refusing other bytes, and the instructions of each case. It plays SY
+SWARM and SY CHORD (`tests/st_voices_check.c`) the same way, from the stock's own voice
+setup and update, and fails if what it compares is mostly silence. The
+regressions run it when the bank holds the module and `CFBENCH` is set.
+`test_st_stereo_natives_emu.py` runs its chain check with and without that module,
+and beside a filter module with tracks that go stereo, mono on another setting and back,
+the voice tail of mono and stereo tracks, and the gain passes of
+`<syntakt/voice-gain.h>` with the parameter row's copy, against the natives.
+
+`test_st_sram_code.py` runs `mods/sram-code-st`'s AUDIO initializer in Unicorn with
+invented tables and invented code: the three tables moved word for word, their readers
+given the new addresses and look-alikes kept, the windows filled, no other SRAM
+written, a changed stock instruction left alone. It needs an m68k GCC
+(`SGDK_BIN`) and no firmware. The regressions run it when the bank holds the module.
+
+`test_st_filters_cfbench.py --core BUILD --cfbench CFBENCH` builds
+`mods/filter-st`'s AUDIO side and runs it in analog-emu, which models the EMAC,
+after the build's own AUDIO image: every type's instructions against the stock
+types', responses and effects against their formulas, COMB's tuning and decay,
+what FOLD and CRSH alias, overflow, tails, silence,
+the step at a change of type, the stock types word for word, BASE/WDTH's Q (cost,
+both peaks, slopes, levels), and stereo tracks against two mono runs, also with `mods/chain-fast-st` beside it, which must
+give the same words when a track goes from a stock type to a new one and back. `test_st_filters_emu.py` runs its MAIN module over the
+stock image (`SYNTAKT_STOCK`): TYPE's range, labels and curves, stock pictures
+unchanged, refusals, and the OS's Sound decoder. `test_st_filters_q_emu.py --core
+BUILD --bank BANK` runs Q on the build's own core and bank: the OS's page
+constructors, the knob, the native lookups, text, setter and Sound codec, and the
+byte published to AUDIO, with POLY's groups in both module orders. It also draws
+whole FLTR pages with the OS's routines and pictures (`st_filter_pages.py`): the
+stock types' pages stay the stock's, the 15 new icons differ, RESO's icon and peaks
+grow and stay in their places. And it turns TYPE through its order, with every
+other parameter's step equal to the stock's. `--show FILE.png` writes the pages.
+`test_st_audio_init_emu.py
+--core BUILD --bank BANK` runs the core's real AUDIO installer: machines
+published, initializers run once in order, and bad lists or checksums install
+nothing. The regressions run all four when the bank holds the module; the
+first needs `CFBENCH`.
 
 `test_st_microtune.py` compares the factory tables and interpolation against
 an independent reference. `test_st_microtune_module.py` checks SETTINGS,
@@ -286,6 +342,13 @@ Samplers 1.6.2: `tests/test_st_cursor_publish.c` (the regressions'
 record through that directory at both service places (`4404ff50`, and
 `42100750` before core 2.2), ignores a record left at the old fixed address,
 and publishes nothing without the directory, the record or a matching table.
+Samplers 1.6.3: `tests/test_st_sampler_update_emu.py` (Unicorn and the m68k
+compiler; without them SKIPPED, exit 2) runs the four update entry points for
+three blocks each, with a fresh row and a stand-in for the stock update. The
+row's word `1a` (control 6, the native drive's mix) must be 0 afterwards and no
+other word changed, the track's eight controls must be the row's as found, and
+the stock update must be handed the row as found. `--audio <folder>` builds
+another copy of the AUDIO sources: the 1.6.2 ones fail the first check.
 High RAM (Recorder 1.4.3): `tests/test_units.py`
 (`test_high_ram_windows_stay_in_the_retired_blob`, no firmware) checks that
 `<syntakt/high-ram.h>`'s windows stay in the retired blob and clear of the
@@ -304,8 +367,33 @@ Core 2.8: `tests/test_st_wavetable_access.c` (the regressions'
 `st_machine_sample_wavetable` (kind `0x81`, 1 to 64 waves of 4088, every other
 slot 0) and the level-major layout of wavetable.h. `test_st_pool_receiver.c`
 and `test_st_pool.c` cover bit 9 of COMMIT/ALIAS, kinds that must match, both
-bits refused, boot and live loads; `test_st_manager.c` the `WT ` rows and
+bits refused, boot and live loads; `test_st_manager.c` the `WT ` rows (and,
+from core 2.17.2, the audition's kept catalogue: one copy keeps nothing, two
+are opened once, a changed or unreadable header opens again, closing frees it) and
 `test_st_storage.py` fsck, the listing and the C and Python constants.
+`tests/test_st_hzfs_v3.py` (the regressions' `HZFS v3 catalogue (SDK)`)
+checks the draft catalogue version 3 in the SDK on an in-memory device with
+`/hz4k/<unit>` paths: pack and unpack with runs and folders, refused headers
+and run tables, `problems`, allocation (first hole that fits, else largest
+holes, at most 64 runs, both copies, a v2 copy counted in units), `put`/`get`
+of mono, stereo and split files, a refused fragmented upload that changes
+nothing, id reuse after 7ffe, the v2 to v3 migration (data in place, tails
+freed, backup, folders kept, idempotent) and an interrupted one completed.
+Core 2.18.0 reads version 3. `test_core_st_storage.c` (`hzfs-storage`) checks
+a blank zone made version 3, put with the record's room, removal, a file in
+three runs read and CRC-checked, `core_hzfs_sector` and `core_hzfs_map`,
+CRC-valid run tables that must not mount (an overlap, an unknown file, too
+few or too many units, reserved words, next id, unit size, a first run
+below the data zone), 64 runs accepted and 65 refused, id reuse when next is
+`7fff`, a version 2 copy beside a version 3 one, and the `/hz4k/<unit>` route
+(its guards, the card's last unit, malformed numbers). `test_st_pool.c`
+(`project-pool`) boots a version 3 file split in two runs: boot pages, its
+`WAV1` record at the end of its units (written once, found on the next
+boot), the map's UI reads across the runs and a live load. `test_st_recorder.c`
+saves into a version 3 library after an extra run, with ids exhausted (id 1
+reused), and checks that with host API 29 the save is refused with nothing
+written.
+The core does not read version 3 yet.
 `tests/test_st_wavetable.py` (the regressions' `wavetable converter and
 transfer`) checks the converter against its own DFT (band limits per level,
 no DC, raw steps, 64 of 100 waves, remainders, mixing, names and messages)
@@ -318,9 +406,14 @@ SP WAVETBL (`mods/wavetable-st`): `tests/test_wavetable_st.py --cc <clang>
 `engine.c` for the host with `tests/wavetable_st_host.c` and requires the same
 samples and state as `tests/wavetable_st_reference.py` over 12 random
 scenarios of 400 blocks, plus the pitch and level tables, `tables.h` equal to
-`tools/gen_tables.py`, the descriptor and ANIM timing.
+`tools/gen_tables.py`, the descriptor and ANIM timing. It also builds `audio.c`
+with `tests/wavetable_st_audio_host.c`, the firmware boundaries substituted:
+after four updates on fresh rows, row word `1a` (A.POS, the native drive's
+mix) is 0 and every other word as found, while osc 1 and the stock update got
+A.POS; it fails on 0.1.0.
 `tests/test_wavetable_st_cfbench.py --cfbench <cfbench>` counts one track's
-block on analog-emu's ColdFire (instructions only). Core 2.8's tempo alias:
+block on analog-emu's ColdFire (instructions only) and requires `osc.s` to give the C
+loop's samples and state (`tests/st_wavetable_same.c`, 3,072 blocks). Core 2.8's tempo alias:
 `test_st_parameters.c` (every index 8..23, publication on a tempo change
 alone) and `test_st_smz_extensions.c` (accepted at 8..23 only).
 SP WAVETBL's SYN pages: `tests/test_wavetable_st_page_emu.py --stock <OS 1.42>
@@ -478,6 +571,35 @@ python -B tests/test_st_playhead_emu.py --bank <bank with playhead-st> --stock "
 python tests/test_md_st.py        # the MD machine: $LLVM_MINGW_BIN; Unicorn step also $SGDK_BIN; EMAC step also $MD_CFBENCH (analog-emu's cfbench)
 ```
 
+`python tests/test_st_fm_same.py --reference <revision>` is the same for FM DTONE's
+AUDIO code: `operators.s` against the imported kernels on random and extreme
+states, then both versions' engine through random scores, output and state. It
+needs `mods/fm-tone-st/imported`, `$SGDK_BIN` and `$CFBENCH`.
+
+`python tests/test_md_st_same.py --reference <revision>` is for a change to MD KIT that
+must not change its sound: it builds the voices of that revision and of the tree as the
+bank does, with the EMAC, plays each through the same random notes and knob turns in
+analog-emu's cfbench ($SGDK_BIN and $MD_CFBENCH or $CFBENCH), and requires every
+32-sample block to be equal. It also prints each voice's instructions a block, before and
+now.
+
+`test_md_st.py` also runs `tests/md_st_note.c` (MD KIT 0.5.0): the note's pitch on
+every voice. C4 is the word itself, voices without PTCH do not move, a clear tone moves
+by the interval from the trigger and while it sounds, PI-RC and CC end where PTCH does,
+and a track's note leaves another track's voice alone.
+
+`test_md_st.py`'s EMAC steps also run md.c's TRX output stage
+(`tests/md_st_trx_out_bench.c`: linear resampling, half scale and the DC
+blocker) on a 60 Hz sine: no line at the 1.5 kHz block rate or its harmonics
+within 90 dB of the sine (MD 0.4.1's per-block DC blocker left them 50 dB under it). The same bench runs the
+PI voices' DC blocker (`md_voice_filter_highpass`, `md_voice_filter_gain`): no line
+at 6 kHz ± 60 Hz within 90 dB (0.4.1 moved it once in eight samples).
+
+Its spectrum test (`tests/md_st_voice_spectrum.c`) holds PI-BD, MT and ML, whose
+bodies run at 11,025 Hz, only one way from 5.5 kHz up: no band more than 2 dB over
+mdkit's (`ONE_SIDED` in `test_md_st.py`). A negative control renders PI-ML with
+MD 0.4.1's straight lines between quarter-rate words and must be refused.
+
 `test_st_playhead_emu.py` runs the stock sequencer code at playhead-st's five
 sites in Unicorn with the module's real `playhead_seq_set` and stubs: the two
 trig pushes (`4008cf00`, `4008cf14`), the mid-pattern trig push (`4008c204`),
@@ -540,6 +662,24 @@ python -B tests/test_st_playhead_cfbench.py --reference-bank <reference bank> \
 This uses the same `SGDK_BIN`, `ELEKLOADER_CROSS` and `GCC_EXEC_PREFIX` as bank
 builds, and needs no stock firmware. A baseline with the new modes is required
 for a nine-mode comparison.
+
+### 128 steps (seq128-st)
+
+```bash
+python -B tests/test_st_seq128_emu.py --stock "$SYNTAKT_STOCK" --sgdk "$SGDK_BIN"   # Unicorn, several minutes
+```
+
+Builds `mods/seq128-st` with the step service it shares with Playhead and
+core 2.17's Data objects, and runs every code site over the stock MAIN in
+Unicorn, with the firmware's UI accessors and guarded callees answered by
+Python: the sites in and out, each sequencer site stock while no track is
+past 64, the scale menu, the halves and their swaps, PAGE, the LEDs, the
+stock image guards, the records and 158 lanes, the store (scan, working copy,
+catalog, project files, a moved or swapped project, catalog version 2),
+Transfer, the project manager, copy/paste/clear of patterns, LFO3/ARP lanes,
+pattern mode and the event log. The list is in the mod's README. The common
+regressions run it when the bank has `seq128_module` and `SYNTAKT_STOCK` is
+set. POLY's chord step is in `tests/test_st_poly.c`.
 
 ### Recorder MAIN LR stereo capture
 
@@ -636,6 +776,20 @@ python tests/test_st_digimono.py --cc "$LLVM_MINGW_BIN/i686-w64-mingw32-clang.ex
 ```
 
 Its upstream source hashes are also verified. No firmware input is needed.
+SY MnM 0.9.2: the stock update must have been handed control 6 in `params[0x1a]`
+before the update writes 0 there. A stored TYPE past the last must load, label and
+name as SAW; `test_st_digimono_picker.c` compares `dm_clamp_type` with the
+picker's own rule. The TYPE checks fail on 0.9.1.
+SY MnM 0.9.2 / MD KIT 0.4.3: the subtype list's encoders take `STP_ENC_STEPS` (8)
+raw steps a row. `test_st_digimono_picker.c` requires 8 single steps for one TYPE
+and fewer to leave the cursor; `md_st_picker_check.c` (step 5 of
+`tests/test_md_st.py`, host only) also checks that no redraw is asked before the
+row, that one event counts its whole distance, that a reversal and opening the
+list drop the partial row, and that an extreme event ends at the first or last
+row. Both fail on the one-row-per-event list of SY MnM 0.9.1 / MD KIT 0.4.2.
+`test_st_digimono_picker_emu.py` follows the same rule on the linked picker. The
+host tests double the native event delta (`400f6866`); the emulation test has no
+stand-in for it. Not checked on a unit: the feel of 8 steps a row.
 The runner also compiles `test_st_digimono_pages.c` with the real core registry,
 page resolver and Digi Mono UI. It checks all fifteen engine types, repeated TYPE
 switches, two views, every dial/edit ID and page-action layout, TUNE and LEVEL.
@@ -1038,6 +1192,13 @@ probe ([its README](../examples/usb-sram-probe-st/README.md)) and runs it in
 Unicorn with a fake MAIN SRAM: it never writes SRAM, marks the 64-byte cells
 that changed and those that held data, draws them on its two map pages and
 handles YES/NO/page keys. It does not run USB or the OS.
+
+`tests/test_st_audio_sram_probe.py --cc <m68k gcc>` compiles both sides of the
+AUDIO SRAM probe ([its README](../examples/audio-sram-probe-st/README.md)) and
+runs them in Unicorn: the boot measurements in every mode, a caught fault, an
+occupied and a changed zone, the live run in front of the AMP stage, the
+mailbox and the page. RAMBAR, CACR and the timer are played; times mean
+nothing there.
 
 `tests/test_st_usb_sram_lender.py --cc <m68k gcc> [--build <core-st out folder>]`
 compiles the core's USB SRAM lender (`mods/core-st/usb-sram.c`/`.s`) with a

@@ -46,11 +46,11 @@ fm_core:
 .incbin "imported/dsp.text.bin",0x8c4,0x22
 .long fm_constants+0x2c8
 .incbin "imported/dsp.text.bin",0x8ea,0x170
-.long .Ldsp_text+0x3784
+.long fm_op_mod_one
 .incbin "imported/dsp.text.bin",0xa5e,0x174
 .long fm_bake_mod
 .incbin "imported/dsp.text.bin",0xbd6,0x2d0
-.long .Ldsp_text+0x3e80
+.long fm_op_fb_one
 .incbin "imported/dsp.text.bin",0xeaa,0x14e
 .long fm_bake_car
 .incbin "imported/dsp.text.bin",0xffc,0x272

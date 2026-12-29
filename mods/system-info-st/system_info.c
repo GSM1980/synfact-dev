@@ -22,6 +22,10 @@ typedef unsigned char u8;
  * asks the cursors to leave us the next turn (sample-pool.h). */
 #define OWNER_CURSORS 1u
 #define OWNER_WAITING 0x100u
+/* 1.3.2: only a sampler page in view collects the cursors' reply. Left with a
+ * query out, the page kept the mailbox and A read -- until its return. A page
+ * in view gives it up within nine ticks; past this many, collect it ourselves. */
+#define CURSOR_TURN 12u
 /* A and APK hold their last reading this many updates (30 ticks each) when
  * no new AUDIO reply came in between; then they read --. */
 #define AUDIO_HOLD 6u
@@ -30,6 +34,8 @@ typedef unsigned char u8;
 extern void core_clock_snapshot(u32 *);
 extern void core_clock_peak(u32 *);
 #define SI_CLOCK_PEAK(out) (core_clock_peak(out),1)
+extern void core_pool_cursor_tick(void);
+#define SI_COLLECT_CURSORS() core_pool_cursor_tick()
 extern void core_additem(void *,const void *);
 extern void fw_invalidate(void *);
 extern void fw_fillrect(void *,int,int,int,int,u32);
@@ -52,7 +58,7 @@ static u32 previous[3],peak_previous[2],audio_previous[4],audio_primed;
  * worst is a share of one period (PK: above 100 it was late).
  * 1.3.1: every reply adds to the window's sums (busy, elapsed, blocks, the
  * longest), so a reading needs only one reply per window, not two. */
-static u32 audio[6],audio_age,seq,pending;
+static u32 audio[6],audio_age,seq,pending,cursor_wait;
 static u32 window[4],audio_stale;
 static u32 values[4]={UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN};
 static char line[32]="M--% MPK--% / A--% APK--%";
@@ -114,7 +120,13 @@ static void query_audio(void)
 {
     if(core_pool_busy[0])return;
     /* The cursors' query: ask for the next turn (an older core ignores it). */
-    if((core_pool_query_owner[0]&255u)==OWNER_CURSORS){core_pool_query_owner[0]|=OWNER_WAITING;return;}
+    if((core_pool_query_owner[0]&255u)==OWNER_CURSORS){
+        core_pool_query_owner[0]|=OWNER_WAITING;
+        /* Waiting is set, so the core's tick only collects; it posts nothing. */
+        if(cursor_wait>=CURSOR_TURN)SI_COLLECT_CURSORS();else cursor_wait++;
+        return;
+    }
+    cursor_wait=0;
     if(pending && core_pool_query_owner[0]!=2)pending=0;
     u32 i,copy[6],generation;
     if(pending) {

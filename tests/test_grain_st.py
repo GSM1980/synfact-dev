@@ -54,7 +54,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     check_descriptor()
     exe = out / 'grain-host.exe'
-    subprocess.run([a.cc, '-O2', '-Wall', '-Werror', str(ROOT / 'tests/grain_st_host.c'), str(MOD / 'engine.c'),
+    subprocess.run([a.cc, '-O2', '-Wall', '-Werror', '-I', str(ROOT / 'elekloader/sdk/include'), str(ROOT / 'tests/grain_st_host.c'), str(MOD / 'engine.c'),
                     '-o', str(exe)], check=True)
     run = subprocess.run([str(exe)], capture_output=True, text=True)
     print(run.stdout, end='')

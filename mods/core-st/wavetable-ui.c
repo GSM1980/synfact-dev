@@ -18,13 +18,13 @@ static int read_body(u32 slot,const u32 *source,u32 at,u32 n,u8 *out,u32 frame)
 {
     u32 check[5],done,chunk,skip,physical,i,k=0;u8 *buffer;
     buffer=fw_malloc(5120);if((u32)buffer<0x40000000u)return 0;
-    if(fw_mmc_read(source[3],512,buffer) || be32(buffer)!=0x53414d50u ||
+    if(core_pool_map_read((const u32 *)source[3],0,512,buffer) || be32(buffer)!=0x53414d50u ||
        be32(buffer+8)!=source[1]*source[2])goto failed;
     at+=64;
     for(done=0;done<n;done+=chunk){
         chunk=n-done;if(chunk>4096)chunk=4096;
         skip=(at+done)&511u;physical=(skip+chunk+511)&~511u;
-        if(fw_mmc_read(source[3]+((at+done)>>9),physical,buffer))goto failed;
+        if(core_pool_map_read((const u32 *)source[3],(at+done)>>9,physical,buffer))goto failed;
         if(frame<=2)for(i=0;i<chunk;i++)out[k++]=buffer[skip+i];
         else for(i=0;i<chunk;i+=frame){out[k++]=buffer[skip+i];out[k++]=buffer[skip+i+1];}
     }

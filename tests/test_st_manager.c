@@ -73,12 +73,44 @@ void core_pool_memory(struct st_pool_memory *out)
  for(i=0;i<128;i++)if(record[i]){out->bytes[i]=record[i]&HZ_FLAG?200000:1000;
  if(i>=64 && record[i]&HZ_FLAG)out->used+=200704;}}
 const struct core_machine_def *core_machine_find(u32 type){(void)type;return 0;}
-const struct st_storage_io core_hzfs_native_io={0};
+static int no_read(unsigned int a,unsigned int b,void *c){(void)a;(void)b;(void)c;assert(0);return -1;}
+static int no_write(unsigned int a,unsigned int b,const void *c){(void)a;(void)b;(void)c;assert(0);return -1;}
+static unsigned int no_sectors(void){return 0;}
+const struct st_storage_io core_hzfs_native_io={no_read,no_write,no_sectors,fw_malloc,fw_free};
+/* Core 2.17.2's preview catalogue cache: with two_copies the fake library has
+ * both copies valid, their sequences in disk_seq (A, B), and reads of their
+ * first sectors return those headers. */
+static u32 two_copies,opens,head_reads,head_failure,disk_seq[2]={8,7};
 int core_hzfs_open(struct st_hzfs *fs,const struct st_storage_io *io)
-{(void)io;memset(fs,0,sizeof(*fs));fs->copy[0]=fw_malloc(sizeof index_data);memcpy(fs->copy[0],index_data,sizeof index_data);if(empty_index)put32(fs->copy[0]+12,0);fs->length[0]=sizeof index_data;return 1;}
+{
+    u32 i;(void)io;memset(fs,0,sizeof(*fs));opens++;
+    for(i=0;i<(two_copies?2u:1u);i++){
+        fs->copy[i]=fw_malloc(sizeof index_data);memcpy(fs->copy[i],index_data,sizeof index_data);
+        if(two_copies)put32(fs->copy[i]+8,disk_seq[i]);
+        if(empty_index)put32(fs->copy[i]+12,0);fs->length[i]=sizeof index_data;
+    }
+    fs->best=two_copies && disk_seq[1]>disk_seq[0];return 1;
+}
 void core_hzfs_close(struct st_hzfs *fs){u32 i;for(i=0;i<2;i++)if(fs->copy[i])fw_free(fs->copy[i]);}
+/* Core 2.18.0: the preview reads through the file's map (a version 1 file is
+ * one run). maps counts the maps made, map_entry the entry last asked for. */
+static u32 maps,map_entry;
+unsigned int *core_hzfs_map(const struct st_storage_io *io,const unsigned char *p,unsigned int i)
+{
+    const u8 *e=p+ST_HZ_ENTRIES+64*i;u32 *m=fw_malloc(16);(void)io;maps++;map_entry=i;
+    m[0]=(u32)(e[4]<<24|e[5]<<16|e[6]<<8|e[7])<<10;m[1]=(u32)(e[8]<<24|e[9]<<16|e[10]<<8|e[11])<<10;m[2]=m[3]=0;return m;
+}
+int fw_mmc_read(u32 lba,u32 bytes,void *out);
+int core_pool_map_read(const u32 *m,u32 s,u32 bytes,u8 *out){assert(s+bytes/512<=m[1]);return fw_mmc_read(m[0]+s,bytes,out);}
 int fw_mmc_read(u32 lba,u32 bytes,void *out)
-{u32 at=(lba-(0x602u<<10))*512,n;assert(!in_irq && lba>=(0x602u<<10));io_reads++;if(io_failure)return -1;memset(out,0,bytes);n=at<sizeof(pcm_file)?sizeof(pcm_file)-at:0;if(n>bytes)n=bytes;memcpy(out,pcm_file+at,n);return 0;}
+{
+    u32 at=(lba-(0x602u<<10))*512,n;assert(!in_irq);
+    if(lba==(0x600u<<10) || lba==(0x601u<<10)){
+        n=lba>>10&1;assert(bytes==512);head_reads++;if(head_failure)return -1;
+        memcpy(out,index_data,512);if(two_copies)put32((u8 *)out+8,disk_seq[n]);return 0;
+    }
+    assert(lba>=(0x602u<<10));io_reads++;if(io_failure)return -1;memset(out,0,bytes);n=at<sizeof(pcm_file)?sizeof(pcm_file)-at:0;if(n>bytes)n=bytes;memcpy(out,pcm_file+at,n);return 0;
+}
 static u32 pane(void *v){assert(v==fake_view || v==fake_view+0x1c0 || v==fake_view+0x380);return v==fake_view?0:v==fake_view+0x1c0?1:2;}
 static void fake_add(void *view,void *item){u32 p=pane(view);rows[p]++;last_kind[p]=*(u32 *)item;}
 static void fake_init(void *v,const char *s,u32 n,u32 a,u32 b,u32 c)
@@ -97,6 +129,14 @@ static u32 fake_push(void *m,void *pair,u32 flags)
 {(void)flags;assert(m==manager && *(void **)pair==fake_view+0x38);*(u8 **)(manager+0x1c)=node;*(u8 **)(node+8)=fake_view+0x38;return 1;}
 static void key(u32 id,u32 flags){u8 ev[20]={0};put32(ev+12,id);put32(ev+16,flags);st_pool_ui_event(ev);}
 static void pre(u32 id,u32 flags){u8 ev[20]={0};put32(ev+12,id);put32(ev+16,flags);assert(!st_pool_ui_pre_event(0,ev));}
+/* 1.3.6: FUNC+YES on a folder or ".." starts nothing and says nothing. */
+static void folder_audition(u32 row)
+{
+    u32 reads=io_reads;
+    UI_LIST_SELECT(ui_view,row,0);ui_message("SAMPLE MANAGER");key(12,3);
+    assert(!preview_length && io_reads==reads && !ui_fine_step && !strcmp(ui_status,"SAMPLE MANAGER"));
+    key(12,0x12);assert(!ui_yes_down);
+}
 static void close_view(void){u8 *v=ui_view;st_pool_ui_dispose(v);fake_view=0;assert(!ui_view && !preview_length && !ui_codes && !ui_selected && !ui_index);}
 
 static void test_library_order(void)
@@ -157,7 +197,7 @@ int main(void)
         st_pool_item_label(label,&fn);assert(!strcmp(label,expected));
     }
     /* Real library, native pane focus, multi-selection and batch actions. */
-    put32(index_data+12,1);put32(index_data+0x140,1);put32(index_data+0x144,0x602);put32(index_data+0x150,100000);memcpy(index_data+0x160,"PAD",4);
+    put32(index_data+12,1);put32(index_data+0x140,1);put32(index_data+0x144,0x602);put32(index_data+0x148,1);put32(index_data+0x150,100000);memcpy(index_data+0x160,"PAD",4);
     put32(pcm_file,0x53414d50);put32(pcm_file+8,100000);for(i=64;i<sizeof(pcm_file);i+=2){pcm_file[i]=0x10;pcm_file[i+1]=0;}
     put32(index_data+0x154,~crc_update(0,pcm_file,sizeof(pcm_file)));
     empty_index=0;st_pool_ui_open(menu);assert(ui_count==1 && rows[0]==1 && last_kind[0]==ROW_FILE);
@@ -232,7 +272,34 @@ int main(void)
     *(u8 **)(manager+0x1c)=manager+0x14;manager_tick(manager);assert(!preview_length && !ui_yes_down);
     *(u8 **)(manager+0x1c)=node;assert(st_pool_ui_preview(0x8001)==100000);
     key(12,16);assert(!preview_length);io_failure=1;assert(st_pool_ui_preview(0x8001)<0 && !preview_length);io_failure=0;
-    close_view();
+    /* One valid copy: nothing is kept, every audition opens the catalogue. */
+    assert(!catalog_copy);opens=0;
+    assert(st_pool_ui_preview(0x8001)==100000 && st_pool_ui_preview(0x8001)==100000 && opens==2 && !catalog_copy);
+    /* Both copies valid: the newer is kept and used while both headers read
+     * the same; only their two first sectors are read. */
+    two_copies=1;opens=0;head_reads=0;
+    assert(st_pool_ui_preview(0x8001)==100000 && opens==1 && catalog_copy && !head_reads);
+    assert(be32(catalog_copy+8)==8);
+    {u8 *kept=catalog_copy;u32 live=allocated-freed;
+     for(i=0;i<5;i++)assert(st_pool_ui_preview(0x8001)==100000);
+     assert(opens==1 && head_reads==10 && catalog_copy==kept && allocated-freed==live);}
+    /* A commit to copy B (a new sample) changes its header: open again, and
+     * the new sample is found; B is now the newer copy. */
+    memcpy(index_data+0x180,index_data+0x140,64);put32(index_data+0x180,2);put32(index_data+12,2);
+    disk_seq[1]=9;head_reads=0;
+    assert(st_pool_ui_preview(0x8002)==100000 && opens==2 && head_reads && be32(catalog_copy+8)==9);
+    assert(st_pool_ui_preview(0x8001)==100000 && opens==2);
+    /* A header that cannot be read drops the copy and opens the catalogue. */
+    head_failure=1;assert(st_pool_ui_preview(0x8001)==100000 && opens==3 && catalog_copy);head_failure=0;
+    assert(st_pool_ui_preview(0x8001)==100000 && opens==3);
+    /* A copy that is no longer valid (one copy left) keeps nothing. */
+    two_copies=0;assert(st_pool_ui_preview(0x8001)==100000 && opens==4 && !catalog_copy);
+    two_copies=1;assert(st_pool_ui_preview(0x8001)==100000 && opens==5 && catalog_copy);
+    /* Stock slots never touch the catalogue. */
+    head_reads=0;st_pool_ui_preview(1);assert(opens==5 && !head_reads);
+    put32(index_data+12,1);memset(index_data+0x180,0,64);disk_seq[0]=8;disk_seq[1]=7;
+    {u32 live=allocated-freed;close_view();assert(!catalog_copy && allocated-freed<live);}
+    two_copies=0;
     /* Empty and nested folders navigate without allocating PCM or changing
      * the numeric project pool. Root rows are [Drums], then parent/[Acoustic]. */
     put32(index_data+4,2);put32(index_data+40,2);put32(index_data+44,3);
@@ -242,9 +309,13 @@ int main(void)
     st_pool_ui_open(menu);assert(ui_count==1 && ui_codes[0]==1);
     {char label[48],size[16];struct row_capture c={ROW_FILE,0,0};struct fn_capture fn={&c};
      st_pool_item_label(label,&fn);assert(!strcmp(label,"[Drums]") && !row_size(&c,size));}
+    folder_audition(0);
     {struct row_capture c={ROW_FILE,0,0};struct fn_capture fn={&c};u16 before[128];
      memcpy(before,record,sizeof before);row_action(&fn);assert(ui_folder==1 && ui_count==2 && ui_codes[0]==UI_PARENT_FOLDER && ui_codes[1]==2);
+     folder_audition(0);folder_audition(1);
      c.code=1;row_action(&fn);assert(ui_folder==2 && ui_count==2 && ui_codes[1]==0x8001);
+     UI_LIST_SELECT(ui_view,1,0);key(12,3);assert(preview_length==100000 && ui_fine_step);
+     key(12,0x12);assert(!preview_length);pre(1,0x10);
      c.code=0;row_action(&fn);assert(ui_folder==1);row_action(&fn);assert(ui_folder==0);
      assert(!memcmp(before,record,sizeof before));}
     close_view();

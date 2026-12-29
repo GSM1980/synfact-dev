@@ -13,7 +13,8 @@
  * the machine's own values for the subtype just chosen, set with stp_api->edit (stp_pend_apply);
  * STP_LIST_ART(bitmap),
  * a drawing of the machine's own right of the names, with STP_LIST_RIGHT the cursor bar's right
- * edge (x, default 123) so that it leaves the drawing alone.
+ * edge (x, default 123) so that it leaves the drawing alone; STP_ENC_STEPS, the raw encoder
+ * steps one row of the list takes (default 8).
  */
 #ifndef SYNTAKT_SUBTYPE_PICKER_IMPLEMENTATION_H
 #define SYNTAKT_SUBTYPE_PICKER_IMPLEMENTATION_H
@@ -33,6 +34,9 @@ typedef st_u32 stp_u32;typedef unsigned char stp_u8;
 #define STP_RECORD ((stp_u32 (*)(void *))0x400c3062u)
 #define STP_FILL ((void (*)(void *, int, int, int, int, stp_u32))0x400f7fb6u)
 #define STP_SELECTING ((stp_u32 (*)(void *))0x400c3340u)   /* the SYN model shows the machine selector */
+/* An encoder event's signed step count (ev+16) at multipliers 1 and 1: no acceleration and no
+ * scaling with the encoder pressed, as the samplers read it (mods/samplers-st/input.c). */
+#define STP_DELTA ((int (*)(void *, stp_u32, stp_u32))0x400f6866u)
 #endif
 #define STP_KEY_FUNC 1u
 #define STP_KEY_YES 12u
@@ -45,6 +49,11 @@ typedef st_u32 stp_u32;typedef unsigned char stp_u8;
 #endif
 #ifndef STP_LIST_RIGHT
 #define STP_LIST_RIGHT 123
+#endif
+/* Raw encoder steps (STP_DELTA's count) that move the cursor one row. Not checked on a unit:
+ * the one number to tune there. */
+#ifndef STP_ENC_STEPS
+#define STP_ENC_STEPS 8
 #endif
 
 
@@ -193,8 +202,9 @@ static void stp_print(void *ctx, int x, int top, const char *s, stp_u32 ink)
 
 /* ---- subtype list in the native machine selector ---- */
 /* track: the selector's track while the list is up; swallow: a key whose release
- * the list keeps; dirty: a redraw to ask for at the next TICK */
-static struct {stp_u32 active, track, cursor, swallow, dirty;} stp_sel;
+ * the list keeps; dirty: a redraw to ask for at the next TICK; travel: the signed
+ * encoder steps, under STP_ENC_STEPS, not yet a row */
+static struct {stp_u32 active, track, cursor, swallow, dirty; int travel;} stp_sel;
 
 /* the list is up while that track's SYN model still shows the selector */
 static int stp_sel_up(void)
@@ -249,24 +259,29 @@ static int stp_key_global(void *brain, void *event)
         if (STP_VIEW_TYPE(view) != STP_MACHINE) return 0;
         t = stp_sel_view_track;
         stp_models[t] = stp_model(view); stp_views[t] = view;
-        stp_sel.active = 1; stp_sel.track = t; stp_sel.dirty = 1; stp_sel.swallow = key;
+        stp_sel.active = 1; stp_sel.track = t; stp_sel.dirty = 1; stp_sel.swallow = key; stp_sel.travel = 0;
         stp_tag.view=0;
         stp_sel.cursor = stp_open_at(t, stp_type_of(view) < STP_COUNT ? stp_type_of(view) : 0);
         return 1;
     }
 }
 
-/* the global ENC: while the list is up, every encoder moves the cursor */
+/* the global ENC: while the list is up, every encoder moves the cursor one row per
+ * STP_ENC_STEPS raw steps. An event counts its whole distance; a reversal drops the
+ * partial row, as does opening the list. */
 static int stp_enc_global(void *brain, void *event)
 {
-    const stp_u32 *words = event;
-    int delta;
+    int delta, total, rows;
     (void)brain;
     if (!event) return 0;
     if (stp_pend.applied) stp_pend.track = 0;
     if (!stp_sel_up()) return 0;
-    delta = (int)words[4];
-    if (delta) { stp_sel.cursor = stp_step(stp_sel.track, stp_sel.cursor, delta > 0 ? 1 : -1); stp_sel.dirty = 1; }
+    delta = STP_DELTA(event, 1, 1);
+    if ((delta < 0 && stp_sel.travel > 0) || (delta > 0 && stp_sel.travel < 0)) stp_sel.travel = 0;
+    total = stp_sel.travel + delta % STP_ENC_STEPS;         /* delta's whole rows are added below: no overflow */
+    rows = delta / STP_ENC_STEPS + total / STP_ENC_STEPS;
+    stp_sel.travel = total % STP_ENC_STEPS;
+    if (rows) { stp_sel.cursor = stp_step(stp_sel.track, stp_sel.cursor, rows); stp_sel.dirty = 1; }
     return 1;
 }
 

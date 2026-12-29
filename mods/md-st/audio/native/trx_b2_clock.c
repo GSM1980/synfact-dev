@@ -31,7 +31,7 @@ static void b2_controls(mdkit_trx_b2 *s)
 #define K(i) (raw[i] >> 7)                                         /* (unsigned)k[i] */
     const unsigned dist = K(MDKIT_TRX_B2_DIST);
     const unsigned dirt = K(MDKIT_TRX_B2_DIRT);
-    s->pitch = b2_trx_b2_PTCH_cc128[K(MDKIT_TRX_B2_PTCH)];
+    s->pitch = md_note(b2_trx_b2_PTCH_cc128[K(MDKIT_TRX_B2_PTCH)], 0x3fffffu);    /* the note (md_note.h) */
     s->ramp_amount = b2_trx_b2_RAMP_cc128[K(MDKIT_TRX_B2_RAMP)];
     s->decay = b2_trx_b2_DEC_cc128[K(MDKIT_TRX_B2_DEC)];
     s->hold_decay = b2_trx_b2_HOLD_cc128[K(MDKIT_TRX_B2_HOLD)];

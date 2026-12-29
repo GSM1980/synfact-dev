@@ -35,6 +35,7 @@
 /* Synfact: the control clock in integers (tools/md_port.py, port_clock) */
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
+#include "../native/md_note.h"
 #include "md-acc.h"
 #include "../native/pi_boot.h"
 #ifdef MD_ST_TABLES
@@ -1306,7 +1307,7 @@ static void mdkit_pi_rc_packet(const float k[8],uint32_t out[9]){
 }
 
 
-static void controls(mdkit_pi_rc*s){uint32_t packet[9];mdkit_pi_rc_packet(s->clock.current,packet);for(unsigned i=0;i<9;++i)s->storage.state_words[i+1]=packet[i];}
+static void controls(mdkit_pi_rc*s){uint32_t packet[9];mdkit_pi_rc_packet(s->clock.current,packet);for(unsigned i=0;i<9;++i)s->storage.state_words[i+1]=packet[i];s->storage.voice.pitch=md_note_length(packet[0]);}
 static void init(void*state){mdkit_pi_rc*s=state;
   /* Reset caller-owned storage, including clock and filter history. */
   md_pi_clear(s, sizeof *s);
@@ -1394,3 +1395,10 @@ const mdkit_voice mdkit_voice_pi_rc={"PI-RC",70,8,names,sizeof(mdkit_pi_rc),init
 #undef MD_PI_PCM
 
 #undef MD_PI_RENDER_BOUNDARY
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_pi_rc_retune(void *state)
+{
+    mdkit_pi_rc *s = state;
+    uint32_t p[9]; mdkit_pi_rc_packet(s->clock.current, p); s->storage.voice.pitch = md_note_length(p[0]);
+}

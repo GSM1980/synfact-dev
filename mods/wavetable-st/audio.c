@@ -5,7 +5,9 @@
  * is left out: this is a 48 kHz synth, not a resampled PCM reader. FLTR, AMP
  * and FX follow in the OS.
  */
+#include <syntakt/audio-hot.h>
 #include <syntakt/machines.h>
+#include <syntakt/voice-gain.h>
 #include "engine.h"
 
 /* Tests substitute only the firmware boundaries, never the engine. */
@@ -21,6 +23,7 @@
 #define WT_MIX(a,b,o,l,v) ((void (*)(void *,void *,void *,void *,void *))0x400049f4u)(a,b,o,l,v)
 #define WT_AMP_IDLE(t) (((const volatile unsigned *)0x800049e0u)[3*(t)]==0 && ((const volatile unsigned *)0x800049e0u)[3*(t)+2]==0)
 #define WT_CURSOR st_machine_cursor_publish
+#define WT_ONE_GAIN
 #endif
 #define WT_SIGNATURE 0x57540101u
 #define WT_REST_BLOCKS 32u
@@ -47,6 +50,7 @@ static int wt_track_of(const void *voice)
 /* The slot's source: a canonical wavetable, else a plain sample played as
  * one (2048-frame waves, at most 64, as the Tonverk takes a sample), else
  * nothing (an empty slot or a sample shorter than one wave: silent). */
+ST_AUDIO_HOT(20,wt_table)
 static void wt_table(struct wt_osc_in *in,struct wt_source *src,unsigned *frames,unsigned raw)
 {
     unsigned slot=raw>>8,channels;const struct st_pool_sample *s;
@@ -62,6 +66,7 @@ static void wt_table(struct wt_osc_in *in,struct wt_source *src,unsigned *frames
     }
     in->waves=src->waves;in->starts=src->starts;in->shift=channels==2;
 }
+ST_AUDIO_HOT(30,wt_update)
 void wt_update(unsigned pitch,void *voice,const unsigned short *params)
 {
     unsigned *v=voice,i,trig;
@@ -96,7 +101,7 @@ void wt_update(unsigned pitch,void *voice,const unsigned short *params)
         if(s->quiet<WT_REST_BLOCKS)s->quiet++;
         if(s->quiet==WT_REST_BLOCKS)s->live=0;
     }else s->quiet=0;
-    for(i=0;i<71;i++)native[i]=params[i];
+    st_machine_row_copy(native,params);
     /* params is the track's native parameter row (+1Ch); its word 1a, where
      * control 6 is stored, is row word 28: the native drive's dry/wet mix,
      * which the track's chain reads after the render. Control 6 is read
@@ -115,14 +120,18 @@ void wt_update(unsigned pitch,void *voice,const unsigned short *params)
     /* The stock reset clears this word; it is not passed to the PCM render filter. */
     v[0x6f8/4]=WT_SIGNATURE;
 }
+ST_AUDIO_HOT(30,wt_render)
 void wt_render(void *out,void *voice)
 {
-    int acc[32],b[32],locals[2]={0,1};
+    int acc[32];
+#ifndef WT_ONE_GAIN
+    int b[32],locals[2]={0,1};
+#endif
     int t=wt_track_of(voice);unsigned i;
     struct wt_track *s;
     if(t<0){for(i=0;i<32;i++)((int *)out)[i]=0;return;}
     s=wt_tracks+t;
-    for(i=0;i<32;i++){acc[i]=0;b[i]=0;}
+    for(i=0;i<32;i++)acc[i]=0;
     if(s->loaded && s->live){wt_osc_block(s->osc,s->in,acc);wt_osc_block(s->osc+1,s->in+1,acc);}
     /* The display's live position (page.c): osc 1 in track t's cursor record,
      * osc 2 in record 8 + t; the core lends it only for this slot's PCM. The
@@ -134,6 +143,11 @@ void wt_render(void *out,void *voice)
                   on?(unsigned)s->osc[i].pos>>5:0,on);
     }
     WT_DECLICK(voice);
+#ifdef WT_ONE_GAIN
+    st_voice_gain(acc,out,voice);                      /* the two native steps in one pass */
+#else
+    for(i=0;i<32;i++)b[i]=0;
     WT_GAIN(acc,voice);
     WT_MIX(acc,b,out,locals,voice);
+#endif
 }

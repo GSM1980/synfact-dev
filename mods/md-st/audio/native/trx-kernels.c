@@ -43,104 +43,194 @@ void md_trx_metal_prepare(struct md_trx_edges *edges, uint32_t cursors[6],
 }
 
 #ifdef MD_EMAC
-/* The filter histories are stored as 24-bit words. Shift them into the
- * EMAC operand format once and keep them there for the full block. */
+/* The three filters' loops, in assembly: their constants stay in registers and
+ * two samples are unrolled, so that the histories change names and are not moved.
+ * The histories are 24-bit words in the upper bits, the EMAC's operand format. A
+ * word is saturated only if it changes when it is shifted up and back (.Lsat*, out
+ * of the loop). A difference is kept negated, so that one subtraction makes it in
+ * the register of the older word. tests/test_md_st_same.py compares the result. */
+void md_trx_cascade_run(const uint32_t *input, uint32_t *output, uint32_t h[6], int32_t cs, int32_t cf);
+void md_trx_cascade_exact_run(const uint32_t *input, uint32_t *output, uint32_t h[6], int32_t cs, int32_t cf);
+void md_trx_difference_run(const uint32_t *input, uint32_t *output, uint32_t h[4], int32_t cs, int32_t cf);
+__asm__ (
+"    .text\n"
+/* \v: the word; \x: gets it in the upper bits; \t: gets the word, saturated */
+"    .macro md_trx_fit v,x,t,name\n"
+"    move.l \\v,\\x\n    lsl.l #8,\\x\n    move.l \\x,\\t\n    asr.l #8,\\t\n"
+"    cmp.l \\v,\\t\n    bne.w .Lsat\\name\n"
+".Lfit\\name:\n"
+"    .endm\n"
+"    .macro md_trx_unfit v,x,t,name\n"
+".Lsat\\name: add.l \\v,\\v\n    subx.l \\v,\\v\n    eori.l #0x7fffff,\\v\n"
+"    move.l \\v,\\t\n    move.l \\v,\\x\n    lsl.l #8,\\x\n    bra.w .Lfit\\name\n"
+"    .endm\n"
+
+"    .macro md_trx_lowpass_step f0,f1,y0,y1,n\n"
+"    mac.l %a2,\\f0,(%a0),%d0,%acc0\n    mac.l %a3,\\f1,%acc0\n"
+"    lsl.l #8,%d0\n    mac.l %a4,%d0,%acc0\n"
+"    movclr.l %acc0,%d1\n    asr.l #5,%d1\n"
+"    md_trx_fit %d1,\\f0,%d0,lf\\n\n"
+"    mac.l %a2,\\y0,%acc0\n    mac.l %a3,\\y1,%acc0\n    mac.l %a4,\\f0,%acc0\n"
+"    movclr.l %acc0,%d1\n    asr.l #5,%d1\n"
+"    md_trx_fit %d1,\\y0,%d0,ly\\n\n"
+"    and.l %d6,%d0\n    move.l %d0,(%a0)+\n"
+"    .endm\n"
+"    .balignw 16,0x4e71\n    .globl md_trx_lowpass_run\n    .type md_trx_lowpass_run,@function\n"
+"md_trx_lowpass_run:\n"
+"    lea -32(%sp),%sp\n    movem.l %d2-%d6/%a2-%a4,(%sp)\n"
+"    movea.l 36(%sp),%a0\n    movea.l 40(%sp),%a1\n    movem.l 44(%sp),%a2-%a4\n"
+"    movem.l (%a1),%d2-%d5\n    lsl.l #8,%d2\n    lsl.l #8,%d3\n    lsl.l #8,%d4\n    lsl.l #8,%d5\n"
+"    move.l #0xffffff,%d6\n    movea.l 56(%sp),%a1\n"
+"1: md_trx_lowpass_step %d2,%d3,%d4,%d5,0\n"
+"    md_trx_lowpass_step %d3,%d2,%d5,%d4,1\n"
+"    cmpa.l %a1,%a0\n    bne.w 1b\n"
+"    movea.l 40(%sp),%a1\n    lsr.l #8,%d2\n    lsr.l #8,%d3\n    lsr.l #8,%d4\n    lsr.l #8,%d5\n"
+"    movem.l %d2-%d5,(%a1)\n    movem.l (%sp),%d2-%d6/%a2-%a4\n    lea 32(%sp),%sp\n    rts\n"
+"    md_trx_unfit %d1,%d2,%d0,lf0\n"
+"    md_trx_unfit %d1,%d4,%d0,ly0\n"
+"    md_trx_unfit %d1,%d3,%d0,lf1\n"
+"    md_trx_unfit %d1,%d5,%d0,ly1\n"
+"    .size md_trx_lowpass_run,.-md_trx_lowpass_run\n"
+
+/* \p: the last input, \n: the one before it less that; \g, \m: the same of the
+ * first stage. After a step each pair has changed names. */
+"    .macro md_trx_cascade_step f0,f1,y0,y1,p,n,g,m,k\n"
+"    mac.l %a2,\\f0,(%a0)+,%d0,%acc0\n    lsl.l #8,%d0\n    asr.l #8,%d0\n"
+"    mac.l %a3,\\f1,%acc0\n    sub.l %d0,\\p\n    movclr.l %acc0,%d1\n    asr.l #5,%d1\n"
+"    add.l \\n,%d1\n    move.l %d0,\\n\n    sub.l \\p,%d1\n"
+"    md_trx_fit %d1,\\f0,%d0,cf\\k\n"
+"    mac.l %a2,\\y0,%acc0\n    mac.l %a3,\\y1,%acc0\n    sub.l %d1,\\g\n"
+"    movclr.l %acc0,%d0\n    asr.l #5,%d0\n"
+"    add.l \\m,%d0\n    move.l %d1,\\m\n    sub.l \\g,%d0\n"
+"    md_trx_fit %d0,\\y0,%d1,cy\\k\n"
+"    and.l %d6,%d1\n    move.l %d1,(%a1)+\n"
+"    .endm\n"
+"    .balignw 16,0x4e71\n    .globl md_trx_cascade_run\n    .type md_trx_cascade_run,@function\n"
+"md_trx_cascade_run:\n"
+"    lea -48(%sp),%sp\n    movem.l %d2-%d7/%a2-%a6,4(%sp)\n"
+"    movem.l 52(%sp),%a0-%a4\n"
+"    movem.l (%a2),%d2-%d7\n    lsl.l #8,%d2\n    lsl.l #8,%d3\n    lsl.l #8,%d4\n    lsl.l #8,%d5\n"
+"    lsl.l #8,%d6\n    asr.l #8,%d6\n    lsl.l #8,%d7\n    asr.l #8,%d7\n"
+"    movea.l %a3,%a2\n    movea.l %a4,%a3\n"
+"    movea.l %d6,%a4\n    movea.l %d7,%a5\n    suba.l %a4,%a5\n"
+"    move.l %d2,%d0\n    asr.l #8,%d0\n    movea.l %d0,%a6\n"
+"    move.l %d3,%d7\n    asr.l #8,%d7\n    sub.l %a6,%d7\n"
+"    move.l #0xffffff,%d6\n    lea 128(%a1),%a1\n    move.l %a1,(%sp)\n    lea -128(%a1),%a1\n"
+"1: md_trx_cascade_step %d3,%d2,%d5,%d4,%a4,%a5,%a6,%d7,0\n"
+"    md_trx_cascade_step %d2,%d3,%d4,%d5,%a5,%a4,%d7,%a6,1\n"
+"    cmpa.l (%sp),%a1\n    bne.w 1b\n"
+"    movea.l 60(%sp),%a2\n    lsr.l #8,%d2\n    lsr.l #8,%d3\n    lsr.l #8,%d4\n    lsr.l #8,%d5\n"
+"    move.l %a4,%d0\n    move.l %a5,%d7\n    add.l %d0,%d7\n    and.l %d6,%d0\n    and.l %d6,%d7\n    move.l %d0,%d6\n"
+"    movem.l %d2-%d7,(%a2)\n    movem.l 4(%sp),%d2-%d7/%a2-%a6\n    lea 48(%sp),%sp\n    rts\n"
+"    md_trx_unfit %d1,%d3,%d0,cf0\n"
+"    md_trx_unfit %d0,%d5,%d1,cy0\n"
+"    md_trx_unfit %d1,%d2,%d0,cf1\n"
+"    md_trx_unfit %d0,%d4,%d1,cy1\n"
+"    .size md_trx_cascade_run,.-md_trx_cascade_run\n"
+
+/* The same with floor((sum of the two products) / 2^22) itself: a read is short only
+ * where its low five bits are ones, and then the products' own low words tell (.Lcu*). */
+"    .macro md_trx_floor22 v,name\n"
+"    moveq #-32,%d6\n    or.l \\v,%d6\n    addq.l #1,%d6\n    beq.w .Lcu\\name\n"
+".Lcv\\name: asr.l #5,\\v\n"
+"    .endm\n"
+"    .macro md_trx_floor22_low v,t,old,recent,name\n"
+".Lcu\\name: move.l \\t,56(%sp)\n"
+"    move.l \\old,%d6\n    asr.l #8,%d6\n    muls.l 48(%sp),%d6\n"
+"    move.l \\recent,\\t\n    asr.l #8,\\t\n    muls.l 52(%sp),\\t\n    add.l \\t,%d6\n"
+"    move.l \\v,\\t\n    lsl.l #8,\\t\n    lsl.l #8,\\t\n    lsl.l #1,\\t\n    sub.l \\t,%d6\n"
+"    clr.w %d6\n    swap %d6\n    lsr.l #1,%d6\n    add.l %d6,\\v\n"
+"    move.l 56(%sp),\\t\n    bra.w .Lcv\\name\n"
+"    .endm\n"
+"    .macro md_trx_cascade_exact_step f0,f1,y0,y1,p,n,g,m,k\n"
+"    mac.l %a2,\\f0,(%a0)+,%d0,%acc0\n    lsl.l #8,%d0\n    asr.l #8,%d0\n"
+"    mac.l %a3,\\f1,%acc0\n    sub.l %d0,\\p\n    movclr.l %acc0,%d1\n"
+"    md_trx_floor22 %d1,f\\k\n"
+"    add.l \\n,%d1\n    move.l %d0,\\n\n    sub.l \\p,%d1\n"
+"    md_trx_fit %d1,\\f0,%d0,ef\\k\n"
+"    mac.l %a2,\\y0,%acc0\n    mac.l %a3,\\y1,%acc0\n    sub.l %d1,\\g\n"
+"    movclr.l %acc0,%d0\n"
+"    md_trx_floor22 %d0,y\\k\n"
+"    add.l \\m,%d0\n    move.l %d1,\\m\n    sub.l \\g,%d0\n"
+"    md_trx_fit %d0,\\y0,%d1,ey\\k\n"
+"    move.l \\y0,%d1\n    lsr.l #8,%d1\n    move.l %d1,(%a1)+\n"
+"    .endm\n"
+"    .balignw 16,0x4e71\n    .globl md_trx_cascade_exact_run\n    .type md_trx_cascade_exact_run,@function\n"
+"md_trx_cascade_exact_run:\n"
+"    lea -60(%sp),%sp\n    movem.l %d2-%d7/%a2-%a6,4(%sp)\n"
+"    movem.l 64(%sp),%a0-%a4\n"
+"    movem.l (%a2),%d2-%d7\n    lsl.l #8,%d2\n    lsl.l #8,%d3\n    lsl.l #8,%d4\n    lsl.l #8,%d5\n"
+"    lsl.l #8,%d6\n    asr.l #8,%d6\n    lsl.l #8,%d7\n    asr.l #8,%d7\n"
+"    movea.l %a3,%a2\n    movea.l %a4,%a3\n"
+"    move.l %a2,%d0\n    asr.l #6,%d0\n    move.l %d0,48(%sp)\n    move.l %a3,%d0\n    asr.l #6,%d0\n    move.l %d0,52(%sp)\n"
+"    movea.l %d6,%a4\n    movea.l %d7,%a5\n    suba.l %a4,%a5\n"
+"    move.l %d2,%d0\n    asr.l #8,%d0\n    movea.l %d0,%a6\n"
+"    move.l %d3,%d7\n    asr.l #8,%d7\n    sub.l %a6,%d7\n"
+"    lea 128(%a1),%a1\n    move.l %a1,(%sp)\n    lea -128(%a1),%a1\n"
+"1: md_trx_cascade_exact_step %d3,%d2,%d5,%d4,%a4,%a5,%a6,%d7,0\n"
+"    md_trx_cascade_exact_step %d2,%d3,%d4,%d5,%a5,%a4,%d7,%a6,1\n"
+"    cmpa.l (%sp),%a1\n    bne.w 1b\n"
+"    movea.l 72(%sp),%a2\n    lsr.l #8,%d2\n    lsr.l #8,%d3\n    lsr.l #8,%d4\n    lsr.l #8,%d5\n"
+"    move.l %a4,%d6\n    move.l %a5,%d7\n    add.l %d6,%d7\n    and.l #0xffffff,%d6\n    and.l #0xffffff,%d7\n"
+"    movem.l %d2-%d7,(%a2)\n    movem.l 4(%sp),%d2-%d7/%a2-%a6\n    lea 60(%sp),%sp\n    rts\n"
+"    md_trx_floor22_low %d1,%d0,%d3,%d2,f0\n"
+"    md_trx_floor22_low %d0,%d1,%d5,%d4,y0\n"
+"    md_trx_floor22_low %d1,%d0,%d2,%d3,f1\n"
+"    md_trx_floor22_low %d0,%d1,%d4,%d5,y1\n"
+"    md_trx_unfit %d1,%d3,%d0,ef0\n"
+"    md_trx_unfit %d0,%d5,%d1,ey0\n"
+"    md_trx_unfit %d1,%d2,%d0,ef1\n"
+"    md_trx_unfit %d0,%d4,%d1,ey1\n"
+"    .size md_trx_cascade_exact_run,.-md_trx_cascade_exact_run\n"
+
+/* The input is read before the output is written: they may be the same words. */
+"    .macro md_trx_difference_step r,q,p,n,k\n"
+"    md_trx_fit %d1,\\q,%d0,d\\k\n"
+"    and.l %d6,%d0\n"
+"    mac.l %a2,\\r,(%a0)+,%d1,%acc0\n    move.l %d0,(%a1)+\n    lsl.l #8,%d1\n    asr.l #8,%d1\n"
+"    mac.l %a3,\\q,%acc0\n    sub.l %d1,\\p\n    movclr.l %acc0,%d0\n    asr.l #5,%d0\n"
+"    add.l \\n,%d0\n    move.l %d1,\\n\n    sub.l \\p,%d0\n    move.l %d0,%d1\n"
+"    .endm\n"
+"    .balignw 16,0x4e71\n    .globl md_trx_difference_run\n    .type md_trx_difference_run,@function\n"
+"md_trx_difference_run:\n"
+"    lea -32(%sp),%sp\n    movem.l %d2-%d6/%a2-%a4,(%sp)\n"
+"    movem.l 36(%sp),%a0-%a4\n"
+"    movem.l (%a2),%d2-%d5\n"
+"    lsl.l #8,%d2\n    asr.l #8,%d2\n    lsl.l #8,%d3\n    asr.l #8,%d3\n    sub.l %d3,%d2\n"
+"    lsl.l #8,%d4\n    lsl.l #8,%d5\n    asr.l #8,%d5\n    move.l %d5,%d1\n"
+"    movea.l %a3,%a2\n    movea.l %a4,%a3\n    lea 128(%a1),%a4\n    move.l #0xffffff,%d6\n"
+"1: md_trx_difference_step %d4,%d5,%d3,%d2,0\n"
+"    md_trx_difference_step %d5,%d4,%d2,%d3,1\n"
+"    cmpa.l %a4,%a1\n    bne.w 1b\n"
+"    md_trx_fit %d1,%d5,%d0,d2\n"
+"    and.l %d6,%d0\n    movea.l 44(%sp),%a2\n"
+"    add.l %d3,%d2\n    and.l %d6,%d2\n    and.l %d6,%d3\n    move.l -4(%a1),%d4\n    move.l %d0,%d5\n"
+"    move.l %d0,(%a1)\n    movem.l %d2-%d5,(%a2)\n"
+"    movem.l (%sp),%d2-%d6/%a2-%a4\n    lea 32(%sp),%sp\n    rts\n"
+"    md_trx_unfit %d1,%d5,%d0,d0\n"
+"    md_trx_unfit %d1,%d4,%d0,d1\n"
+"    md_trx_unfit %d1,%d5,%d0,d2\n"
+"    .size md_trx_difference_run,.-md_trx_difference_run\n"
+);
+
 void md_trx_lowpass(uint32_t *buffer, uint32_t h[4], int32_t square, int32_t feedback, int32_t feed)
 {
-    const int32_t cs = MD_EY(square), cf = MD_EY(feedback), cg = MD_EY(feed);
-    int32_t f0 = MD_EX(h[0]), f1 = MD_EX(h[1]);
-    int32_t y0 = MD_EX(h[2]), y1 = MD_EX(h[3]);
-    for (unsigned i = 0; i < 32; i += 2) {
-        f0 = MD_EX(md_trx_sat(md_ar3s(cs, f0, cf, f1, cg, MD_EX(buffer[i])) >> 5));
-        y0 = MD_EX(md_trx_sat(md_ar3s(cs, y0, cf, y1, cg, f0) >> 5));
-        buffer[i] = (uint32_t)y0 >> 8;
-        f1 = MD_EX(md_trx_sat(md_ar3s(cs, f1, cf, f0, cg, MD_EX(buffer[i + 1])) >> 5));
-        y1 = MD_EX(md_trx_sat(md_ar3s(cs, y1, cf, y0, cg, f1) >> 5));
-        buffer[i + 1] = (uint32_t)y1 >> 8;
-    }
-    h[0] = (uint32_t)f0 >> 8; h[1] = (uint32_t)f1 >> 8;
-    h[2] = (uint32_t)y0 >> 8; h[3] = (uint32_t)y1 >> 8;
-}
-
-static inline int32_t md_trx_floor22(int32_t square, int32_t old, int32_t feedback,
-                                     int32_t recent, unsigned exact)
-{
-    const int32_t read = md_ar2s(square,old,feedback,recent);
-    if (__builtin_expect(exact && (read & 31) == 31, 0)) {
-        const uint32_t low = md_low32(square >> 6,old >> 8) + md_low32(feedback >> 6,recent >> 8);
-        return (read + (int32_t)((low - ((uint32_t)read << 17)) >> 17)) >> 5;
-    }
-    return read >> 5;
-}
-
-static void md_trx_cascade_exact(const uint32_t *input, uint32_t *output, uint32_t h[6],
-                    int32_t square, int32_t feedback)
-{
-    const int32_t cs = MD_EY(square), cf = MD_EY(feedback);
-    int32_t a1 = md_s(h[4]), delta = a1-md_s(h[5]);
-    int32_t f0 = MD_EX(h[1]), f1 = MD_EX(h[0]);
-    int32_t y0 = MD_EX(h[3]), y1 = MD_EX(h[2]);
-    /* Keep the last first-stage difference just as we keep the input
-     * difference. Each second difference then needs two subtractions. */
-    int32_t first_delta = (f1 >> 8) - (f0 >> 8);
-    const uint32_t *end = output + 32;
-    do {
-        const int32_t a2 = md_s(*input++), next_delta = a2 - a1;
-        const int32_t f = md_trx_sat(md_trx_floor22(cs, f0, cf, f1, 1) + next_delta - delta);
-        const int32_t next_first_delta = f - (f1 >> 8);
-        const int32_t value = md_trx_sat(md_trx_floor22(cs, y0, cf, y1, 1) + next_first_delta - first_delta);
-        f0 = f1; f1 = MD_EX(f);
-        y0 = y1; y1 = MD_EX(value);
-        *output++ = (uint32_t)y1 >> 8;
-        a1 = a2; delta = next_delta; first_delta = next_first_delta;
-    } while (output != end);
-    h[0]=(uint32_t)f1>>8; h[1]=(uint32_t)f0>>8;
-    h[2]=(uint32_t)y1>>8; h[3]=(uint32_t)y0>>8;
-    h[4]=md_w24(a1); h[5]=md_w24(a1-delta);
+    md_trx_lowpass_run(buffer, h, MD_EY(square), MD_EY(feedback), MD_EY(feed), buffer + 32);
 }
 
 void md_trx_cascade(const uint32_t *input, uint32_t *output, uint32_t h[6],
                     int32_t square, int32_t feedback, unsigned exact)
 {
     if (exact) {
-        md_trx_cascade_exact(input, output, h, square, feedback);
+        md_trx_cascade_exact_run(input, output, h, MD_EY(square), MD_EY(feedback));
         return;
     }
-    const int32_t cs = MD_EY(square), cf = MD_EY(feedback);
-    int32_t a1 = md_s(h[4]), delta = a1-md_s(h[5]);
-    int32_t f0 = MD_EX(h[1]), f1 = MD_EX(h[0]);
-    int32_t y0 = MD_EX(h[3]), y1 = MD_EX(h[2]);
-    int32_t first = (md_ar2s(cs,f0,cf,f1) >> 5);
-    const int32_t *end = (const int32_t *)(output + 32);
-    do {
-        const int32_t a2 = md_s(*input++), next_delta = a2-a1;
-        const int32_t f = md_trx_sat(first+next_delta-delta), f2 = MD_EX(f);
-        const int32_t value = md_trx_sat((md_ar2s(cs,y0,cf,y1) >> 5) + f-2*(f1>>8)+(f0>>8));
-        first = (md_ar2s(cs,f1,cf,f2) >> 5);
-        f0=f1; f1=f2; y0=y1; y1=MD_EX(value);
-        *output++ = md_w24(value);
-        a1=a2; delta=next_delta;
-    } while ((const int32_t *)output != end);
-    h[0]=(uint32_t)f1>>8; h[1]=(uint32_t)f0>>8;
-    h[2]=(uint32_t)y1>>8; h[3]=(uint32_t)y0>>8;
-    h[4]=md_w24(a1); h[5]=md_w24(a1-delta);
+    md_trx_cascade_run(input, output, h, MD_EY(square), MD_EY(feedback));
 }
 
 void md_trx_difference(const uint32_t *input, uint32_t *output, uint32_t h[4],
                        int32_t square, int32_t feedback)
 {
-    const int32_t cs = MD_EY(square), cf = MD_EY(feedback);
-    int32_t previous=md_s(h[3]), prior=MD_EX(h[2]);
-    int32_t x=md_s(h[1]), delta=x-md_s(h[0]);
-    for (unsigned i=0; i<32; ++i) {
-        const int32_t a=md_s(input[i]), d=a-x;
-        const int32_t word=md_trx_sat(previous), q=MD_EX(word);
-        previous=(md_ar2s(cs,prior,cf,q)>>5) + d-delta;
-        output[i]=md_w24(word);
-        prior=q; x=a; delta=d;
-    }
-    h[0]=md_w24(x-delta); h[1]=md_w24(x);
-    h[2]=output[31]; h[3]=md_w24(md_trx_sat(previous));
-    output[32]=h[3];
+    md_trx_difference_run(input, output, h, MD_EY(square), MD_EY(feedback));
 }
 #endif

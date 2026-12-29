@@ -23,6 +23,12 @@ def icon_rows():
     return rows
 
 
+def encoder_steps():
+    """raw encoder steps one row of the list takes (STP_ENC_STEPS in subtype-picker.h)"""
+    text=(Path(__file__).resolve().parents[1]/'elekloader/sdk/include/syntakt/subtype-picker.h').read_text()
+    return int(re.search(r'#define STP_ENC_STEPS (\d+)',text).group(1))
+
+
 def verify(folder,out):
     m=Destination(folder);u=m.u;s=dict(m.bank_symbols)
     # Both machines instantiate subtype-picker.h. Its static stp_* names
@@ -135,11 +141,13 @@ def verify(folder,out):
         for c,lit in enumerate(row):
             x,y=72+c,42-r
             assert (raw[2*x+y//32]>>(31-y%32))&1==lit,('icon',r,c)
+    steps=encoder_steps()
+    for _ in range(steps-1):assert turn(1)==1 and m.word(s['stp_sel']+8)==4     # steps before a row: taken, no move
     assert turn(1)==1 and m.word(s['stp_sel']+8)==5
     assert key(13,1)==1 and key(13,0)==1 and not key(13,1)
     assert state['edits']==0 and state['selecting']
     assert key(12,1)==1 and key(12,0)==1
-    for _ in range(4):assert turn(1)==1
+    for _ in range(4):assert turn(steps)==1
     assert m.word(s['stp_sel']+8)==8
     state['held']=1;assert key(12,1)==1 and not state['edits'];state['held']=0
     assert key(12,1)==0 and key(12,0)==0

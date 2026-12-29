@@ -49,7 +49,7 @@ def main():
         run([a.sgdk_bin / 'gcc.exe', *flags, '-c', src, '-o', obj])
         objects.append(obj)
     script = a.out / 'image.ld'
-    script.write_text('SECTIONS { .image 0x40001000 : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
+    script.write_text('SECTIONS { .image 0x40001000 : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                       '*(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n')
     exe, binary = (a.out / 'image.elf').resolve(), (a.out / 'image.bin').resolve()
     run([a.sgdk_bin / 'ld.exe', '-T', script.resolve(), *objects, '-o', exe])

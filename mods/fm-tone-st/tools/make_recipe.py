@@ -33,6 +33,8 @@ REGIONS = [
 ]
 OBJECTS = {'dsp': ('.text',), 'tables': ('.rodata', '.data')}
 HEADERS = {'.text': '.text', '.rodata': '.section .rodata,"a"', '.data': '.section .data,"aw"'}
+# The engine's calls to two of its operator kernels go to ours (operators.s).
+OPERATORS = {('.Ldsp_text', 0x3784): 'fm_op_mod_one', ('.Ldsp_text', 0x3e80): 'fm_op_fb_one'}
 # The drawings ui-data.h takes from the Digitone, and how each value is stored.
 DRAWINGS = {'FM_ALGORITHM_PIXELS': 'u32', 'FM_DIAMOND_PIXELS': 'u32', 'FM_RATIO_FRAME_C': 'u32',
             'FM_RATIO_FRAME_B': 'u32', 'FM_HARM_WAVES': 'u8', 'FM_FONT_WIDTHS': 'u8', 'FM_FONT_GLYPHS': 'u8'}
@@ -66,7 +68,8 @@ def skeleton(name, obj):
             target = sym.name or starts.get(sym.shndx)
             if not target:
                 raise ValueError('%s%s: relocation against section %d' % (name, section, sym.shndx))
-            events.append((at, 1, (target, add)))
+            ours = OPERATORS.get((target, add))
+            events.append((at, 1, (ours, 0) if ours else (target, add)))
         lines += [HEADERS[section], '.balign %d' % sec.align, starts[sec.idx] + ':']
         pos, functions = 0, []
         for at, kind, what in sorted(events, key=lambda e: (e[0], e[1])):

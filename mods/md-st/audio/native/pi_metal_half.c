@@ -288,7 +288,13 @@ static const uint32_t *md_mh_coefficients(MD_PM_T *s)
 #ifdef MD_MH_FULLSTRIDE
         coeff[i] = s->fraction[i];
 #else
-        coeff[i] = md_w24(md_s(s->fraction[i]) >> 1);
+        /* MD 0.4.2: a line of D samples reads through a one-pole that adds one sample,
+         * D + 1 in all; at half rate the one-pole adds two, so the line is (D - 1) / 2
+         * half samples for an odd D (exact) and D / 2 for an even one (one sample long).
+         * 0.4.1 took D / 2 rounded down, -32 for -63: odd lines two samples long, so
+         * the voice's partials 3 to 6 % low (heard as off pitch against the MD). */
+        const int32_t d = md_s(s->fraction[i]);
+        coeff[i] = md_w24(d < 0 ? -((-d) >> 1) : d >> 1);
 #endif
     }
     const int32_t g = md_s(s->fraction[7]);

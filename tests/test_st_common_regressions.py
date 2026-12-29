@@ -213,7 +213,7 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
         cases['arp-ui']=['tests/test_st_arp_ui.c','mods/arp-st/ui.c']
     for name,sources in cases.items():
         exe=out/(name+'.exe')
-        run('compile '+name,[cc,'-O2','-Wl,--large-address-aware','-I','elekloader/sdk/include',*sources,'-o',exe])
+        run('compile '+name,[cc,'-O2','-DCORE_HZFS_WRITER','-Wl,--large-address-aware','-I','elekloader/sdk/include',*sources,'-o',exe])
         args=[out/'synfact-machines.smz4'] if name in ('smz-parser','smz-boot','trial-boot') else []
         # Core 2.0 refuses old/untagged banks. The parser's checksummed negative
         # controls cover both; only current-contract banks belong in its argv.
@@ -247,6 +247,7 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
     run('SP GRAIN engine',[sys.executable,'tests/test_grain_st.py','--cc',cc,'--out',out/'grain-st-tests'])
     run('folder catalogue',[sys.executable,'tests/test_st_sample_folders.py'])
     run('wavetable converter and transfer',[sys.executable,'tests/test_st_wavetable.py'])
+    run('HZFS v3 catalogue (SDK)',[sys.executable,'tests/test_st_hzfs_v3.py'])
     run('folder C/Python round trip',[sys.executable,'tests/test_st_sample_folders.py','--cc',cc,'--out',out/'folder-tests'])
     run('units',[sys.executable,'tests/test_units.py'])
     run('instruction audit',[sys.executable,'tests/test_st_instruction_audit.py'])
@@ -396,6 +397,11 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
         run('machine frame tail (Unicorn)',[unicorn_python,'-B','tests/test_st_machine_frame_tail_emu.py',out])
         # Core 2.12.3: idle native bridges unlinked and linked again at run time.
         run('idle native bridges (Unicorn)',[unicorn_python,'-B','tests/test_st_native_hooks_emu.py',out])
+        if 'core:core_analog_switches' in json.loads((out/'verification.json').read_text())['symbols']:
+            if os.environ.get('SYNTAKT_STOCK'):
+                run('analog voice control vs. stock (Unicorn)',[unicorn_python,'-B',
+                    'tests/test_st_analog_control_emu.py',os.environ['SYNTAKT_STOCK'],out])
+            else:skipped.append('analog voice control comparison: set SYNTAKT_STOCK')
         if 72 in json.loads((out/'synfact-machines.smz4.json').read_text())['machines']:
             if os.environ.get('SYNTAKT_STOCK'):
                 run('SP WAVETBL SYN pages (Unicorn)',[unicorn_python,'-B','tests/test_wavetable_st_page_emu.py',
@@ -406,12 +412,37 @@ def verify(folder,cc,synfact=None,previous=None,audio_window=None,sampler_audio_
                 run('SP GRAIN SYN pages (Unicorn)',[unicorn_python,'-B','tests/test_grain_st_page_emu.py',
                     '--stock',os.environ['SYNTAKT_STOCK'],'--bank',out/'synfact-machines.smz4','--out',out/'grain-pages'])
             else:skipped.append('SP GRAIN SYN pages: set SYNTAKT_STOCK')
+        if 'seq128_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            if os.environ.get('SYNTAKT_STOCK') and os.environ.get('SGDK_BIN'):
+                run('128 steps (Unicorn)',[unicorn_python,'-B','tests/test_st_seq128_emu.py',
+                    '--stock',os.environ['SYNTAKT_STOCK'],'--sgdk',os.environ['SGDK_BIN']])
+            else:skipped.append('128 steps: set SYNTAKT_STOCK and SGDK_BIN')
         if 'poly_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
             run('POLY UNISON SPREAD publication (Unicorn)',[unicorn_python,'-B','tests/test_st_poly_spread_emu.py',
                 '--bank',out/'synfact-machines.smz4'])
             if 'microtune_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
                 run('MAIN pitch hook, Microtune and POLY (Unicorn)',[unicorn_python,'-B','tests/test_st_pitch_emu.py',
                     '--core',out,'--bank',out/'synfact-machines.smz4','--out',out/'pitch.json'])
+        if {'filter_module','chain_fast_module','sram_code_module'}&set(json.loads((out/'synfact-machines.smz4.json').read_text())['modules']):
+            run('AUDIO bank install and module initializers (Unicorn)',[unicorn_python,'-B','tests/test_st_audio_init_emu.py',
+                '--core',out,'--bank',out/'synfact-machines.smz4'])
+        if 'chain_fast_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            if os.environ.get('CFBENCH'):
+                run('stock drive and filter shortcuts on AUDIO (cfbench)',[unicorn_python,'-B','tests/test_st_chain_fast_cfbench.py','--core',out])
+            else:skipped.append('stock drive and filter shortcuts on AUDIO: set CFBENCH')
+        if 'sram_code_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            if os.environ.get('SGDK_BIN') or os.environ.get('M68K_GCC'):
+                run('audio code in the SRAM (Unicorn)',[unicorn_python,'-B','tests/test_st_sram_code.py'])
+            else:skipped.append('audio code in the SRAM: set SGDK_BIN')
+        if 'filter_module' in json.loads((out/'synfact-machines.smz4.json').read_text())['modules']:
+            run('BASE/WDTH Q on MAIN (Unicorn)',[unicorn_python,'-B','tests/test_st_filters_q_emu.py',
+                '--core',out,'--bank',out/'synfact-machines.smz4'])
+            if os.environ.get('SYNTAKT_STOCK'):
+                run('digital filters on MAIN (Unicorn)',[unicorn_python,'-B','tests/test_st_filters_emu.py'])
+            else:skipped.append('digital filters on MAIN: set SYNTAKT_STOCK')
+            if os.environ.get('CFBENCH'):
+                run('digital filters on AUDIO (cfbench)',[unicorn_python,'-B','tests/test_st_filters_cfbench.py','--core',out])
+            else:skipped.append('digital filters on AUDIO: set CFBENCH')
         run('module startup after native clearing (Unicorn)',[unicorn_python,'-B','tests/test_st_module_startup_emu.py',
             '--core',out,'--bank',out/'synfact-machines.smz4','--out',out/'module-startup.json'])
         if 'core:core_native_route_fill' in json.loads((out/'verification.json').read_text())['symbols']:

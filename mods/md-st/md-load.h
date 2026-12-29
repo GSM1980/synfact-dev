@@ -41,7 +41,7 @@ static const unsigned char md_voice_load[30][8]={
     {80,26,127,96,29,122,0,0},       /* PI-BD   PTCH DEC HARD HAMR TENS DAMP (PTCH shown 16) */
     {64,64,64,16,0,127,96,0},        /* PI-SD   PTCH DEC HARD RING TENS RVOL RDEC (PTCH shown 0) */
     {22,24,127,127,127,96,96,64},    /* PI-MT   PTCH DEC HARD HAMR TUNE DAMP SIZE POS (PTCH shown -42) */
-    {64,54,127,0,0,0,0,0},           /* PI-ML   PTCH DEC HARD TENS (PTCH shown 0) */
+    {64,64,127,0,0,0,0,0},           /* PI-ML   PTCH DEC HARD TENS (PTCH shown 0; DEC 64 as the MD) */
     {99,0,72,96,64,0,0,0},           /* PI-MA   GRNS DEC GLEN SIZE HARD */
     {96,48,64,64,64,64,0,0},         /* PI-RS   PTCH DEC HARD RING RVOL RDEC (PTCH shown 32) */
     {64,70,96,32,127,127,64,127},    /* PI-RC   PTCH DEC HARD RING AG AU BR GRAB */

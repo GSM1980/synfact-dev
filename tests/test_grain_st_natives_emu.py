@@ -41,7 +41,7 @@ def main():
     subprocess.run([prefix + 'gcc', *DEVICE.toolchain['cflags'], '-fno-jump-tables', '-I', str(ROOT / 'elekloader/sdk/include'),
                     '-c', str(ROOT / 'tests/st_grain_tail_check.c'), '-o', str(obj)], check=True)
     script = work / 'tail.ld'
-    script.write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
+    script.write_text('SECTIONS { .image 0x%x : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                       '*(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n'
                       % HARNESS)
     subprocess.run([prefix + 'ld', '-T', str(script), '-o', str(exe), str(obj)], check=True)

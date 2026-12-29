@@ -2,10 +2,12 @@
  * SP WAVETBL's oscillator (engine.h). Every step has its twin in
  * tests/wavetable_st_reference.py; keep them equal, operation for operation.
  */
+#include <syntakt/audio-hot.h>
 #include "engine.h"
 #include "tables.h"
 #include <syntakt/wavetable.h>
 
+ST_AUDIO_HOT(30,wt_increment)
 wt_u32 wt_increment(wt_s32 pitch8)
 {
     wt_u32 p,octave,r,i,f,v;
@@ -137,6 +139,29 @@ static __attribute__((always_inline)) inline wt_u32 render(const struct wt_osc_i
     }
     return ph;
 }
+#ifdef __mcoldfire__
+/* The same block in osc.s, when it can take it: a mono wave, a gain that stays
+ * at 0 or above, and a position that stays between the same two waves. */
+struct wt_run {
+    wt_s32 gain;wt_u32 shift,lift,phase,inc;const wt_s16 *w0,*w1;wt_u32 way;wt_s32 dgain;
+    wt_u32 last;wt_s32 step,kind;                       /* kind: 0 one wave, 1 two, -1 two with the position moving */
+};
+wt_u32 wt_osc_run(wt_s32 *acc,const struct wt_run *r);
+static int run_ready(struct wt_run *r,const struct wt_osc_in *in,const wt_s16 *base,wt_u32 shift,wt_u32 size,
+    wt_u32 last,wt_u32 ph,wt_s32 pos,wt_s32 gain,wt_s32 dpos,wt_s32 dgain)
+{
+    wt_s32 from=pos+dpos,to=pos+32*dpos;wt_u32 wave=(wt_u32)from>>16,x;
+    if((from|to|(gain+32*dgain))<0 || wave!=(wt_u32)to>>16)return 0;
+    r->gain=gain;r->shift=shift;r->lift=32u-shift;r->phase=ph;r->inc=in->inc;r->dgain=dgain;r->last=size-1u;
+    x=((wt_u32)pos>>1)&0x7fffu;r->way=x<<16|x|0x8000u;
+    if(wave>=last){wave=last;r->kind=0;}
+    else if(dpos){r->kind=-1;r->way=(wt_u32)pos<<16;r->step=(wt_s32)((wt_u32)dpos<<16);}
+    else r->kind=x!=0;
+    if(in->starts){r->w0=base+in->starts[wave];r->w1=r->kind?base+in->starts[wave+1u]:r->w0;}
+    else{r->w0=base+wave*size;r->w1=r->w0+size;}
+    return 1;
+}
+#endif
 static wt_s32 clamp(wt_s32 v){return v<0?0:v>0x7f00?0x7f00:v;}
 void wt_osc_block(struct wt_osc *o,const struct wt_osc_in *in,wt_s32 *acc)
 {
@@ -164,6 +189,10 @@ void wt_osc_block(struct wt_osc *o,const struct wt_osc_in *in,wt_s32 *acc)
         level=wt_level(inc);shift=21u+level;size=ST_WT_WAVE>>level;
         base=in->pcm+st_wt_offset(in->waves,level,0);sh=0;
     }
+#ifdef __mcoldfire__
+    {struct wt_run r;
+     if(!sh && run_ready(&r,in,base,shift,size,last,o->phase,pos,gain,dpos,dgain)){o->phase=wt_osc_run(acc,&r);return;}}
+#endif
     if(sh)o->phase=render(in,acc,base,shift,size,last,o->phase,pos,gain,dpos,dgain,1u);
     else o->phase=render(in,acc,base,shift,size,last,o->phase,pos,gain,dpos,dgain,0u);
 }

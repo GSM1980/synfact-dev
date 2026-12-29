@@ -9,6 +9,7 @@ python -m elekloader.sdk.syntakt.long_samples put serum.wav --wavetable --yes-wr
 python -m elekloader.sdk.syntakt.long_samples get pad --out pad-back.wav
 python -m elekloader.sdk.syntakt.long_samples rm pad --yes-write-device
 python -m elekloader.sdk.syntakt.long_samples stock short.wav --slot 64 --yes-write-device
+python -m elekloader.sdk.syntakt.long_samples units-enable --backup /abs/dir --confirm-firmware --yes-write-device
 
 Requires python-rtmidi for live commands. Importing this module never opens MIDI.
 """
@@ -18,7 +19,7 @@ from pathlib import Path
 import struct
 import sys
 import time
-from .data_rpc import DataClient, MidiTransport, WINDOW, RAW_FIRST as RAW_FIRST_N, be32, u32
+from .data_rpc import DataClient, MidiTransport, WINDOW, UNIT, RAW_FIRST as RAW_FIRST_N, be32, u32
 from .mods_object import crc
 
 HZ_FIRST_K=0x600
@@ -34,20 +35,32 @@ RATE=48000
 SAMP_HEADER=64
 
 # ------------------------------------------------------------------ index
-from .sample_catalog import Index, logical_length, enable_folders
+from .sample_catalog import (Index, logical_length, enable_folders, enable_units, units_bounds,
+                             DATA_FIRST_UNIT, UNITS_PER_WINDOW, MAX_UNITS, MAX_RUNS, ID_MISSING)
 from . import wavetable
 
 
 def problems(index):
     """Consistency checks of one index -> list of messages (empty = consistent)."""
     out, spans, names, ids = index.metadata_problems(), [], set(), set()
-    if not (0<index.seq<=0xffffffff and DATA_FIRST_K<index.windows<=0x2000 and 0<index.next_id<=0xffffffff):
+    v3 = index.version == 3
+    last, id_end = (MAX_UNITS, ID_MISSING) if v3 else (0x2000, 0xffffffff)
+    if not (0<index.seq<=0xffffffff and index.data_first<index.windows<=last and 0<index.next_id<=id_end):
         out.append('invalid catalogue sequence/capacity/next id')
     for e in index.entries:
-        lo, hi = e['first'], e['first'] + e['blocks']
-        if not (DATA_FIRST_K <= lo < hi <= index.windows):
-            out.append(f"{e['name']}: blocks {lo:#x}..{hi:#x} outside the data area")
-        if e['blocks'] != -(-e['bytes'] // WINDOW) or e['bytes'] != SAMP_HEADER + 2 * e['frames']:
+        runs = index.extents(e)
+        for lo, length in runs:
+            hi = lo + length
+            if not (index.data_first <= lo < hi <= index.windows):
+                out.append(f"{e['name']}: blocks {lo:#x}..{hi:#x} outside the data area")
+            spans.append((lo, hi, e['name']))
+        total = sum(length for _, length in runs)
+        if v3:
+            fewest, most = units_bounds(e['bytes'])
+            fits = fewest <= total <= most and len(runs) <= MAX_RUNS
+        else:
+            fits = e['blocks'] == -(-e['bytes'] // WINDOW)
+        if not fits or e['bytes'] != SAMP_HEADER + 2 * e['frames']:
             out.append(f"{e['name']}: size fields inconsistent")
         if e.get('flags', 0) & STEREO and e['frames'] & 1:
             out.append(f"{e['name']}: stereo with an odd sample count")
@@ -58,9 +71,9 @@ def problems(index):
             out.append(f"{e['name']}: duplicate name or id")
         names.add((e.get('folder',0),e['name']))
         ids.add(e['id'])
-        if not e['name'] or not e['id'] or e['id'] >= index.next_id:
+        exhausted = v3 and index.next_id == ID_MISSING
+        if not e['name'] or not e['id'] or (e['id'] >= index.next_id and not exhausted) or (v3 and e['id'] >= ID_MISSING):
             out.append(f"{e['name']}: id {e['id']} >= next_id {index.next_id}")
-        spans.append((lo, hi, e['name']))
     spans.sort()
     for (a_lo, a_hi, a), (b_lo, b_hi, b) in zip(spans, spans[1:]):
         if b_lo < a_hi:
@@ -71,10 +84,20 @@ def problems(index):
     return out
 
 
-def free_extents(indexes, windows):
-    """Yield (start, length) in blocks free in every valid catalogue copy."""
-    at = DATA_FIRST_K
-    for lo, hi in sorted({span for index in indexes if index for span in index.used()}):
+def used_in(index, version):
+    """index.used() in the unit of a catalogue of `version` (a v1/v2 window is
+    128 units; a v3 copy beside a v1/v2 one exists only during migration)."""
+    if index.version == 3 and version != 3:
+        raise ValueError('a version 3 copy beside an older newest copy')
+    scale = UNITS_PER_WINDOW if version == 3 and index.version != 3 else 1
+    return [(lo * scale, hi * scale) for lo, hi in index.used()]
+
+
+def free_extents(indexes, windows, version=1):
+    """Yield (start, length) free in every valid catalogue copy, in the unit of
+    a version `version` catalogue (blocks for 1/2, 4 KiB units for 3)."""
+    at = DATA_FIRST_UNIT if version == 3 else DATA_FIRST_K
+    for lo, hi in sorted({span for index in indexes if index for span in used_in(index, version)}):
         if at >= windows:
             break
         end = min(lo, windows)
@@ -96,12 +119,49 @@ def allocate(blocks, indexes, windows):
                      f'free total {free * WINDOW / 2**20:.1f} MiB')
 
 
+def allocate_runs(units, indexes, windows):
+    """Version 3: up to MAX_RUNS runs, (first, units), free in EVERY given copy.
+    The first hole that holds the whole file; else the largest holes first."""
+    holes = list(free_extents(indexes, windows, 3))
+    for start, length in holes:
+        if length >= units:
+            return [(start, units)]
+    runs, need = [], units
+    for start, length in sorted(holes, key=lambda h: (-h[1], h[0])):
+        take = min(length, need)
+        runs.append((start, take))
+        need -= take
+        if not need:
+            break
+    if need:
+        raise ValueError(f'no room for {units * UNIT / 2**20:.2f} MiB; '
+                         f'free total {sum(h[1] for h in holes) * UNIT / 2**20:.1f} MiB')
+    if len(runs) > MAX_RUNS:
+        raise ValueError(f'free space is too fragmented ({len(runs)} pieces, at most {MAX_RUNS}): '
+                         'compact high memory first')
+    return runs
+
+
+def next_file_id(index, copies):
+    """Version 3: next id while it is below 7fff, then the lowest id no valid
+    copy uses. Versions 1/2: next id. -> (id, next id after it)."""
+    if index.version != 3 or index.next_id < ID_MISSING:
+        if index.next_id >= (ID_MISSING if index.version == 3 else 0xffffffff):
+            raise ValueError('catalogue full/exhausted')
+        return index.next_id, index.next_id + 1
+    taken = {e['id'] for c in copies if c for e in c.entries}
+    for ident in range(1, ID_MISSING):
+        if ident not in taken:
+            return ident, ID_MISSING
+    raise ValueError('every sample id is in use')
+
+
 def free_blocks(index, windows):
-    return windows - DATA_FIRST_K - sum(hi - lo for lo, hi in index.used())
+    return windows - index.data_first - sum(hi - lo for lo, hi in index.used())
 
 
 def largest_hole(index, windows):
-    k, best = DATA_FIRST_K, 0
+    k, best = index.data_first, 0
     for lo, hi in sorted(index.used()):
         best, k = max(best, lo - k), max(k, hi)
     return max(best, windows - k)
@@ -311,6 +371,30 @@ class Store:
             self.windows=self.card_bytes//WINDOW
             if self.windows<=DATA_FIRST_K:raise RuntimeError('no high-zone sample space')
         return self.windows
+    def units(self):
+        """Version 3 capacity: complete 4 KiB units, below 4 GiB."""
+        self.capacity()
+        return min(self.card_bytes//UNIT,MAX_UNITS)
+    def capacity_of(self,index):return self.units() if index.version==3 else self.capacity()
+    def read_runs(self,runs,length,phase='Reading sample'):
+        """Version 3: `length` bytes from runs of units, one window a read."""
+        units=self.units();out=bytearray();total=sum(n for _,n in runs)*UNIT
+        if not 0<length<=total or any(not DATA_FIRST_UNIT<=u<u+n<=units for u,n in runs):
+            raise ValueError('file read outside high-zone data')
+        for u,n in runs:
+            end=u+n
+            while u<end and len(out)<length:
+                take=min(end-u,UNITS_PER_WINDOW)*UNIT
+                chunk=self.client.read(f'/hz4k/{u}',progress=self.report(phase,len(out),total) if phase else None)
+                if len(chunk)<take:raise RuntimeError('short storage read')
+                out.extend(chunk[:min(take,length-len(out))]);u+=take//UNIT
+        return bytes(out)
+    def write_units(self,first,body,phase=None):
+        self.capacity()
+        if first<DATA_FIRST_UNIT or not body or len(body)%UNIT or first+len(body)//UNIT>self.units():
+            raise PermissionError('write outside high-zone data units')
+        self.client.write(f'/hz4k/{first}',body,card_bytes=self.card_bytes,
+                          progress=self.report(phase) if phase else None)
     def read_blocks(self,first,count,length,phase='Reading sample'):
         self.capacity()
         if first<DATA_FIRST_K or first+count>self.windows or not 0<length<=count*WINDOW:
@@ -338,7 +422,7 @@ class Store:
                 length=u32(raw,36)
                 if ENTRIES_OFF<=length<=WINDOW and crc(raw[:CRC_OFF]+bytes(4)+raw[CRC_OFF+4:length])==u32(raw,CRC_OFF):
                     raise RuntimeError('CRC-valid catalogue has an unsupported or inconsistent header')
-            if index and (problems(index) or index.windows>capacity):
+            if index and (problems(index) or index.windows>self.capacity_of(index)):
                 raise RuntimeError('CRC-valid catalogue contains inconsistent entries')
             copies.append(index);raws.append(raw)
         if all(copies) and copies[0].seq==copies[1].seq and copies[0].pack()!=copies[1].pack():
@@ -363,6 +447,7 @@ class Store:
         if not valid:raise RuntimeError('no valid HZFS catalogue')
         return max(valid,key=lambda c:c.seq),copies
     def commit(self,index,copies):
+        """Publish index into the older copy (the next sequence), read back."""
         seqs=[c.seq if c else 0 for c in copies]
         if max(seqs)==0xffffffff:raise ValueError('catalogue sequence exhausted')
         target=0 if seqs[0]<=seqs[1] else 1
@@ -378,9 +463,9 @@ def cmd_ls(store):
     store.log(f'HZFS sequence {index.seq}: {len(index.entries)} samples')
     for e in index.entries:store.log(f"{e['id']:5}  {e['name']:<32} {seconds(e):9.3f} s {kind(e)} {e['bytes']/2**20:8.2f} MiB")
     # Safe allocation includes extents still referenced by the other catalogue.
-    holes=[length for _,length in free_extents(copies,index.windows)]
+    holes=[length for _,length in free_extents(copies,index.windows,index.version)]
     free,largest=sum(holes),max(holes,default=0)
-    store.log(f'Allocatable {free*WINDOW/2**20:.1f} MiB; largest hole {largest*WINDOW/2**20:.1f} MiB')
+    store.log(f'Allocatable {free*index.unit/2**20:.1f} MiB; largest hole {largest*index.unit/2**20:.1f} MiB')
     return index
 
 def wav_body(path,name,mono=False,progress=None):
@@ -414,7 +499,7 @@ def wavetable_folder(index):
     """The root folder for wavetables, created in this index when absent."""
     for d in index.folders:
         if d['parent']==0 and d['name']==wavetable.FOLDER:return d['id']
-    if index.version!=2:raise ValueError('Enable folders first: wavetables go in the folder '+wavetable.FOLDER)
+    if not index.has_folders:raise ValueError('Enable folders first: wavetables go in the folder '+wavetable.FOLDER)
     return index.mkdir(wavetable.FOLDER)
 
 def cmd_put(store,wav,name=None,folder=0,mono=False,table=None):
@@ -432,21 +517,33 @@ def cmd_put(store,wav,name=None,folder=0,mono=False,table=None):
         store.log(f"{(len(body)-SAMP_HEADER)/(2*(2 if flags&STEREO else 1))/RATE:.3f} s "
                   f"{'stereo' if flags&STEREO else 'mono'}, {len(body)/2**20:.2f} MiB to send")
     index,copies=store.current(store.ensure())
-    if len(index.entries)>=MAX_ENTRIES or index.next_id==0xffffffff or index.seq==0xffffffff:
+    if len(index.entries)>=MAX_ENTRIES or index.seq==0xffffffff:
         raise ValueError('catalogue full/exhausted')
+    ident,next_id=next_file_id(index,copies)
     if table and not folder:folder=wavetable_folder(index)
     index.folder(folder)
-    if folder and index.version!=2:raise ValueError('Enable folders first')
-    logical_length(index.version,len(index.entries)+1,len(index.folders))
+    if folder and not index.has_folders:raise ValueError('Enable folders first')
     if any(e['name']==name and e.get('folder',0)==folder for e in index.entries):raise ValueError('sample name already exists')
-    blocks=(len(body)+WINDOW-1)//WINDOW;first=allocate(blocks,copies,index.windows)
-    store.write_at(first,body,'Writing sample')
-    if store.read_blocks(first,blocks,len(body),'Verifying sample')!=body:
-        raise RuntimeError('sample readback differs; catalogue unchanged')
-    e=dict(id=index.next_id,first=first,blocks=blocks,bytes=len(body),frames=u32(body,8),crc=crc(body),
-           created=int(time.time()),flags=flags,name=name)
-    if index.version==2:e['folder']=folder
-    index.entries.append(e);index.next_id+=1;store.commit(index,copies)
+    e=dict(id=ident,bytes=len(body),frames=u32(body,8),crc=crc(body),created=int(time.time()),flags=flags,name=name)
+    if index.version==3:
+        units=units_bounds(len(body))[1];runs=allocate_runs(units,copies,index.windows)
+        logical_length(3,len(index.entries)+1,len(index.folders),index.run_count()+len(runs)-1)
+        # The body, then zeros to the last unit: the WAV1 record area reads blank.
+        data=body+bytes(units*UNIT-len(body));at=0
+        for first,n in runs:
+            store.write_units(first,data[at:at+n*UNIT],'Writing sample');at+=n*UNIT
+        if store.read_runs(runs,len(data),'Verifying sample')!=data:
+            raise RuntimeError('sample readback differs; catalogue unchanged')
+        e.update(first=runs[0][0],blocks=runs[0][1],runs=[list(r) for r in runs[1:]])
+    else:
+        logical_length(index.version,len(index.entries)+1,len(index.folders))
+        blocks=(len(body)+WINDOW-1)//WINDOW;first=allocate(blocks,copies,index.windows)
+        store.write_at(first,body,'Writing sample')
+        if store.read_blocks(first,blocks,len(body),'Verifying sample')!=body:
+            raise RuntimeError('sample readback differs; catalogue unchanged')
+        e.update(first=first,blocks=blocks)
+    if index.has_folders:e['folder']=folder
+    index.entries.append(e);index.next_id=next_id;store.commit(index,copies)
     store.log(f"Stored {name}: "+(f"wavetable, folder {index.path(folder)}" if table else
               f"{seconds(e):.3f} s{' stereo' if flags&STEREO else ''}")+f", id {e['id']}")
     return e
@@ -465,15 +562,16 @@ def seconds(e):
     return e['frames']/channels(e)/RATE
 
 
-def sample_read(store,e):
-    body=store.read_blocks(e['first'],e['blocks'],e['bytes'])
+def sample_read(store,e,index=None):
+    if index is not None and index.version==3:body=store.read_runs(index.extents(e),e['bytes'])
+    else:body=store.read_blocks(e['first'],e['blocks'],e['bytes'])
     if body[:4]!=b'SAMP' or u32(body,8)!=e['frames'] or crc(body)!=e['crc']:
         raise RuntimeError('sample CRC/header differs from catalogue')
     return body
 
 def cmd_get(store,key,out,raw=False):
     if Path(out).exists():raise ValueError('output already exists')
-    index,_=store.current();body=sample_read(store,index.find(key))
+    index,_=store.current();body=sample_read(store,index.find(key),index)
     e=index.find(key);count=wavetable.waves(e.get('flags',0),e['frames'])
     if raw:Path(out).write_bytes(body)
     elif count:write_wav(out,wavetable.level0(body[SAMP_HEADER:],count))   # its 2048-sample waves
@@ -491,7 +589,7 @@ def cmd_fsck(store,deep=False):
         if c is None:issues.append(f'Catalogue {"AB"[i]} invalid; using the other copy')
     if deep:
         for e in index.entries:
-            try:sample_read(store,e)
+            try:sample_read(store,e,index)
             except RuntimeError as exc:issues.append(f"{e['name']}: {exc}")
     for message in issues or ['HZFS consistent']:store.log(message)
     return issues
@@ -510,12 +608,14 @@ def main(argv=None):
     stock=sub.add_parser('stock');stock.add_argument('wav');stock.add_argument('--slot',type=int,required=True,choices=range(1,65));stock.add_argument('--name')
     for command in (put,rm,stock,sub.choices['init']):command.add_argument('--yes-write-device',action='store_true')
     migrate=sub.add_parser('folders-enable');migrate.add_argument('--backup',required=True);migrate.add_argument('--confirm-firmware',action='store_true')
+    units=sub.add_parser('units-enable',help='migrate the catalogue to version 3 (4 KiB units); metadata only')
+    units.add_argument('--backup',required=True);units.add_argument('--confirm-firmware',action='store_true')
     mkdir=sub.add_parser('mkdir');mkdir.add_argument('name');mkdir.add_argument('--parent',type=int,default=0)
     move=sub.add_parser('move');move.add_argument('ids',nargs='+',type=int);move.add_argument('--folder',type=int,required=True)
     rmdir=sub.add_parser('rmdir');rmdir.add_argument('id',type=int)
-    for command in (migrate,mkdir,move,rmdir):command.add_argument('--yes-write-device',action='store_true')
+    for command in (migrate,units,mkdir,move,rmdir):command.add_argument('--yes-write-device',action='store_true')
     args=p.parse_args(argv)
-    if args.cmd in ('put','rm','stock','init','folders-enable','mkdir','move','rmdir') and not args.yes_write_device:
+    if args.cmd in ('put','rm','stock','init','folders-enable','units-enable','mkdir','move','rmdir') and not args.yes_write_device:
         p.error('this command writes eMMC; pass --yes-write-device')
     stock_body=None
     if args.cmd=='stock':
@@ -532,6 +632,7 @@ def main(argv=None):
         elif args.cmd=='init':store.ensure()
         elif args.cmd=='put':cmd_put(store,args.wav,args.name,args.folder,args.mono,args.wavetable)
         elif args.cmd=='folders-enable':enable_folders(store,args.backup,firmware_confirmed=args.confirm_firmware)
+        elif args.cmd=='units-enable':enable_units(store,args.backup,firmware_confirmed=args.confirm_firmware)
         elif args.cmd in ('mkdir','move','rmdir'):
             index,copies=store.current()
             if args.cmd=='mkdir':print(index.mkdir(args.name,args.parent))

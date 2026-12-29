@@ -6,7 +6,20 @@ struct pending {u32 event,sequence,step,generation;};
 struct config {u32 generation,sequence;u8 states[12],owners[12];struct pending pending[13];};
 extern volatile struct config poly_seq_config;
 extern void native_event_free(u32 *);
-extern u32 poly_prepare(const u32 *,const volatile u8 *,u32,u32,u32 **);
+extern u32 poly_prepare(const u32 *,const volatile u8 *,const volatile u8 *,u32,u32,u32 **);
+/* 1.11.3: the 128-step tracks (seq128-st) play a track's other half from
+ * another image of the same pattern, handed to the trig with step & 63; the
+ * module answers whether an image is one of track t's halves of the pattern.
+ * Weak: without the module it is 0 and only the pattern itself counts. The
+ * step lanes come from the image the trig was prepared from, the track's
+ * settings (the defaults, scale, delay) from the pattern. */
+extern u32 seq128_half_image(u32,u32,u32) __attribute__((weak));
+static u32 poly_seq_same(u32 track,u32 image)
+{
+    u32 pattern=poly_seq_config.sequence;
+    if(image==pattern)return 1;
+    return seq128_half_image && pattern && seq128_half_image(track,image,pattern);
+}
 extern u32 poly_submit(u32 **,u32,u32,u32);
 extern u32 poly_resolve(const volatile u8 *,volatile u8 *);
 extern void native_cancel_track(u32 *,u32);
@@ -33,13 +46,14 @@ static __inline__ u32 poly_native_address(u32 address)
 static u8 prep_step[12] DATA={0};
 static u32 prep_generation[12] DATA={0};
 
-/* Interval lane of one chord voice: step value, default when inherited. */
-static s32 poly_chord_note(const volatile u8 *sequence,u32 track,u32 step,u32 voice,u32 root)
+/* Interval lane of one chord voice: step value (lanes, the image of the
+ * step's half), default when inherited (sequence, the pattern). */
+static s32 poly_chord_note(const volatile u8 *lanes,const volatile u8 *sequence,u32 track,u32 step,u32 voice,u32 root)
 {
     u32 raw=255;
     s32 note;
     if(poly_unison_code(track))return root<=(track<8?127u:84u)?(s32)root:-1;
-    if(step<64)raw=sequence[track*0x499u+0x2c0u+voice*0x40u+step];
+    if(step<64)raw=lanes[track*0x499u+0x2c0u+voice*0x40u+step];
     if(raw==255)raw=sequence[track*0x499u+0x3c5u+voice];
     if(root>127)return -1;
     if(raw==64 || raw>127)return -1;
@@ -71,13 +85,14 @@ extern void poly_copy_static_event(volatile u32 *,const volatile u32 *);
 _Static_assert(0x444e3438u%4u==0 && 0x50u%4u==0,"POLY static event alignment");
 #endif
 /* Copy the prepared master trig to one SLAVE static, same start instant. */
-static u32 prep_fill(const volatile u8 *sequence,u32 master,u32 voice,s32 time)
+static u32 prep_fill(const volatile u8 *lanes,u32 master,u32 voice,s32 time)
 {
     volatile u32 *source=PREP_EVENT(master),*target=PREP_EVENT(master+voice);
+    const volatile u8 *sequence=(const volatile u8 *)poly_seq_config.sequence;
     s32 note;
     target[1]=0;
     if(!source[1] || source[2]!=master)return 0;
-    note=poly_chord_note(sequence,master,prep_step[master],voice,source[6]);
+    note=poly_chord_note(lanes,sequence,master,prep_step[master],voice,source[6]);
     if(note<0)return 0;
     time+=prep_delay(sequence,master)-prep_delay(sequence,master+voice);
     if(time<0)return 0;
@@ -93,13 +108,13 @@ static u32 prep_fill(const volatile u8 *sequence,u32 master,u32 voice,s32 time)
 
 /* The first step plays its chord on voices 0.. as prepared; the voices it
  * takes become the newest, so the next sequencer note rotates past them. */
-static void prep_fill_group(const volatile u8 *sequence,u32 master,s32 time)
+static void prep_fill_group(const volatile u8 *lanes,u32 master,s32 time)
 {
     u32 voice,played=0;
     volatile u32 *source=PREP_EVENT(master);
     if(source[1] && source[2]==master)played=1;
     for(voice=1;voice+1u<poly_seq_config.states[master];voice++)
-        if(prep_fill(sequence,master,voice,time))played|=1u<<voice;
+        if(prep_fill(lanes,master,voice,time))played|=1u<<voice;
     poly_seq_started(master,played);
 }
 
@@ -232,7 +247,7 @@ static u32 *poly_trig_synced(u32 track,const volatile u8 *seq,u32 kit,u32 step,u
     u32 *result;
     generation=poly_seq_config.generation;
     if(track<13)poly_seq_config.pending[track].event=0;
-    if(track<12 && poly_seq_config.sequence==(u32)seq && poly_seq_config.owners[track]<track) {
+    if(track<12 && poly_seq_same(track,(u32)seq) && poly_seq_config.owners[track]<track) {
         u32 master=poly_seq_config.owners[track];
         /* Static first-step preparation of a SLAVE: take the master's. */
         if(event==(u32 *)PREP_EVENT(track) && time && prep_generation[master]==generation &&
@@ -244,7 +259,7 @@ static u32 *poly_trig_synced(u32 track,const volatile u8 *seq,u32 kit,u32 step,u
         return (u32 *)0;
     }
     result=stock_trig(track,seq,kit,step,event,time);
-    if(track<12 && event==(u32 *)PREP_EVENT(track) && poly_seq_config.sequence==(u32)seq &&
+    if(track<12 && event==(u32 *)PREP_EVENT(track) && poly_seq_same(track,(u32)seq) &&
        generation==poly_seq_config.generation && poly_seq_config.states[track]>=3) {
         /* Master preparation: 4008c0b0 has not yet published its time. */
         prep_step[track]=(u8)step;
@@ -257,7 +272,7 @@ static u32 *poly_trig_synced(u32 track,const volatile u8 *seq,u32 kit,u32 step,u
     }
     if(!result)return result;
     if(track>=12)return result;
-    if(poly_seq_config.sequence!=(u32)seq)return result;
+    if(!poly_seq_same(track,(u32)seq))return result;
     if(generation!=poly_seq_config.generation)return result;
     if(poly_seq_config.states[track]<3)return result;
     poly_seq_config.pending[track].sequence=(u32)seq;
@@ -284,14 +299,15 @@ u32 poly_sequence_enqueue(u32 *event,u32 time)
     pending=&poly_seq_config.pending[track];
     if(pending->event!=(u32)event)return stock_enqueue(event,time);
     pending->event=0;
-    if(pending->generation!=poly_seq_config.generation || pending->sequence!=poly_seq_config.sequence) {
+    if(pending->generation!=poly_seq_config.generation || !poly_seq_same(track,pending->sequence)) {
         if(!event[0])native_event_free(event);
         return 0;
     }
     voices=poly_seq_config.states[track]-1u;
     note=(event[9]&0x10201u)==0x10201u;
     length=event[12];
-    count=poly_prepare(event,(const volatile u8 *)pending->sequence,pending->step,voices,batch);
+    count=poly_prepare(event,(const volatile u8 *)pending->sequence,
+        (const volatile u8 *)poly_seq_config.sequence,pending->step,voices,batch);
     if(!count) {
         /* Pool pressure leaves only the source. Route that note as well so
          * the fallback cannot write over a voice held by the keyboard. */

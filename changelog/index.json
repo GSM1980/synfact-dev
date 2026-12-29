@@ -5,14 +5,21 @@
       "slug": "arp-st",
       "id": "arp-st",
       "title": "ARP experiment",
-      "latest": "1.11.3",
+      "latest": "1.11.4",
       "path": "mods/arp-st"
+    },
+    {
+      "slug": "chain-fast-st",
+      "id": "chain-fast-st",
+      "title": "Chain fast: lighter stock drive, filter, SWARM and CHORD on the AUDIO CPU",
+      "latest": "0.1.0",
+      "path": "mods/chain-fast-st"
     },
     {
       "slug": "chorus-st",
       "id": "chorus-st",
       "title": "Chorus",
-      "latest": "1.3.6",
+      "latest": "1.3.8",
       "path": "mods/chorus-st"
     },
     {
@@ -26,35 +33,42 @@
       "slug": "core-st",
       "id": "core",
       "title": "core",
-      "latest": "2.16.2",
+      "latest": "2.19.0",
       "path": "mods/core-st"
     },
     {
       "slug": "digimono-st",
       "id": "digimono-st",
       "title": "SY MnM",
-      "latest": "0.9.1",
+      "latest": "0.9.3",
       "path": "mods/digimono-st"
+    },
+    {
+      "slug": "filter-st",
+      "id": "filter-st",
+      "title": "Digital Filters",
+      "latest": "0.1.1",
+      "path": "mods/filter-st"
     },
     {
       "slug": "fm-tone-st",
       "id": "fm-tone-st",
       "title": "SY FM DTONE",
-      "latest": "1.1.2",
+      "latest": "1.1.3",
       "path": "mods/fm-tone-st"
     },
     {
       "slug": "grain-st",
       "id": "grain-st",
       "title": "SP GRAIN",
-      "latest": "0.1.0",
+      "latest": "0.1.1",
       "path": "mods/grain-st"
     },
     {
       "slug": "icache-lock-st",
       "id": "icache-lock-st",
       "title": "I-cache lock: stock audio code kept in MAIN's instruction cache",
-      "latest": "0.2.0",
+      "latest": "0.2.1",
       "path": "mods/icache-lock-st"
     },
     {
@@ -89,7 +103,7 @@
       "slug": "md-st",
       "id": "md-st",
       "title": "MD MACHINEDRUM",
-      "latest": "0.4.1",
+      "latest": "0.5.1",
       "path": "mods/md-st"
     },
     {
@@ -124,63 +138,84 @@
       "slug": "playhead-st",
       "id": "playhead-st",
       "title": "Playhead: reverse, pendulum, random, walk, anchor, stutter, fold, walk+",
-      "latest": "1.3.2",
+      "latest": "1.4.0",
       "path": "mods/playhead-st"
     },
     {
       "slug": "poly-st",
       "id": "poly-st",
       "title": "POLY",
-      "latest": "1.11.2",
+      "latest": "1.11.3",
       "path": "mods/poly-st"
     },
     {
       "slug": "recorder-st",
       "id": "recorder-st",
       "title": "Audio Recorder",
-      "latest": "1.4.3",
+      "latest": "1.6.1",
       "path": "mods/recorder-st"
     },
     {
       "slug": "sample-manager-st",
       "id": "sample-manager-st",
       "title": "Sample Manager",
-      "latest": "1.3.3",
+      "latest": "1.3.6",
       "path": "mods/sample-manager-st"
     },
     {
       "slug": "samplers-st",
       "id": "samplers-st",
       "title": "SP sample machines",
-      "latest": "1.6.3",
+      "latest": "1.6.7",
       "path": "mods/samplers-st"
+    },
+    {
+      "slug": "seq128-st",
+      "id": "seq128-st",
+      "title": "128 steps",
+      "latest": "1.0.1",
+      "path": "mods/seq128-st"
+    },
+    {
+      "slug": "seqstep-st",
+      "id": "seqstep-st",
+      "title": "Sequencer step service",
+      "latest": "1.0.0",
+      "path": "mods/seqstep-st"
+    },
+    {
+      "slug": "sram-code-st",
+      "id": "sram-code-st",
+      "title": "SRAM code: the bank's busiest audio code in the AUDIO CPU's own memory",
+      "latest": "0.1.0",
+      "path": "mods/sram-code-st"
     },
     {
       "slug": "state-st",
       "id": "state-st",
       "title": "Core parameter storage",
-      "latest": "1.0.1",
+      "latest": "1.1.0",
       "path": "mods/state-st"
     },
     {
       "slug": "system-info-smz-st",
       "id": "system-info-smz-st",
       "title": "System info",
-      "latest": "1.3.1",
+      "latest": "1.3.2",
       "path": "mods/system-info-smz-st"
     },
     {
       "slug": "system-info-st",
       "id": "system-info-st",
       "title": "System info",
-      "latest": "1.3.1",
+      "latest": "1.3.2",
       "path": "mods/system-info-st"
     },
     {
       "slug": "wavetable-st",
       "id": "wavetable-st",
       "title": "SP WAVETBL",
-      "latest": "0.1.1",
+      "latest": "0.1.2",
       "path": "mods/wavetable-st"
     }
   ]

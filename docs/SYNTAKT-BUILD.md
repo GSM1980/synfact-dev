@@ -69,6 +69,9 @@ and `memcpy` calls, which the freestanding core does not have).
 - Files: `sample-pool.c`, `hzfs.c`, `files.c`, `smz.c`, `storage.c`,
   `machine-boot.c`, `high-storage.c`, `boot-preimages.c`, `preferences.c`,
   `factory-erase.c` (2.10: the factory erase, a storage transaction),
+  `data-objects.c` (2.17), `kit-meta.c` (2.17: kit load, save and copy
+  notifications, task-only; it brings MAIN's decompression margin from 4,057
+  to 4,375 bytes with host API 29 and core 2.16.1/2.16.2 together),
   `modules.c` (2.12.3, bind, startup and native interest changes),
   and `pitch.c` (2.13: the pitch subscriber registry and task controls).
   `preferences.c` is a storage transaction; its public encoder/task entry
@@ -86,11 +89,15 @@ and `memcpy` calls, which the freestanding core does not have).
   helper now calls it instead of inlining it (a few bytes either way).
 - Other code keeps the usual settings. Machines, pages, parameters, the UI (`sample-wave.c`,
   `sample-manager.c`), the native routes and every `.s` stay at `-O3`. The SMZ
-  banks and the AUDIO code are not affected.
+  banks are not affected.
 - Adding a file to the list, or a function to `CORE_HOT`, is a change to this
   rule: write it here. A struct assignment in an `-Os` file can still become a
   `memcpy` call; the link then refuses the core (`imports memcpy`): copy field by
   field (`storage.c`, `slot_copy`).
+- The AUDIO companion's `audio-machines.c` (2.19) marks its boot-only
+  installer functions `BOOT`, the same two options per function, so that the
+  AUDIO initializers fit its reserve. They run once, before audio starts; its
+  other functions keep `-O3`.
 - Host builds (clang, the tests) ignore `cold.h`.
 
 ## Commands
@@ -164,6 +171,25 @@ or after Chorus, without it). See [livemute-st](../mods/livemute-st/README.md).
 Optional Microtune (core 2.13+) goes before the three MAIN optimization
 modules. Append `--module mods/microtune-st` there to build it into the bank.
 
+Optional Digital Filters (core 2.19+): append `--module mods/filter-st` after
+Microtune (or where Microtune goes) and before 128 steps. See
+[Digital Filters](../mods/filter-st/README.md).
+
+Optional 128 steps (core 2.17+): append `--module mods/seq128-st` after
+Microtune (or where Microtune goes), before the three MAIN optimization
+modules. The builder adds its services, `state-st` and `seqstep-st`, before
+it when no earlier module brought them. See
+[128 steps](../mods/seq128-st/README.md).
+
+Chain fast (core 2.19+), an AUDIO CPU optimization for every bank: append
+`--module mods/chain-fast-st` just before `mix-fast-st`, after 128 steps when
+that is there. See [Chain fast](../mods/chain-fast-st/README.md). A core older
+than 2.19 cannot start it.
+
+SRAM code (core 2.19+), for every bank too: append `--module mods/sram-code-st`
+just after Chain fast. It puts the busiest AUDIO code in the CPU's internal SRAM.
+See [SRAM code](../mods/sram-code-st/README.md).
+
 Optional Performance FX (core 2.15+): add `--module mods/perffx-st` before the
 other global UI modules so its active page receives A–G and NO first. This
 one entry includes the trig-key effects, MASHUP and Beat Repeat's ring.
@@ -173,14 +199,15 @@ See [Performance FX](../mods/perffx-st/README.md).
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \
     --module mods/playhead-st --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st --module mods/poly-st --module mods/system-info-smz-st --module mods/sample-manager-st \
     --module mods/chorus-st \
-    --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
+    --module mods/chain-fast-st --module mods/sram-code-st --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
     --out out/core-st-X.Y.Z-name/synfact-machines.smz4
 ```
 
 - **Module order matters**: `lfo3-st` must come **before** `poly-st` (both
   use the core's native LFO operation; LFO3 is non-consuming and runs first).
   Core 2.9's builder inserts the internal `state-st` service once before
-  LFO3, ARP or Playhead. ARP and Playhead can each be built without LFO3.
+  LFO3, ARP or Playhead, and the internal `seqstep-st` service (the
+  sequencer's step sites) before Playhead. ARP and Playhead can each be built without LFO3.
   Put `playhead-st` before the optional UI modules: its mode selector must
   consume KEY/ENC before ARP or the recorder can edit a page behind the modal.
 - The three always-included modules go last, before nothing else, in this
@@ -468,7 +495,7 @@ modulation skip ([its README](../mods/chorus-st/README.md)):
 "$PY" -m elekloader.sdk.syntakt.smz mods/samplers-st mods/fm-tone-st \
     --module mods/playhead-st --module mods/recorder-st --module mods/lfo3-st --module mods/arp-st --module mods/poly-st \
     --module mods/system-info-smz-st --module mods/sample-manager-st --module mods/chorus-st \
-    --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
+    --module mods/chain-fast-st --module mods/sram-code-st --module mods/mix-fast-st --module mods/icache-lock-st --module mods/modulation-skip-st \
     --out out/core-st-X.Y.Z-name/synfact-machines.smz4
 ```
 

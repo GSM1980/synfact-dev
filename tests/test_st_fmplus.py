@@ -33,7 +33,7 @@ def main():
     source_sha=hashlib.sha256(Path(src).read_bytes()).hexdigest()
     table_sha=hashlib.sha256((FM/'tables.h').read_bytes()).hexdigest()
     run=lambda args:subprocess.run([str(x) for x in args],cwd=ROOT,check=True)
-    flags=['-O2','-Wall','-Werror','-I','mods/digimono-st']
+    flags=['-O2','-Wall','-Werror','-I','mods/digimono-st','-I','elekloader/sdk/include']
     if a.backend=='hq':flags.append('-DDM_FM_HQ')
     elif not a.arithmetic_only:p.error('balanced has a separate quality bench; the strict DSL sweep requires --backend hq')
     run([cc,*flags,'-c',src,'-o',out/'split.o'])

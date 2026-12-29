@@ -93,15 +93,13 @@ void core_pool_wave_finish(u32 ok)
 /* Boot owns the HZFS catalogue and sender scratch. The tail sectors belong to
  * this extent only if they start after the entire sector containing its PCM.
  * A missing, foreign or damaged record can never affect the PCM transfer. */
-void core_pool_wave_boot_begin(u32 code,u32 frames,u32 channels,u32 first,u32 pcm_crc,u8 *scratch)
+void core_pool_wave_boot_begin(u32 code,u32 frames,u32 channels,u32 lba,u32 pcm_crc,u8 *scratch)
 {
     struct wave_record *record=(void *)scratch;
-    u32 bytes=64+2*frames*channels,tail=ST_HZ_WINDOW-WAVE_RECORD_BYTES;
-    u32 lba,i;
+    u32 i;
     boot_wave_lba=0;
     core_pool_wave_begin(code,frames,channels);
-    if(work>=128 || ((bytes-1)%ST_HZ_WINDOW)>=tail)return;
-    lba=first+(((bytes-1)&~(ST_HZ_WINDOW-1u))+tail)/512u;
+    if(work>=128 || !lba)return;
     if(fw_mmc_read(lba,WAVE_RECORD_BYTES,scratch))return;
     if(record->magic==WAVE_RECORD_MAGIC){
         if(record->pcm_crc==pcm_crc && record->wave.code==code && record->wave.frames==frames &&
@@ -149,7 +147,7 @@ void core_pool_wave_idle(u32 slot,u32 budget)
     n*=frame_bytes;
     at=64+position*frame_bytes;skip=at&511u;physical=(skip+n+511)&~511u;
     buffer=fw_malloc(physical);if((u32)buffer<0x40000000u)return;
-    if(fw_mmc_read(source[3]+(at>>9),physical,buffer) ||
+    if(core_pool_map_read((const u32 *)source[3],at>>9,physical,buffer) ||
        !core_pool_wave_storage(slot,check))goto failed;
     for(i=0;i<5;i++)if(check[i]!=source[i])goto failed;
     if(work!=index || position!=progress)goto failed;

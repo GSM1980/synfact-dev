@@ -1,6 +1,6 @@
 # SP GRAIN (Syntakt)
 
-Version **0.1.0**, machine type **73**. Requires **core 2.8** (the tempo
+Version **0.1.1**, machine type **73**. Requires **core 2.8** (the tempo
 control); an older core refuses a bank with it. The grains on SYN 1 need
 **core 2.11** (display marks); on core 2.8 to 2.10 the page shows the sample
 and the playhead without them.
@@ -16,7 +16,12 @@ below). The Tonverk's Grainer filter page (LO.G,
 LO.F, HI.F, HI.G, FREQ, RESO, TYPE, SPRD) is left out: the track's own FLTR,
 AMP and FX follow the grains, as on every Syntakt machine.
 
-Not checked on a unit yet: the sound, the CPU, the pages and the knobs.
+On a unit, this README records CPU A and PK readings and cycle timings of the
+grain runs, taken with test banks and measurement builds (the 71 to 87 % under
+Pages, the tables under Limits and Cost). docs/MACHINE-REFERENCE.md ("The AMP on
+a trig with AENR") records the click on every trig of a smooth, steady sound for
+SP GRAIN and four other machines. Not recorded: how the grains sound apart from
+that click, the pages and the knobs.
 
 ## Pages
 
@@ -280,7 +285,8 @@ What made it cheaper:
   twice), the native gain ramp and the native output ramp, L and R together,
   instead of a C pass and two native calls a side; the same words, checked
   against the natives of the core's AUDIO image in analog-emu (2,000 cases,
-  four MACSR modes). It also replaces samplers-st's `st_voice_gains2`.
+  four MACSR modes). The mono form of the same ramps, for the other machines, is
+  `<syntakt/voice-gain.h>`.
 - **Each grain's block work** (its window, gains, slopes, direction and the
   test that its reads stay inside the sample) in one tight loop, with the
   segment-by-segment path of a grain at a sample's end in a function of its

@@ -37,11 +37,22 @@
       "always": true
     },
     {
+      "id": "seqstep-st",
+      "path": "mods/seqstep-st",
+      "kind": "module"
+    },
+    {
+      "id": "perffx-st",
+      "path": "mods/perffx-st",
+      "kind": "module"
+    },
+    {
       "id": "playhead-st",
       "path": "mods/playhead-st",
       "kind": "module",
       "requires": [
-        "state-st"
+        "state-st",
+        "seqstep-st"
       ]
     },
     {
@@ -99,6 +110,37 @@
       "id": "livemute-st",
       "path": "mods/livemute-st",
       "kind": "module"
+    },
+    {
+      "id": "microtune-st",
+      "path": "mods/microtune-st",
+      "kind": "module"
+    },
+    {
+      "id": "filter-st",
+      "path": "mods/filter-st",
+      "kind": "module"
+    },
+    {
+      "id": "seq128-st",
+      "path": "mods/seq128-st",
+      "kind": "module",
+      "requires": [
+        "state-st",
+        "seqstep-st"
+      ]
+    },
+    {
+      "id": "chain-fast-st",
+      "path": "mods/chain-fast-st",
+      "kind": "module",
+      "always": true
+    },
+    {
+      "id": "sram-code-st",
+      "path": "mods/sram-code-st",
+      "kind": "module",
+      "always": true
     },
     {
       "id": "mix-fast-st",

@@ -1,0 +1,8 @@
+{
+  "id": "chain-fast-st", "version": "0.1.0", "title": "Chain fast: lighter stock drive, filter, SWARM and CHORD on the AUDIO CPU",
+  "description": "The digital tracks' stock overdrive and filter without the work whose result is multiplied by 0. The same sound, sample for sample, on every machine. SY SWARM and SY CHORD also play with lighter loops. Requires Synfact core 2.19.0 or later.",
+  "device": "syntakt", "os": "1.42", "license": "GPL-2.0-or-later",
+  "sources": ["main.c"],
+  "smz_module": {"descriptor": "chain_fast_module",
+    "audio": {"sources": ["drive.c", "multimode.c", "drive-site.c", "voices.c", "kernels.s", "voices.s"], "init": "chain_fast_init"}}
+}

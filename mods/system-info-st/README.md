@@ -58,6 +58,13 @@ What changed:
   one epoch. A window without a reply keeps the last reading (six windows at
   most).
 
+**1.3.2.** Only a sampler page in view collects its own cursor query. Leaving
+the page between the query and its reply left the mailbox taken, and A and
+APK read `--%` until a sampler page opened again. System info now calls the
+core's cursor tick after waiting 12 ticks. With bit 8 set, that tick takes the
+reply (or gives the query up after 8 ticks) and posts no new one. The core
+does not change.
+
 With an older core System info 1.3.1 still works: its replies all carry
 epoch 1, the cursors ignore bit 8, and the readings hold as above.
 

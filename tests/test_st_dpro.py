@@ -79,7 +79,7 @@ def build(cc, out, rate, k44, kernel=False):
     dll = out / f'dpro-os{rate}{"-44k" if k44 else ""}{"-kernel" if kernel else ""}.dll'
     subprocess.run([str(cc), '-O2', '-Wall', '-Werror', f'-DDM_DPRO_OS={rate}', *(['-DDM_DPRO_44K'] if k44 else []),
                     *([] if kernel else ['-DDM_DENS_FIXED']),
-                    '-I', 'mods/digimono-st',
+                    '-I', 'mods/digimono-st', '-I', 'elekloader/sdk/include',
                     '-shared', 'mods/digimono-st/dpro.c', str(wrapper), '-o', str(dll)], cwd=ROOT, check=True)
     lib = ctypes.CDLL(str(dll))
     lib.voice_bytes.restype = lib.inc_offset.restype = ctypes.c_uint

@@ -15,6 +15,7 @@
 /* Synfact: the control clock in integers (tools/md_port.py, port_clock) */
 typedef uint32_t __attribute__((may_alias)) md_clk_u32;
 #define MD_CLK(f) ((md_clk_u32 *)(uintptr_t)(f))
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -234,7 +235,7 @@ static uint32_t trx_cl_trx_filter_memory(unsigned i){return trx_cl_trx_model_mem
 static void trx_cl_cl_controls(mdkit_trx_cl *s)
 {
     uint32_t p[8];trx_cl_trx_cl_packet(s->clock.current,p);
-    s->decay=p[0];s->fill_count=p[1];s->pitch_a=p[2];s->pitch_b=p[3];
+    s->decay=p[0];s->fill_count=p[1];s->pitch_a=md_note(p[2],0x7fffu);s->pitch_b=md_note(p[3],0x7fffu);
     s->filter_offset=p[4];s->filter_shape=p[5];s->dual_gain=p[6];s->click=p[7];
 }
 static void trx_cl_cl_init(void *state)
@@ -384,3 +385,10 @@ void md_st_trx_cl_render_words(void*state,int32_t *out,unsigned frames)
 static const char*const trx_cl_names[]={"PTCH","DEC","DUAL","ENH","TUNE","CLIC"};
 const mdkit_voice mdkit_voice_trx_cl={"TRX-CL",26,6,trx_cl_names,sizeof(mdkit_trx_cl),trx_cl_cl_init,trx_cl_cl_target,trx_cl_cl_trigger,MD_ST_RENDER(trx_cl_cl_render), mdkit_trx_cl_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_trx_cl_retune(void *state)
+{
+    mdkit_trx_cl *s = state;
+    uint32_t p[8]; trx_cl_trx_cl_packet(s->clock.current, p); s->pitch_a = md_note(p[2], 0x7fffu); s->pitch_b = md_note(p[3], 0x7fffu);
+}

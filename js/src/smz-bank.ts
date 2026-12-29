@@ -4,8 +4,10 @@
 import {linkSmzImage, type SmzObject} from './smz-link.ts'
 
 export type SmzMachine = {descriptor:string; ui:string; update:string; render:string}
-/** modInfo: [id, version] of each mod folder, for the mod-info directory (feature bit 3, SMZ4.md). */
-export type SmzBankSpec = {main:SmzObject[]; audio:SmzObject[]; machines:SmzMachine[]; modules:string[]; samplePool:boolean; modInfo?:[string,string][]}
+/** modInfo: [id, version] of each mod folder, for the mod-info directory (feature bit 3, SMZ4.md).
+ * audioInits: the modules' AUDIO initializers, in bank order (core 2.19, SMZ4.md).
+ * audioWindows: AUDIO SRAM a module has freed for the bank's .hot sections, [address, bytes] (SMZ4.md). */
+export type SmzBankSpec = {main:SmzObject[]; audio:SmzObject[]; machines:SmzMachine[]; modules:string[]; samplePool:boolean; modInfo?:[string,string][]; audioInits?:string[]; audioWindows?:[number,number][]}
 const align=(n:number,a:number)=>Math.ceil(n/a)*a
 const AUDIO=0x4204f750, AUDIO_MAX=0x400000 // core 2.2: 4 MiB, pages 4000..47ff
 export const SMZ_CORE_CONTRACT=0x53594606 // mods/core-st/smz.h
@@ -29,6 +31,27 @@ export function modInfoDirectory(records:[string,string][]):Uint8Array {
  return out
 }
 
+/** What follows the AUDIO image when a module offers SRAM windows: {address, bytes, data}..., 0, then a jump
+ * for each entry linked in SRAM (the core takes entries inside the bank's code only). Same bytes as smz.py. */
+function withWindows(start:number,linked:{image:Uint8Array;symbols:Map<string,number>;hot:{at:number;data:Uint8Array}[]},entries:string[]){
+ const out:number[]=Array.from(linked.image),long=(v:number)=>out.push(v>>>24,v>>>16&255,v>>>8&255,v&255)
+ for(const h of linked.hot)if(h.data.length){long(h.at);long(h.data.length);for(const b of h.data)out.push(b)}
+ long(0);while((start+out.length)%16)out.push(0)
+ const symbols=new Map(linked.symbols)
+ for(const name of new Set(entries)){const at=symbols.get(name)
+   if(at===undefined||(at>=start&&at<start+out.length))continue
+   symbols.set(name,start+out.length);out.push(0x4e,0xf9);long(at);out.push(0x4e,0x71)}
+ return {image:Uint8Array.from(out),symbols}
+}
+/** The same rules as smz.py hot_windows. */
+function checkWindows(windows:[number,number][]){
+ let end=0x80000000
+ for(const [at,size] of [...windows].sort((a,b)=>a[0]-b[0])){
+   if(!Number.isInteger(at)||!Number.isInteger(size)||at%16||size%4||size<=0||at<end||at+size>0x80010000)throw Error('Invalid AUDIO SRAM window')
+   end=at+size
+ }
+}
+
 export function buildSmzBank(spec:SmzBankSpec):Uint8Array {
  const n=spec.machines.length, numModules=spec.modules.length
  if(n>SMZ_MAX_MACHINES||numModules>SMZ_MAX_MODULES||(!n&&!numModules)||spec.machines.some(m=>!m.descriptor||!m.ui||!m.update||!m.render))
@@ -49,9 +72,13 @@ export function buildSmzBank(spec:SmzBankSpec):Uint8Array {
  })
  spec.machines.forEach((m,i)=>descriptor(m.ui,40*n+32*i,32))
  spec.modules.forEach((name,i)=>descriptor(name,moduleAt+16*i,16))
- const start=AUDIO+400+16*n, audio=spec.audio.length?linkSmzImage(spec.audio,start,0,true):
-   {image:new Uint8Array(),symbols:new Map<string,number>()}
- const audioSize=400+16*n+audio.image.length
+ const start=AUDIO+400+16*n, windows=spec.audioWindows??[]
+ checkWindows(windows)
+ const linked=spec.audio.length?linkSmzImage(spec.audio,start,0,true,windows):undefined
+ const audio=!linked?{image:new Uint8Array(),symbols:new Map<string,number>()}:
+   windows.length?withWindows(start,linked,spec.machines.flatMap(m=>[m.update,m.render])):linked
+ const inits=spec.audioInits??[], codeSize=inits.length?align(audio.image.length,4):audio.image.length
+ const audioSize=400+16*n+codeSize+(inits.length?4*(inits.length+1):0)
  if(audioSize>AUDIO_MAX)throw Error('SMZ AUDIO exceeds reserve')
  const section=new Uint8Array(audioSize);section.set([0x53,0x4d,0x41,0x33]);put(section,4,n);put(section,8,audioSize)
  spec.machines.forEach((m,i)=>{
@@ -60,7 +87,16 @@ export function buildSmzBank(spec:SmzBankSpec):Uint8Array {
      throw Error('Invalid SMZ AUDIO entry')
    const at=16+16*i;put(section,at,types[i]);put(section,at+4,update);put(section,at+8,render)
  })
- section.set(audio.image,400+16*n);put(section,12,adler(section.subarray(16)))
+ section.set(audio.image,400+16*n)
+ if(inits.length){
+   put(section,16+16*n,start+codeSize)
+   inits.forEach((name,i)=>{
+     const entry=audio.symbols.get(name)
+     if(entry===undefined||entry%2||entry<start||entry>=start+codeSize)throw Error('Invalid SMZ AUDIO initializer')
+     put(section,400+16*n+codeSize+4*i,entry)
+   })
+ }
+ put(section,12,adler(section.subarray(16)))
  rels.sort((a,b)=>a-b)
  for(let i=0;i<rels.length;i++){
    const r=rels[i]

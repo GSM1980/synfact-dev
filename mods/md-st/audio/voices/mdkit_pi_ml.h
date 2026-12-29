@@ -23,6 +23,7 @@ typedef struct mdkit_pi_ml {
  mdkit_pi_ml_modal body; uint32_t block[32];
  uint32_t quarter_key[5];
  int32_t quarter_coefficients[8][3];
+ int32_t quarter_tail[2];   /* Synfact: the two words before work[0x7f] (native/pi_quarter_out.h) */
 } mdkit_pi_ml;
 enum { MDKIT_PI_ML_PTCH, MDKIT_PI_ML_DEC, MDKIT_PI_ML_HARD, MDKIT_PI_ML_TENS, MDKIT_PI_ML_CONTROLS };
 extern const mdkit_voice mdkit_voice_pi_ml;

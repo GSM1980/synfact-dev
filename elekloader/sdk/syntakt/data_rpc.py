@@ -10,6 +10,13 @@ from .mods_object import crc
 
 HDR=bytes.fromhex('f000203c1000')
 WINDOW=0x80000
+# HZFS catalogue version 3 (draft, mods/core-st/HZFS.md): 4 KiB units through
+# /hz4k/<unit>, the unit counted from the card start; the object id is the
+# unit. A read returns up to one window from the unit; a write starts at it.
+# The core's route for these paths is not implemented yet.
+UNIT=0x1000
+UNIT_FIRST=0x30100
+UNIT_END=0x100000
 RAW_FIRST=8185
 STOCK_FRAMES=48000*5
 STOCK_BODY=64+2*STOCK_FRAMES
@@ -71,8 +78,23 @@ def crop_stock(body):
     header=bytearray(body[:64]);struct.pack_into('>I',header,8,STOCK_FRAMES)
     return bytes(header)+body[64:STOCK_BODY]
 
+def unit_slot(path):
+    """/hz4k/<unit> -> unit, or None for another path."""
+    if not path.startswith('/hz4k/'):return None
+    value=path[6:]
+    if not value.isascii() or not value.isdecimal() or value.startswith('0'):raise ValueError('invalid unit path')
+    n=int(value)
+    if path!=f'/hz4k/{n}':raise ValueError('noncanonical unit path')
+    if not UNIT_FIRST<=n<UNIT_END:raise PermissionError('not a high-zone data unit')
+    return n
+
 def checked_body(path,body,card_bytes=None):
     """No request may be sent until this returns. No bypass/oversize option."""
+    u=unit_slot(path)
+    if u is not None:
+        if card_bytes is None:raise ValueError('high-zone writes require verified card capacity')
+        if not body or u*UNIT+len(body)>min(card_bytes,1<<32):raise ValueError('write passes card boundary')
+        return u,body
     n=sample_slot(path)
     if n is not None:
         if 1<=n<=64:return n,crop_stock(body)
@@ -144,8 +166,8 @@ class DataClient:
         return ok(self.transport.call(kind,payload,timeout=timeout),kind)
     def read(self,path,*,header_only=False,progress=None):
         """progress(done, total): object bytes after each partial, once the size is known."""
-        n=1 if path in ('/mods','/mods-stage','/mod-status') else sample_slot(path)
-        if n is None or not (1<=n<=64 or 0x600<=n-RAW_FIRST<0x2000):
+        n=1 if path in ('/mods','/mods-stage','/mod-status') else unit_slot(path) or sample_slot(path)
+        if n is None or not (1<=n<=64 or 0x600<=n-RAW_FIRST<0x2000 or path.startswith('/hz4k/')):
             if path not in ('/mods','/mods-stage','/mod-status'):raise PermissionError('unsupported read destination')
         rx=self.call(0x54,path.encode('ascii')+b'\0'+be32(self.block)+b'\0');job=u32(rx,6)
         out=bytearray();seq=empty=0;expected=None;partial=False

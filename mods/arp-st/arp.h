@@ -15,12 +15,13 @@ struct arp_settings {
     signed char offset[16];
 };
 /* RANGE (list item 27): 0..3 climb 0..3 octaves above the root; 4..6 fall
- * 1..3 octaves below it. The label is the octaves moved (0: the root only),
- * not the Digitone's count of octaves played (1..4). Stored values 0..3
- * keep their meaning, so earlier Sounds and locks read the same. The encoder
- * moves through the shown order -3,-2,-1,0,1,2,3: positions 0..6. */
+ * 1..3 octaves below it. Since 1.11.4 there is no 0: climbing counts the
+ * octaves played (1 = the notes as entered, 2..4), falling the octaves moved
+ * down (-1..-3). 1.10.6..1.11.3 showed -3..3, the root octave as 0. Stored
+ * values keep their meaning, so earlier Sounds and locks read the same. The
+ * encoder moves through the shown order -3,-2,-1,1,2,3,4: positions 0..6. */
 #define ARP_RANGE_MAX 6u
-static __inline__ int arp_range_label(unsigned int r){return r<=3?(int)r:-(int)(r-3);}
+static __inline__ int arp_range_label(unsigned int r){return r<=3?(int)r+1:-(int)(r-3);}
 static __inline__ int arp_range_position(unsigned int r){return r<=3?(int)r+3:6-(int)r;}
 static __inline__ unsigned int arp_range_value(int position){return position<3?(unsigned int)(6-position):(unsigned int)(position-3);}
 void arp_activate(struct arp_settings *);

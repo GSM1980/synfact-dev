@@ -1,7 +1,8 @@
 | Synfact FM_CACHE adapter, imported as symbolic assembler source.
 | Adaptation: generic elekloader extended-control receiver.
 | FM TONE (runtime-support machine): Digitone 1.44 FM voice, dn-resident adapter semantics.
-        .text
+        .section .hot.40.fm_voice,"ax",@progbits  | <syntakt/audio-hot.h>
+        .balign 4
 .include "bindings.s"
         .globl  fm_update, fm_render
 | ---------------------------------------------------------------- update(pitch, voice, params)
@@ -23,6 +24,8 @@ fm_update:
         bsr.w   fm_copy_long
         move.l  #0x464d3801,%d0
         move.l  %d0,0x6f8(%a2)
+        lea     fm_held,%a0
+        clr.b   0(%a0,%d2.l)
 fm_voice_installed:
         lea     fm_ready,%a0
         tst.b   0(%a0,%d2.l)
@@ -46,6 +49,8 @@ fm_voice_installed:
         or.l    %d1,%d0
         tst.l   %d0
         beq.w   fm_parameters_ready
+        lea     fm_held,%a0
+        clr.b   0(%a0,%d2.l)
 | transport: received SYN1 words (params = working+1c: slot s at +2*s) -> Digitone +34..+42
         movea.l 32(%sp),%a0
         move.l  0x24(%a0),0x34(%a4)         | ALGO, RATIO C   <- slots 12, 13
@@ -140,11 +145,25 @@ fm_eco_keep:
         move.w  0x40(%a4),%d0
         swap    %d0                         | FDBK Q8 -> Q24
         move.l  %d0,0x16c(%a3)
+| DSP_PITCH depends on the pitch and the parameters alone: not again while both hold.
+        move.l  24(%sp),%d0
+        lea     fm_held_pitch,%a1
+        lea     fm_held,%a0
+        adda.l  %d2,%a0
+        tst.b   (%a0)
+        beq.s   fm_pitch_moves
+        cmp.l   0(%a1,%d2.l*4),%d0
+        beq.s   fm_pitch_holds
+fm_pitch_moves:
+        move.l  %d0,0(%a1,%d2.l*4)
+        moveq   #1,%d1
+        move.b  %d1,(%a0)
         pea     WS_PARAMS
         move.l  24+4(%sp),-(%sp)            | pitch (Q16 MIDI note)
         move.l  %d2,-(%sp)
         jsr     DSP_PITCH
         lea     12(%sp),%sp
+fm_pitch_holds:
         pea     WS_PARAMS
         move.l  0x3c(%a2),-(%sp)            | release
         move.l  0x38(%a2),-(%sp)            | trigger
@@ -188,11 +207,8 @@ fm_render:
         swap    %d0                         | MIX Q8 -> Q24
         move.l  %d0,-(%sp)
         move.l  %d2,-(%sp)
-        jsr     DSP_MIX
+        jsr     fm_op_out                   | DSP_MIX and DSP_OUT (operators.s)
         addq.l  #8,%sp
-        move.l  %d2,-(%sp)
-        jsr     DSP_OUT
-        addq.l  #4,%sp
         lea     WS_OUTPUT,%a0
         move.l  %d2,%d0
         lsl.l   #7,%d0
@@ -281,16 +297,19 @@ fm_parameters_changed:
 fm_cache_valid:
         movea.l 36(%sp),%a0       | caller's params, including BSR return
         lea     0x24(%a0),%a0
-        moveq   #8,%d1
-fm_cache_loop:
+        .rept   4                 | nine words, two at a time
+        move.l  (%a0)+,%d0
+        cmp.l   (%a1),%d0
+        beq.s   8f
+        moveq   #1,%d3
+        move.l  %d0,(%a1)
+8:      addq.l  #4,%a1
+        .endr
         move.w  (%a0)+,%d0
         cmp.w   (%a1),%d0
-        beq.s   fm_cache_same
+        beq.s   fm_cache_done
         moveq   #1,%d3
-fm_cache_same:
-        move.w  %d0,(%a1)+
-        subq.l  #1,%d1
-        bpl.s   fm_cache_loop
+        move.w  %d0,(%a1)
 fm_cache_done:
         move.l  %d3,%d0
         rts
@@ -320,13 +339,13 @@ fm_copy_word:
 | ---------------------------------------------------------------- T5 HARM bake
 .globl fm_bake_mod
 fm_bake_mod:
-        lea     FAST_40001298,%a0           | modulated one-table kernel
-        lea     FAST_40001410,%a1           | modulated morph kernel (fallback)
+        lea     fm_op_mod_one,%a0           | modulated one-table kernel (operators.s)
+        lea     fm_op_mod_two,%a1           | modulated morph kernel (fallback)
         bra.s   fm_bake_common
 .globl fm_bake_car
 fm_bake_car:
-        lea     FAST_400017FE,%a0           | carrier one-table kernel
-        lea     FAST_40001950,%a1           | carrier morph kernel (fallback)
+        lea     fm_op_fb_one,%a0            | carrier one-table kernel
+        lea     fm_op_fb_two,%a1            | carrier morph kernel (fallback)
 fm_bake_common:                             | 4(sp) track, 8(sp) operator parameters
         lea     -32(%sp),%sp
         movem.l %d2-%d5/%a2-%a5,(%sp)

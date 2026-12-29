@@ -9,6 +9,7 @@
 static short pcm[8192];
 /* The stereo engine (stereo/audio.c) is not part of this host build. */
 int *st_stereo_claim(unsigned int track){(void)track;return 0;}
+unsigned int st_stereo_last;
 /* samplers 1.6.2's zero-crossing search, the reference for 1.6.3's walk */
 static unsigned ref_search(const struct sp_sample *s,unsigned at,int direction)
 {

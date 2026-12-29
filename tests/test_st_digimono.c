@@ -11,6 +11,7 @@ static unsigned fixture[8][0x708/4];
 static unsigned short ext[8][24];
 static unsigned ext_present=1;
 static unsigned native_calls,chain_calls;
+static unsigned short drive_word; /* params[0x1a] as the update found it */
 static const unsigned char slots[8]={0x12,0x13,0x14,0x15,0x16,0x17,0x1a,0x19};
 static unsigned short input[8][71];
 static const unsigned short *extended(const void *p)
@@ -27,6 +28,7 @@ static void native_update(unsigned pitch,void *voice,const void *p)
     assert(n[0x15]==0 && n[0x16]==0x4000 && n[0x17]==0x4000);
     assert(n[0x18]==0 && n[0x19]==0x7f00);
     assert(n[0x2a]==input[t][0x2a]);
+    assert(n[0x1a]==drive_word); /* the stock update gets control 6 as found */
     native_calls++;
 }
 static void declick(void *voice){(void)voice;assert(chain_calls%3==0);chain_calls++;}
@@ -65,6 +67,7 @@ static void prepare(unsigned t,unsigned kind)
 static void block(unsigned t,unsigned trig,unsigned note,int32_t *out)
 {
     unsigned short saved[71];memcpy(saved,input[t],sizeof saved);
+    drive_word=saved[0x1a];
     fixture[t][0x38/4]=trig;
     dm_update(note<<16,fixture[t],input[t]);dm_render(out,fixture[t]);
     /* 0.9.1: the update keeps row word 28 (params[0x1a], control 6: the
@@ -200,9 +203,20 @@ int main(void)
      * AMP-idle test left in the adapter) */
     {int any=0;for(unsigned b=0;b<40;b++){block(0,0,60,out);for(unsigned i=0;i<32;i++)any|=out[i]!=0;}assert(any);}
     block(0,0,60,other);
+    /* A stored TYPE past the last one plays, labels and names as the default (SAW), as the picker shows it */
+    {static const unsigned past[]={DM_TYPES<<8,(DM_TYPES+1)<<8,0x7f00,0xff00};
+     ext_present=1;
+     for(unsigned i=0;i<4;i++){
+        unsigned raw=past[i];
+        prepare(2,0);ext[2][0]=(unsigned short)raw;block(2,1,60,out);
+        assert(dm_tracks[2].loaded==DM_DEFAULT_TYPE+1);
+        dm_idle(0,&dm_monomachine,&raw,0);
+        assert(dm_shown==DM_DEFAULT_TYPE && !strcmp(dm_label[1],dm_labels[DM_DEFAULT_TYPE][1]));
+        assert(!strcmp(dm_format(0,0,DM_TYPE_CONTROL,raw),dm_names[DM_DEFAULT_TYPE]));
+     }}
     memset(out,1,128);dm_update(60<<16,(unsigned char *)fixture+4,input[0]);
     dm_render(out,(unsigned char *)fixture+4);silent(out);
     assert(dm_eco==0 && native_calls*3==chain_calls);
-    printf("PASS: %u exact adapter/DSP blocks, %u types/8 tracks, UI/chords, TYPE transport, reset, pitch, SID PRCH, eight heavy tracks, continuous render and native call boundaries\n",cases,DM_TYPES);
+    printf("PASS: %u exact adapter/DSP blocks, %u types/8 tracks, UI/chords, TYPE transport and range, reset, pitch, SID PRCH, eight heavy tracks, continuous render, drive word and native call boundaries\n",cases,DM_TYPES);
     return 0;
 }

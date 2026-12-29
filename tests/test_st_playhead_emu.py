@@ -1,7 +1,7 @@
 """playhead-st's step sites against the stock sequencer code, in Unicorn.
 
 The stock MAIN image runs its own code at the five places where playhead-st
-mirrors a backwards track's step (mods/playhead-st/seq-direction.s): the two
+mirrors a backwards track's step (mods/seqstep-st/seq-direction.s): the two
 pushes of the step for the trig preparation (4008cf00..cf08, 4008cf14..cf1c),
 the push for a pattern started mid-way (4008c204..c20e), the UI's copy of
 every track's step and last step (4008d166..d1d2, a whole tick's loop) and the
@@ -15,7 +15,7 @@ past the length as it is. Both length modes (the pattern's, the track's).
 Then the sites come out with the last backwards track (stock bytes back), and
 a changed context is refused with nothing written.
 
-The other modes (playhead_step in mods/playhead-st/seq-direction.c), called as
+The other modes (playhead_step in mods/seqstep-st/seq-direction.c), called as
 the stubs call it: pendulum goes 1 .. L .. 2 and again, no end twice; random
 stays in the track and reaches every step; walk moves one step either way,
 around the ends; a count asked again gets the same step, the count before it

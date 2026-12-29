@@ -14,6 +14,7 @@
 #if MD_EFM_CP_STRIDE == 2u
 #define MD_AP_FM 1
 #endif
+#include "../native/md_note.h"
 #include "md-acc.h"
 #ifdef MD_ST_TABLES
 #include "md-tables.h"
@@ -265,6 +266,7 @@ static void cp_build_controls(mdkit_efm_cp *s)
     s->op1_rate=mdkit_pitch_poly(mdkit_cp_pitch,6,md_efm_knob(k[MDKIT_EFM_CP_PTCH]));
 #endif
 
+    s->op1_rate=md_note(s->op1_rate,0x7fffffu);
     s->op1_decay=mdkit_decay_rate(md_efm_knob(k[MDKIT_EFM_CP_DEC]),70u);
     s->mod_rate=mdkit_affine(md_efm_knob(k[MDKIT_EFM_CP_MFRQ]),14u);
     if(s->mod_rate<0x4000u) s->mod_rate=0x4000u;
@@ -549,3 +551,10 @@ const mdkit_voice mdkit_voice_efm_cp = {
     sizeof(mdkit_efm_cp),
     mdkit_efm_cp_init, mdkit_efm_cp_set_control, mdkit_efm_cp_trigger, MD_ST_RENDER(mdkit_efm_cp_render), mdkit_efm_cp_defaults
 };
+
+/* Synfact: the pitch words again, for a pitch that moves (md_note.h) */
+void md_st_efm_cp_retune(void *state)
+{
+    mdkit_efm_cp *s = state;
+    cp_build_controls(s);
+}

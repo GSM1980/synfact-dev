@@ -4,6 +4,7 @@
  * The stock render filter (TwinShot anti-imaging) is deliberately omitted:
  * this is a 48 kHz synth, not a resampled PCM reader. FLTR/AMP/FX follow in OS.
  */
+#include <syntakt/audio-hot.h>
 #include <syntakt/machines.h>
 #include "types.h"
 
@@ -46,6 +47,7 @@ static int dm_track_of(const void *voice)
     uintptr_t offset=(uintptr_t)voice-DM_TRACK_BASE;
     return offset<8u*0x708u && offset%0x708u==0 ? (int)(offset/0x708u) : -1;
 }
+ST_AUDIO_HOT(40,dm_previous_pitch)
 static __attribute__((noinline)) int32_t dm_previous_pitch(const struct dm_track *s,unsigned track)
 {
     unsigned prev=track?track-1:7;
@@ -56,6 +58,7 @@ static __attribute__((noinline)) int32_t dm_previous_pitch(const struct dm_track
     return 48*64+((s->m2p[6]*24)>>8);
 }
 /* DPRO-WAVE's PRCH: the preceding SY MnM track's pitch, or -1 (none) */
+ST_AUDIO_HOT(20,dm_previous_mnm)
 static __attribute__((noinline)) int32_t dm_previous_mnm(unsigned track)
 {
     unsigned prev=track?track-1:7;
@@ -63,6 +66,7 @@ static __attribute__((noinline)) int32_t dm_previous_mnm(unsigned track)
     return voice[0x6f8/4]==DM_SIGNATURE && dm_tracks[prev].loaded?dm_tracks[prev].pitch:-1;
 }
 
+ST_AUDIO_HOT(40,dm_update)
 void dm_update(unsigned pitch,void *voice,const unsigned short *params)
 {
     static const unsigned char slots[8]={0x12,0x13,0x14,0x15,0x16,0x17,0x1a,0x19};
@@ -132,6 +136,7 @@ void dm_update(unsigned pitch,void *voice,const unsigned short *params)
  * 16-bit PCM, as md-st's md_voice_gain and samplers-st's mono gain do: the
  * same ramps, saturation, products and final voice state, under the
  * caller's MACSR. The declick stage runs first and leaves ACC0 clear. */
+ST_AUDIO_HOT(20,dm_gain)
 static __attribute__((noinline)) void dm_gain(const int16_t *pcm,int32_t *out,uint32_t *v)
 {
     if(v[0x34/4])v[0x3d0/4]=0;

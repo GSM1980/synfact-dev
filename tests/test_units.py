@@ -1002,6 +1002,37 @@ def test_optional_machine_composition_keeps_exact_directory_checks():
     else:raise AssertionError('accepted lying machine report')
 
 
+def test_normal_web_catalog_lists_every_smz_eligible_mod():
+    # Every mods/*/mod.json with a top-level "smz" (a machine) or "smz_module"
+    # (a module) key can be built into a bank. js/tools/smz_release.py reads
+    # js/config/syntakt-normal.json to decide what a web release offers; a mod
+    # left out of that list is never built, audited or shown on the site, even
+    # though the native build/test commands in SYNTAKT-BUILD.md and the mod's
+    # own README describe it as available (this is exactly how filter-st went
+    # unnoticed: its mod.json and docs were complete, only the catalog entry
+    # was missing).
+    root = os.path.dirname(HERE)
+    catalog = json.load(open(os.path.join(root, 'js/config/syntakt-normal.json'), encoding='utf-8'))
+    cataloged = {m['id']: m['kind'] for m in catalog['modules']}
+    eligible = {}
+    for name in sorted(os.listdir(os.path.join(root, 'mods'))):
+        mod_json = os.path.join(root, 'mods', name, 'mod.json')
+        if not os.path.isfile(mod_json):
+            continue
+        doc = json.load(open(mod_json, encoding='utf-8-sig'))
+        if 'smz' in doc:
+            eligible[doc['id']] = 'machine'
+        elif 'smz_module' in doc:
+            eligible[doc['id']] = 'module'
+    missing = sorted(set(eligible) - set(cataloged))
+    assert not missing, (
+        'js/config/syntakt-normal.json is missing %s; add each with the path '
+        'and ordering SYNTAKT-BUILD.md documents for it' % missing)
+    wrong_kind = sorted(mid for mid in eligible if mid in cataloged and cataloged[mid] != eligible[mid])
+    assert not wrong_kind, (
+        'js/config/syntakt-normal.json disagrees with mod.json on "kind" for %s' % wrong_kind)
+
+
 def test_os142_bank_allows_only_declared_optional_modules():
     from copy import deepcopy
     from test_st_os142 import check_module_composition
@@ -1066,6 +1097,38 @@ def test_subtype_module_has_only_the_declared_ui_events():
         try:check_subtype_module(r,raw,0,0)
         except AssertionError:pass
         else:raise AssertionError('accepted a selector without its pickers pinned')
+
+
+def test_smz_audio_sram_windows():
+    """audio.windows (SMZ4.md): aligned, inside the AUDIO SRAM, apart; .hot.NN.name sections
+    go in by priority, then link order, each in the first window with room, the rest nowhere."""
+    from types import SimpleNamespace as N
+    from elekloader.sdk.syntakt import smz
+    assert smz.hot_windows([['0x80000200', 16], ['0x80000100', 32]]) == [(0x80000200, 16), (0x80000100, 32)]
+    for bad in ([], [['0x80000104', 32]], [['0x80000100', 30]], [['0x80000100', 0]], [['0x7ffffff0', 32]],
+                [['0x8000fff0', 32]], [['0x80000100', 32], ['0x80000110', 32]]):
+        try:
+            smz.hot_windows(bad)
+        except ValueError:
+            continue
+        raise AssertionError('accepted %r' % (bad,))
+    sec = lambda i, name, size, align=2: N(idx=i, name=name, size=size, align=align)
+    files = {'a': [sec(1, '.text', 99), sec(2, '.hot.20.late', 10), sec(3, '.hot.10.big', 24)],
+             'b': [sec(1, '.hot.10.other', 8), sec(2, '.hot.30.none', 32), sec(3, '.hot.40.wide', 4, 32)]}
+    real = smz.elf.Elf.load
+    smz.elf.Elf.load = lambda path: N(sections=files[path])
+    try:
+        placed = smz.place_hot(['a', 'b'], [(0x80000100, 32), (0x80000200, 16)])
+        assert placed == [[(0, '.hot.10.big'), (1, '.hot.10.other')], [(0, '.hot.20.late')]]
+        files['a'].append(sec(4, '.hot.big', 4))
+        try:
+            smz.place_hot(['a', 'b'], [(0x80000100, 32)])
+        except ValueError as error:
+            assert '.hot.big' in str(error)
+        else:
+            raise AssertionError('accepted a hot section without a priority')
+    finally:
+        smz.elf.Elf.load = real
 
 
 def test_smz_builder_lists_a_shared_module_once():
@@ -1308,7 +1371,12 @@ def test_high_ram_windows_stay_in_the_retired_blob():
     assert v['_UPPER'] < v['_END']
     assert v[''] <= v['_RECORDER'] < v['_RECORDER_END'] <= v['_CORE'] and not v['_RECORDER'] & 0xffff
     assert v['_RECORDER_END'] - v['_RECORDER'] == 2 * 60 * 48000
+    assert v['_RECORDER_END'] <= v['_SEQ128'] and v['_SEQ128'] + 3 * 0x2138c <= v['_CORE']
+    assert v['_SEQ128'] + 3 * 0x2138c <= v['_SEQ128_FILE'] and v['_SEQ128_FILE_END'] - v['_SEQ128_FILE'] == 0xa0000
+    assert v['_SEQ128_FILE_END'] <= v['_SEQ128_MORE'] and v['_SEQ128_MORE'] + 26 * 0xb000 <= v['_CORE']
+    assert 0x40000 + 5 * 0xb000 <= v['_SEQ128_FILE_END'] - v['_SEQ128_FILE']
     assert v['_UPPER'] <= v['_PERFFX'] < v['_PERFFX_TAKE'] < v['_PERFFX_END'] <= v['_END']
+    assert v['_PERFFX_END'] <= v['_SEQ128_SLOTS'] and v['_SEQ128_SLOTS'] + 97 * 0xb000 <= v['_END']
     assert v['_PERFFX_TAKE'] - v['_PERFFX'] == v['_PERFFX_END'] - v['_PERFFX_TAKE'] == 10 * 1024**2
     assert (v['_PERFFX_TAKE'] - v['_PERFFX']) // 8 >= 3 * 4 * 96000  # two bars plus phase at 30 BPM
     sites = {int(s['addr'], 16): s.get('target') for s in

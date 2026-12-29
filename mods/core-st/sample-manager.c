@@ -3,6 +3,7 @@
  * IO and CRC are task-only; the existing mix hook consumes published PCM.
  */
 #include "sample-pool.h"
+#include "hzfs.h"
 #include "machines.h"
 #include "crc.h"
 #include <syntakt/mix.h>
@@ -39,11 +40,44 @@ static u8 *preview_pcm DATA = 0;
 static u8 *preview_scratch DATA = 0;
 static volatile u32 preview_length DATA = 0;
 static volatile u32 preview_loaded DATA = 0;
-static u32 preview_lba DATA = 0;
+static u32 *preview_map DATA = 0;
 static u32 preview_crc DATA = 0, preview_expected_crc DATA = 0;
 static u32 preview_stock DATA = 0;
 static u32 preview_stereo DATA = 0;   /* core 1.8: interleaved L, R (ST_HZ_STEREO) */
 static volatile u32 preview_pos;
+/* Core 2.17.2: the catalogue a preview looks its file up in. core_hzfs_open
+ * reads, checks and sorts both copies (n log n in the number of files), which
+ * made each FUNC+YES slower as the library grew. The newer copy is kept while
+ * the manager is open and used again while both copies' headers read as they
+ * did when they were validated: every commit changes its copy's sequence and
+ * CRC, so any change opens the catalogue again. It is kept only when both
+ * copies were valid, so a copy caught mid-write is never trusted. */
+#define CATALOG_WORDS 12u   /* a copy's first 48 bytes: sequence, count, CRC, length... */
+static u8 *catalog_copy DATA = 0;
+static u32 catalog_heads[2*CATALOG_WORDS];
+static __attribute__((noinline)) void catalog_drop(void){if(catalog_copy)FREE(catalog_copy);catalog_copy=0;}
+/* The newer copy: the kept one if both headers still read the same (one
+ * 512-byte read each), else opened again. Close hz after use: it holds what
+ * an open left that is not kept. */
+static __attribute__((noinline)) const u8 *catalog_index(struct st_hzfs *hz)
+{
+    u32 c,j;const u32 *head=(const u32 *)preview_scratch;
+    hz->copy[0]=hz->copy[1]=0;
+    if(catalog_copy){
+        for(c=0;preview_scratch && c<2;c++){
+            if(MMC_READ((ST_HZ_FIRST+c)*HZ_BLOCK_SECTORS,512,preview_scratch)!=0)break;
+            for(j=0;j<CATALOG_WORDS && head[j]==catalog_heads[c*CATALOG_WORDS+j];j++){}
+            if(j<CATALOG_WORDS)break;
+        }
+        if(c==2)return catalog_copy;
+        catalog_drop();
+    }
+    if(core_hzfs_open(hz,&core_hzfs_native_io)!=1)return 0;
+    if(!hz->copy[0] || !hz->copy[1])return hz->copy[hz->best];
+    for(c=0;c<2;c++)for(j=0;j<CATALOG_WORDS;j++)catalog_heads[c*CATALOG_WORDS+j]=((const u32 *)hz->copy[c])[j];
+    catalog_copy=hz->copy[hz->best];hz->copy[hz->best]=0;
+    return catalog_copy;
+}
 static void service_preview_stop(void){preview_length=0;__asm__ volatile("" ::: "memory");}
 void st_pool_preview_stop(void){service_preview_stop();}
 static s32 preview_fetch(u32 total)
@@ -53,7 +87,7 @@ static s32 preview_fetch(u32 total)
     bytes=2*frames;
     if(preview_stock) {
         if(SLOT_READ(preview_stock-1,preview_scratch,preview_scratch+64,2*loaded,bytes)<0) return -1;
-    } else if(MMC_READ(preview_lba+(2*loaded)/512,(bytes+64+511)&~511u,preview_scratch)!=0) return -1;
+    } else if(core_pool_map_read(preview_map,(2*loaded)/512,(bytes+64+511)&~511u,preview_scratch)!=0) return -1;
     if(!loaded && (service_be32(preview_scratch)!=0x53414D50u || service_be32(preview_scratch+8)!=total)) return -1;
     crc=preview_stock?0:crc_update(preview_crc,preview_scratch+(loaded?64:0),bytes+(loaded?0:64));
     if(!preview_stock && loaded+frames==total && ~crc!=preview_expected_crc) return -2;
@@ -67,19 +101,23 @@ static s32 preview_fetch(u32 total)
 
 s32 manager_preview(u32 code)
 {
-    const u8 *e=0;u8 saved[64];struct st_hzfs hz; u8 *fs; u32 frames=0,i; s32 result;
+    const u8 *e=0,*index;u8 saved[64];struct st_hzfs hz; u8 *fs; u32 frames=0,i; s32 result;
     service_preview_stop();
-    preview_stock=0;preview_stereo=0;
+    preview_stock=0;preview_stereo=0;if(preview_map){core_hzfs_native_io.free(preview_map);preview_map=0;}
     if(code>=1 && code<=STOCK_SLOTS) {
         fs=MMCFS();if(fs) frames=service_be32(fs+0x12E3C+(code-1)*24);
         if(frames>0x3FFE0u) frames=0;
         preview_stock=code;
-    } else if((code&HZ_FLAG) && core_hzfs_open(&hz,&core_hzfs_native_io)==1) {
-        u32 n=service_be32(hz.copy[hz.best]+12),k,j;
-        for(k=0;k<n;k++){
-            const u8 *row=hz.copy[hz.best]+ST_HZ_ENTRIES+64*k;
-            if(service_be32(row)==(code&~HZ_FLAG)){for(j=0;j<64;j++)saved[j]=row[j];e=saved;frames=service_be32(e+16);
-                preview_stereo=(service_be32(e+28)&ST_HZ_STEREO) && !(frames&1);break;}
+    } else if(code&HZ_FLAG) {
+        index=catalog_index(&hz);
+        if(index){
+            u32 n=service_be32(index+12),k,j;
+            for(k=0;k<n;k++){
+                const u8 *row=index+ST_HZ_ENTRIES+64*k;
+                if(service_be32(row)==(code&~HZ_FLAG)){for(j=0;j<64;j++)saved[j]=row[j];e=saved;frames=service_be32(e+16);
+                    preview_stereo=(service_be32(e+28)&ST_HZ_STEREO) && !(frames&1);
+                    if(!(preview_map=core_hzfs_map(&core_hzfs_native_io,index,k)))frames=0;break;}
+            }
         }
         core_hzfs_close(&hz);
     }
@@ -94,7 +132,7 @@ s32 manager_preview(u32 code)
         preview_scratch=MALLOC(0x10200);
         if(!service_heap_ok(preview_scratch)) { preview_scratch=0;return -2; }
     }
-    preview_pos=0;preview_loaded=0;preview_lba=e?service_be32(e+4)*HZ_BLOCK_SECTORS:0;
+    preview_pos=0;preview_loaded=0;
     preview_crc=0;preview_expected_crc=e?service_be32(e+20):0;
     for(i=0;i<2 && preview_loaded<frames;i++) {
         result=preview_fetch(frames);
@@ -151,7 +189,7 @@ void st_pool_preview_mix(void)
 
 void manager_preview_release(void)
 {
-    service_preview_stop();
+    service_preview_stop();catalog_drop();if(preview_map){core_hzfs_native_io.free(preview_map);preview_map=0;}
     if(preview_pcm)FREE(preview_pcm);if(preview_scratch)FREE(preview_scratch);
     preview_pcm=preview_scratch=0;
 }

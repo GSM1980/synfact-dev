@@ -1,7 +1,11 @@
-"""Portable HZFS v1/v2 metadata codec. No IO, MIDI or device side effects.
+"""Portable HZFS v1/v2/v3 metadata codec. No IO, MIDI or device side effects.
 
 V2 retains every 64-byte sample record and appends n u32 folder IDs then
 f 48-byte folder records (id,parent,32-byte UTF-8 name,8 reserved zero bytes).
+V3 (draft, mods/core-st/HZFS.md "Catalogue version 3") counts space in 4 KiB
+units from the card start: an entry's first/blocks are its first run, and r
+12-byte extra runs (id,first,units) follow the folder records, grouped by file
+in entry order. A file has at most 64 runs.
 """
 import struct
 import zlib
@@ -14,13 +18,27 @@ MAX_FOLDERS=1024
 MAX_DEPTH=16
 MAX_ENTRIES=(WINDOW-ENTRIES_OFF)//ENTRY
 DATA_FIRST_K=0x602
+UNIT=0x1000                         # version 3
+UNITS_PER_WINDOW=WINDOW//UNIT       # 128: a v1/v2 window is 128 units
+DATA_FIRST_UNIT=DATA_FIRST_K*UNITS_PER_WINDOW
+MAX_UNITS=0x100000                  # byte addressing stays below 4 GiB
+RUN=12
+RUNS_OFF=0x30
+MAX_RUNS=64                         # the entry's run and 63 extra
+WAVE_RECORD=1024                    # kept after the body for the WAV1 record
+ID_MISSING=0x7fff                   # the pool's MISSING code: never a file id
+
+def units_bounds(nbytes):
+    """Version 3: (fewest, most) units a body of nbytes may take."""
+    return -(-nbytes//UNIT),-(-(nbytes+WAVE_RECORD)//UNIT)
 
 def crc(raw):return zlib.crc32(raw,0xffffffff)&0xffffffff
 
-def logical_length(version,count,folders=0):
-    if version not in (1,2) or not 0<=count<=MAX_ENTRIES or not 0<=folders<=MAX_FOLDERS:
+def logical_length(version,count,folders=0,runs=0):
+    if (version not in (1,2,3) or not 0<=count<=MAX_ENTRIES or not 0<=folders<=MAX_FOLDERS
+            or runs<0 or (version!=3 and runs)):
         raise ValueError('Unsupported or oversized sample catalogue')
-    size=ENTRIES_OFF+count*64+(count*4+folders*FOLDER_BYTES if version==2 else 0)
+    size=ENTRIES_OFF+count*64+(count*4+folders*FOLDER_BYTES if version>=2 else 0)+RUN*runs
     if size>WINDOW or (version==1 and folders):raise ValueError('Sample catalogue full')
     return size
 
@@ -33,21 +51,37 @@ class Index:
         self.entries=[] if entries is None else entries
         self.slot_map=[0]*64 if slot_map is None else slot_map
         self.version=version;self.folders=[] if folders is None else folders;self.next_folder=next_folder
+    # Version 3 counts `windows` (header +18), `first` and `blocks` in units.
+    @property
+    def unit(self):return UNIT if self.version==3 else WINDOW
+    @property
+    def data_first(self):return DATA_FIRST_UNIT if self.version==3 else DATA_FIRST_K
+    @property
+    def has_folders(self):return self.version>=2
+    def extents(self,e):
+        """A file's runs, (first, length) in this version's unit, in data order."""
+        return [(e['first'],e['blocks'])]+[tuple(r) for r in e.get('runs',())]
+    def run_count(self):return sum(len(e.get('runs',())) for e in self.entries)
     def pack(self):
-        n,f=len(self.entries),len(self.folders)
-        raw=bytearray(logical_length(self.version,n,f))
-        struct.pack_into('>9I',raw,4,self.version,self.seq,n,WINDOW,DATA_FIRST_K,self.windows,self.next_id,0,len(raw))
+        n,f,r=len(self.entries),len(self.folders),self.run_count()
+        raw=bytearray(logical_length(self.version,n,f,r))
+        struct.pack_into('>9I',raw,4,self.version,self.seq,n,self.unit,self.data_first,self.windows,self.next_id,0,len(raw))
         struct.pack_into('>64I',raw,64,*self.slot_map)
-        if self.version==2:struct.pack_into('>2I',raw,40,f,self.next_folder)
+        if self.has_folders:struct.pack_into('>2I',raw,40,f,self.next_folder)
+        if self.version==3:struct.pack_into('>I',raw,RUNS_OFF,r)
         for i,e in enumerate(self.entries):
             name=e['name'].encode('utf-8')
             if not 1<=len(name)<=32 or b'\0' in name:raise ValueError('Sample name must use 1..32 UTF-8 bytes')
             struct.pack_into('>8I32s',raw,ENTRIES_OFF+64*i,*[e[k] for k in ('id','first','blocks','bytes','frames','crc','created','flags')],name)
-            if self.version==2:struct.pack_into('>I',raw,ENTRIES_OFF+64*n+4*i,e.get('folder',0))
-        if self.version==2:
+            if self.has_folders:struct.pack_into('>I',raw,ENTRIES_OFF+64*n+4*i,e.get('folder',0))
+        if self.has_folders:
             for i,d in enumerate(self.folders):
                 if not name_ok(d['name']):raise ValueError('Invalid folder name')
                 struct.pack_into('>2I32s',raw,ENTRIES_OFF+68*n+48*i,d['id'],d['parent'],d['name'].encode('utf-8'))
+        at=ENTRIES_OFF+68*n+48*f
+        for e in self.entries:
+            for first,length in e.get('runs',()):
+                struct.pack_into('>3I',raw,at,e['id'],first,length);at+=RUN
         raw[:4]=b'HZFS';struct.pack_into('>I',raw,32,crc(raw))
         return bytes(raw)
     @classmethod
@@ -55,24 +89,35 @@ class Index:
         try:
             if len(raw)<ENTRIES_OFF or raw[:4]!=b'HZFS':return None
             version,seq,n,block,first,windows,next_id,check,size=struct.unpack_from('>9I',raw,4)
-            f,next_folder=struct.unpack_from('>2I',raw,40) if version==2 else (0,1)
-            if block!=WINDOW or first!=DATA_FIRST_K or size!=logical_length(version,n,f) or size>len(raw):return None
+            f,next_folder=struct.unpack_from('>2I',raw,40) if version>=2 else (0,1)
+            r=struct.unpack_from('>I',raw,RUNS_OFF)[0] if version==3 else 0
+            unit,data=(UNIT,DATA_FIRST_UNIT) if version==3 else (WINDOW,DATA_FIRST_K)
+            if block!=unit or first!=data or size!=logical_length(version,n,f,r) or size>len(raw):return None
+            if version==3 and any(raw[RUNS_OFF+4:0x40]):return None
             if crc(raw[:32]+bytes(4)+raw[36:size])!=check:return None
             entries=[];folders=[]
             for i in range(n):
                 words=struct.unpack_from('>8I32s',raw,ENTRIES_OFF+64*i)
                 e=dict(zip(('id','first','blocks','bytes','frames','crc','created','flags'),words[:8]))
                 e['name']=words[8].split(b'\0')[0].decode('utf-8')
-                if version==2:e['folder']=struct.unpack_from('>I',raw,ENTRIES_OFF+64*n+4*i)[0]
+                if version>=2:e['folder']=struct.unpack_from('>I',raw,ENTRIES_OFF+64*n+4*i)[0]
+                if version==3:e['runs']=[]
                 entries.append(e)
             for i in range(f):
                 at=ENTRIES_OFF+68*n+48*i
                 ident,parent,name=struct.unpack_from('>2I32s',raw,at)
                 if any(raw[at+40:at+48]):return None
                 folders.append(dict(id=ident,parent=parent,name=name.split(b'\0')[0].decode('utf-8')))
+            # Extra runs: grouped by file, the groups in entry order.
+            at,k=ENTRIES_OFF+68*n+48*f,0
+            for _ in range(r):
+                ident,start,length=struct.unpack_from('>3I',raw,at);at+=RUN
+                while k<n and entries[k]['id']!=ident:k+=1
+                if k==n:return None
+                entries[k]['runs'].append([start,length])
             return cls(seq,windows,next_id,entries,list(struct.unpack_from('>64I',raw,64)),version=version,folders=folders,next_folder=next_folder)
         except (ValueError,UnicodeError,struct.error,OverflowError):return None
-    def used(self):return [(e['first'],e['first']+e['blocks']) for e in self.entries]
+    def used(self):return [(lo,lo+length) for e in self.entries for lo,length in self.extents(e)]
     def find(self,key):
         key=str(key)
         # Numeric IDs are unambiguous even with same leaf names in folders.
@@ -93,7 +138,7 @@ class Index:
     def sample_path(self,e):return '/'.join(filter(None,(self.path(e.get('folder',0)),e['name'])))
     def metadata_problems(self):
         errors=[]
-        try:logical_length(self.version,len(self.entries),len(self.folders))
+        try:logical_length(self.version,len(self.entries),len(self.folders),self.run_count())
         except ValueError as exc:errors.append(str(exc))
         if self.version==1:
             if self.folders or any(e.get('folder',0) for e in self.entries):errors.append('Folders require catalogue v2')
@@ -112,12 +157,12 @@ class Index:
             except ValueError as exc:errors.append(str(exc))
         return errors
     def mkdir(self,name,parent=0):
-        if self.version!=2:raise ValueError('Enable folders first (requires new firmware)')
+        if not self.has_folders:raise ValueError('Enable folders first (requires new firmware)')
         self.folder(parent)
         if not name_ok(name) or any(d['parent']==parent and d['name']==name for d in self.folders):raise ValueError('Invalid or duplicate folder name')
         if len(self.folders)>=MAX_FOLDERS or self.next_folder>=32767:raise ValueError('Folder limit reached')
         if len(self.path(parent).split('/'))>=MAX_DEPTH and parent:raise ValueError('Folder depth limit')
-        logical_length(2,len(self.entries),len(self.folders)+1)
+        logical_length(self.version,len(self.entries),len(self.folders)+1,self.run_count())
         ident=self.next_folder;self.next_folder+=1;self.folders.append(dict(id=ident,parent=parent,name=name));return ident
     def change_folder(self,ident,*,name=None,parent=None):
         if not ident:raise ValueError('Cannot change root')
@@ -131,7 +176,7 @@ class Index:
         if not ident or any(d['parent']==ident for d in self.folders) or any(e.get('folder',0)==ident for e in self.entries):raise ValueError('Only empty folders can be removed')
         self.folders=[d for d in self.folders if d['id']!=ident]
     def move_samples(self,ids,folder):
-        if self.version!=2:raise ValueError('Enable folders first')
+        if not self.has_folders:raise ValueError('Enable folders first')
         self.folder(folder);chosen=[self.find(str(i)) for i in ids]
         names=[e['name'] for e in chosen]
         if len(names)!=len(set(names)) or any(e not in chosen and e.get('folder',0)==folder and e['name'] in names for e in self.entries):raise ValueError('Duplicate sample name in destination')
@@ -145,11 +190,25 @@ def enable_folders(store,backup,*,firmware_confirmed=False):
     verify v2 in BOTH windows so old writers cannot silently use a stale v1.
     A power loss can leave a mixed pair; re-running completes it. No PCM IO.
     """
-    import hashlib,json,copy,os
-    from pathlib import Path
+    import copy
     if not firmware_confirmed:raise ValueError('Install folder-capable core 0.13+ before enabling folders')
     current,copies=store.current()
+    if current.version==3:return current          # version 3 has folders
     if current.version==2 and all(c and c.version==2 for c in copies):return current
+    backup_metadata(copies,backup,'HZFS metadata before folders')
+    new=copy.deepcopy(current);new.version=2
+    if new.metadata_problems():raise ValueError('Catalogue cannot migrate safely')
+    new.pack() # Capacity/encoding check before the first write.
+    for _ in range(2):
+        store.commit(new,copies)
+        new,copies=store.current()
+    if not all(c and c.version==2 for c in copies):raise IOError('Incomplete folder migration; run it again')
+    return new
+
+def backup_metadata(copies,backup,kind):
+    """Both validated catalogue copies into a new absolute folder, verified."""
+    import hashlib,json,os
+    from pathlib import Path
     target=Path(backup).expanduser()
     if not target.is_absolute():raise ValueError('Backup folder must be an absolute path')
     target.mkdir(parents=True,exist_ok=False)
@@ -161,12 +220,42 @@ def enable_folders(store,backup,*,firmware_confirmed=False):
                 output.write(raw);output.flush();os.fsync(output.fileno())
             if (target/name).read_bytes()!=raw:raise IOError('Backup verification failed')
             records.append(dict(file=name,sha256=hashlib.sha256(raw).hexdigest()))
-    (target/'manifest.json').write_text(json.dumps(dict(kind='HZFS metadata before folders',files=records),indent=2)+'\n')
-    new=copy.deepcopy(current);new.version=2
-    if new.metadata_problems():raise ValueError('Catalogue cannot migrate safely')
-    new.pack() # Capacity/encoding check before the first write.
+    (target/'manifest.json').write_text(json.dumps(dict(kind=kind,files=records),indent=2)+'\n')
+
+
+def to_units(index,units):
+    """A version 1/2 catalogue as version 3, every file where it is (a window
+    is 128 units), keeping at most the units its body and WAV1 record need.
+    Ids, CRCs, names, folders and the association map are kept."""
+    import copy
+    if index.version==3:raise ValueError('Catalogue is already version 3')
+    if not DATA_FIRST_UNIT<units<=MAX_UNITS:raise ValueError('Invalid card size in units')
+    new=copy.deepcopy(index);new.version=3;new.windows=units;new.next_id=min(index.next_id,ID_MISSING)
+    for e in new.entries:
+        e['first']*=UNITS_PER_WINDOW
+        e['blocks']=min(e['blocks']*UNITS_PER_WINDOW,units_bounds(e['bytes'])[1])
+        e['runs']=[];e.setdefault('folder',0)
+    return new
+
+
+def enable_units(store,backup,*,firmware_confirmed=False):
+    """Explicit, resumable v1/v2 -> v3 metadata-only migration. Never automatic.
+
+    Saves both validated copies first, then publishes and verifies version 3
+    in BOTH windows. No sample data moves; the rest of every old window
+    becomes free. A cut leaves a mixed pair; running it again completes it.
+    """
+    if not firmware_confirmed:raise ValueError('Install a core that reads catalogue version 3 first')
+    current,copies=store.current()
+    if all(c and c.version==3 for c in copies):return current
+    if current.version!=3:
+        backup_metadata(copies,backup,'HZFS metadata before version 3')
+        new=to_units(current,store.units())
+        new.pack()   # Capacity/encoding check before the first write.
+    else:new=current
     for _ in range(2):
+        if all(c and c.version==3 for c in copies):break
         store.commit(new,copies)
         new,copies=store.current()
-    if not all(c and c.version==2 for c in copies):raise IOError('Incomplete folder migration; run it again')
+    if not all(c and c.version==3 for c in copies):raise IOError('Incomplete migration to version 3; run it again')
     return new

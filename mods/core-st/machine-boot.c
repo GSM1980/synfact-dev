@@ -135,7 +135,7 @@ preflight:
     if(again.nmods && !core_modules_bind((void *)(file+again.image+again.modules),again.nmods)){
         core_machine_active=0;retained=file;fw_free(guard);return;}
     retained=file;core_bank_info=again.info==CORE_SMZ_NONE?0:file+again.image+again.info;
-    core_machine_pages=again.count?(again.audio_bytes+2047)>>11:0;
+    core_machine_pages=again.audio_bytes>16+CORE_SMZ_EXT_STATE?(again.audio_bytes+2047)>>11:0;
     core_machine_status=0;
     if(trial){core_machine_trial=1;core_machine_trial_slot=chosen.slot;
               core_machine_trial_sequence=chosen.sequence;}

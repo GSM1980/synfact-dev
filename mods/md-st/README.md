@@ -1,5 +1,147 @@
 # MD MACHINEDRUM for Syntakt (prototype)
 
+## The same sound for less AUDIO CPU (0.5.1)
+
+The loops that cost most are rewritten; every voice plays the same words as 0.5.0.
+`tests/test_md_st_same.py` compares the two, one track a voice, in analog-emu.
+
+| voices | change | instructions a block, one track |
+|---|---|---|
+| TRX-RS | its filter's two accumulators are the EMAC's own | -27 % |
+| TRX-CP, MA, CB, CH, OH, CY, CL, SD | the shared filters in assembly (`audio/native/trx-kernels.c`) | -12 to -2 % |
+| EFM-CY | its operator loop in assembly | -6 % |
+| PI-RC, CC, HH | the coupling's tap loop | -4 % |
+
+The other 17 voices run the code they had. Estimated for eight equal tracks in the full
+bank (analog-emu's words and cache misses; the model is up to 6 points off): TRX-RS -10
+points of AUDIO, MA -7, CP -6, CY -5, CB and OH -4, EFM-CY -4, CH -3, CL -2. A voice whose
+code did not change moves by up to 4 points either way with where the bank puts it, so
+the 1 to 3 points of the PI metals are within that. On a unit (System info's A / APK), between an earlier
+bank and one with 0.5.1 and [Chain fast](../chain-fast-st/README.md), whose part is in the
+difference: eight TRX-RS 56 / 70 to 44 / 57.
+
+## The note tunes the voices (0.5.0)
+
+Until 0.4.3 `md_update` ignored its pitch, as the Machinedrum has no notes: only PTCH
+tuned a voice. Trig NOTE, KEYBOARD mode, MIDI notes, ARP, POLY, Microtune and the pitch
+of Performance FX reach a machine through that argument, so none moved an MD voice.
+
+Now **C4 is the voice as its PTCH knob has it**, word for word as in 0.4.3, and another
+note moves it from there by the interval, also while it sounds. A pattern whose MD trigs
+are not on C4 sounds different from 0.4.3.
+
+- **How.** Each voice's oscillator steps are multiplied by 2^((pitch - 60) / 12) where
+  the voice makes them from its knobs (`audio/native/md_note.h`; the edits are in
+  `tools/md_port.py`, `NOTE`). `md.c` has them made again only when the pitch moves.
+- **What follows.** The 24 voices with PTCH. A second oscillator with a knob of its own
+  follows too (TRX-CL's TUNE, EFM-RS's SPTC). A TRX voice's sweep (RAMP, BUMP) keeps its
+  size in Hz, as when PTCH is turned, and so do fixed filters (TRX-CB, TRX-RS).
+- **What does not.** TRX-CP, CH, OH, CY, MA and PI-MA have no PTCH.
+- **Limits.** PI-RC, CC and HH are delay lines: they move only as far as PTCH does, an
+  octave each way from 64. The other PI voices stop at PTCH 127's end of the range
+  (an octave over 64), and a low PTCH with a low note is only near the interval.
+- **Cost** (analog-emu, one track, instructions a block): about 28 more with a held
+  pitch, any note. With the pitch moving every block 50 to 350 more for most voices,
+  about 700 for EFM-BD and PI-MT and 1,160 for PI-RS, the most.
+
+`tests/md_st_note.c` checks it. **Not checked on a unit.**
+
+## The voice list's encoder takes 8 steps a voice (0.4.3)
+
+Until 0.4.2 the voice list moved one voice for every encoder event, whatever its
+size (`stp_enc_global` in the shared `<syntakt/subtype-picker.h>` used the sign
+of the event's delta), which the owner found too fast on the unit. Since 0.4.3 an
+encoder moves the cursor one voice per 8 raw encoder steps, counted as the
+samplers count their discrete choices (`mods/samplers-st/input.c`): the event's
+signed step count, without acceleration and whether or not the encoder is
+pressed. An event counts its whole distance; a reversal, and opening the list,
+drop the partial voice. UP/DOWN and FUNC+UP/DOWN are unchanged. SY MnM's list is
+the same code (SY MnM 0.9.2).
+
+**Not checked on a unit:** the feel of 8 steps a voice. `STP_ENC_STEPS` in
+`subtype-picker.h` (default 8) is the one number to tune there.
+`tests/md_st_picker_check.c` checks the steps, the whole-distance event and both
+resets; it fails on 0.4.2.
+
+## TRX and PI without high artifacts, TRX-MA and PI-ML's partials (0.4.2)
+
+A/B recordings against a Machinedrum (2026-12-21) found high artifacts on
+TRX-BD, SD, XT, XC and B2, and a thinner TRX-MA. Below 3 kHz the voices matched
+the Machinedrum within tenths of a dB; mdkit's own renders were clean.
+
+- **The TRX output stage** (`md_trx_linear_out`, `audio/md.c`) resamples, halves
+  the level and removes DC in one loop. Since 0.4 its DC blocker moved once a
+  32-sample block, so the correction it subtracted was a 1.5 kHz staircase that
+  followed the signal: lines at 1.5, 3, 4.5 kHz ... ± the voice's pitch, about
+  44 dB under it, heard on the low sine voices. The blocker now follows every
+  sample, with the stock filter's coefficient (twice 0x000ab845 a sample): those
+  lines fall from -50 to -123 dB in analog-emu, for about 70 instructions a block
+  per TRX track. `tests/test_md_st.py` checks it (`tests/md_st_trx_out_bench.c`).
+- **TRX-MA's room branch** used a shortened EMAC filter since 0.4 (V23-P), 25 dB
+  low below 1 kHz. It now runs mdkit's filter, as the C build always did, its
+  output mdkit's: about 430 more instructions a block on MA tracks only.
+
+On the unit (2026-12-21) the TRX voices sound like the Machinedrum's recordings, and
+eight TRX-MA tracks, the heaviest change, run at 80 % CPU A.
+
+TRX-SD still has less top above 11 kHz than the Machinedrum: mdkit's model does
+too, so the port is not the cause.
+
+The same recordings of the nine PI voices (2026-12-21), with analog-emu's captures
+of the voices as built (they match the unit's recordings band by band), gave:
+
+- **The PI voices' DC blocker** (`md_voice_filter_highpass`, `md_voice_filter_gain`)
+  moved once in eight samples: lines at 6 kHz ± the voice's partials, about 60 dB
+  under it on the unit. It now follows every sample, as TRX's does (about 40 more
+  instructions a block per PI track but PI-MA, which keeps the stock filter).
+  `tests/test_md_st.py` checks both functions.
+- **PI-BD, MT and ML** run their bodies at a quarter of 44.1 kHz. md_render drew
+  straight lines between those words at 11,025 Hz, and PI-BD sharpened them
+  (`MD_PI_AIR`'s edge): images at 11,025 Hz ± the partials, 15 to 35 dB above
+  mdkit's top, the hiss the recordings have. Each word now gets a midpoint from the
+  four around it, (-1, 9, 9, -1) / 16, and the three voices give words at 22,050 Hz
+  (`native/pi_quarter_out.h`, MT and ML moved from `MD_RATE_QUARTER` to
+  `MD_RATE_HALF`): those images fall 20 to 40 dB, under mdkit's own top; the voice
+  is one quarter-rate word (91 µs) later. PI-BD costs what it did, PI-MT about 350
+  more instructions a block.
+- **PI-ML** left out modes 2 and 4 (`PI_STRUCT`); at its load values one of them is
+  its loudest partial (743 Hz), so it sounded off pitch. It keeps all eight now,
+  and loads with DEC 64, the Machinedrum's value (it was 54). PI-ML costs about
+  570 more instructions a block with the output above.
+
+- **PI-RC, CC and HH's lines** (`native/pi_metal_half.c`): each of the four coupling
+  lines (63, 54, 44 and 33 samples at the load values) reads through a one-pole that
+  adds a sample; at half rate it adds two, and D / 2 was rounded down: the lines were
+  1 to 2 samples long and the partials 3 to 6 % low, heard as off pitch. A line is
+  now D / 2 rounded toward zero (odd lines exact, even ones a sample long), at no
+  cost. Several partials land on the Machinedrum's; others, from what the half-rate
+  form leaves out, do not.
+
+Not changed, each with its reason:
+- **PI-SD, RS, RC, CC and HH** run the whole voice at 22,050 Hz (`MD_PI_HALF`), so
+  they have nothing above 11 kHz and less from 7 kHz: duller than the Machinedrum,
+  and RC, CC and HH keep partials of their own. At 44.1 kHz they match it
+  (analog-emu), but cost about 9,600 (SD) and 12,300 (RC, CC, HH) more instructions
+  a block per track, several times what they cost now.
+- **PI-MA** is mdkit's word for word; mdkit's model is the one that differs from
+  the Machinedrum (more low end), so the port is not the cause.
+- **PI-BD, MT and ML** keep their quarter-rate bodies: what they lose above 5 kHz
+  needs a body at twice the rate.
+
+The spectrum test (`tests/md_st_voice_spectrum.c`) changed with them, on the user's
+decision (2026-12-21):
+- **PI-BD, MT and ML**: their 10 kHz band, which 0.4.1's images filled near mdkit's
+  level, is now empty, 20 to 32 dB under mdkit's. From 5.5 kHz up (`ONE_SIDED` in
+  `tests/test_md_st.py`) a band may be quieter than mdkit's but not more than 2 dB
+  louder, mdkit's counted as at least 30 dB under its top band; below, the two-sided
+  limits stay. Over the 60 cases 0.4.2 goes 0, 0 and 1.25 dB over mdkit there, 0.4.1
+  12.2, 2.6 and 9.2 dB. A negative control renders PI-ML with 0.4.1's straight lines
+  between quarter-rate words (`-DQUARTER_LINEAR`, 7.7 dB over) and must be refused.
+- **PI-RC, CC and HH**: the lines above move the bands mdkit's broad sweep measures:
+  worst band 19.0 to 20.4 dB (RC), 20.9 to 22.6 (CC), level 3.30 to 3.52 dB (HH);
+  medians 11.6 to 10.2, 9.3 to 9.4, 15.7 to 16.0 dB. The limits are now 20.5 and
+  22.7 dB, HH's level 3.6 dB.
+
 ## The native drive stays dry (0.4.1)
 
 A machine's control 6 is stored in Sound word `1a`, which the stock AUDIO
@@ -89,8 +231,9 @@ against mdkit stays under -85 dBFS.
 | 28 | PI-CC | PTCH DEC HARD RING AG AU BR GRAB |
 | 29 | PI-HH | PTCH DEC CLSN RING AG AU BR CLOS |
 
-The labels are mdkit's. The user has measured the TRX and EFM voices on a unit (banks
-0.6 to 0.13); the PI voices after PI-SD and EFM-BD have not run there yet.
+The labels are mdkit's. The user measured the TRX and EFM voices on a unit (banks
+0.6 to 0.13); the PI voices after PI-SD and EFM-BD had not run there by then. Later
+unit results are under "Not done" below and in [WORK.md](WORK.md).
 
 ## Credits
 
@@ -111,11 +254,12 @@ publishes them.
 
 - **The voice list.** Double-tap SYN for the machine selector; YES on MD MACHINEDRUM
   shows the list of the 30 voices ("CHOOSE A TYPE") over it, on the voice the track has:
-  any encoder or UP/DOWN moves the cursor (FUNC+UP/DOWN: a page), **YES** loads MD
-  MACHINEDRUM with that voice (a track with a voice or without), **NO** goes back to the
-  machine list (another NO closes it, as always). This is the shared subtype picker
-  (`<syntakt/subtype-picker.h>`, [docs/SUBTYPE-PICKER.md](../../docs/SUBTYPE-PICKER.md)),
-  SY MnM's too. Every MD subtype is selectable on each digital track.
+  an encoder moves the cursor one voice per 8 raw steps, UP/DOWN one voice (FUNC+UP/DOWN:
+  a page), **YES** loads MD MACHINEDRUM with that voice (a track with a voice or without),
+  **NO** goes back to the machine list (another NO closes it, as always). This is the
+  shared subtype picker (`<syntakt/subtype-picker.h>`,
+  [docs/SUBTYPE-PICKER.md](../../docs/SUBTYPE-PICKER.md)), SY MnM's too. Every MD
+  subtype is selectable on each digital track.
 - **The voice's name.** Arriving at an MD track's SYN page (from another page,
   another track or the machine selector), or loading a voice, shows the voice's
   name in a box in the middle of the screen for about a second (the picker's).
@@ -146,6 +290,9 @@ during testing. The historical voice weights and hardware readings are in [WORK.
   as in mdkit), and a note plays its knobs as they are from its first block, as the
   Machinedrum's sequencer gives a p-lock, or a Sound lock that brings another voice
   (`md_snap`).
+- **The note tunes the voice from its PTCH (0.5.0).** C4 is the voice as PTCH has it;
+  see [the section above](#the-note-tunes-the-voices-050). The stock TwinShot update
+  still gets a fixed C4 (`60 << 16`): its reader is off.
 - **44.1 kHz.** Each voice runs at the Machinedrum's rate, block by block, and
   the track resamples to 48 kHz. Full-rate voices use Hermite or linear
   interpolation depending on the voice. The reduced-rate paths interpolate
@@ -264,7 +411,7 @@ computations (`MD_ST_APPROX` in `audio/voices/md-native.h`; `APPROX` in
   quarter as it is (as `sine`). Each phase is off by under 2^-31 of a turn a sample.
 - `struct` (`MD_AP_STRUCT`, every PI voice but PI-MA; `PI_STRUCT` in `md_port.py`): the
   PI voices' structural forms. Each leaves out the modes that weigh least on its sound
-  (`MD_PI_SKIP_MODES`: PI-ML modes 2 and 4; PI-SD and RS modes 4, 6 and 7; PI-MT 2 and 4
+  (`MD_PI_SKIP_MODES`: PI-SD and RS modes 4, 6 and 7; PI-MT 2 and 4
   to 7; PI-BD 2 to 7). PI-SD, RS, MT and BD run their three delay lines at half rate
   (`pi_delays.c`, `pi_mt_block.c`, `pi_bd_block.c`); PI-SD and RS limit their bus of modes
   once, after the last mode, and keep the noise filter in one word (`pi_modes.c`); PI-BD's excitation,
@@ -372,6 +519,8 @@ beside `md-native.h` in a copy of the folder.
 
 - **On a unit**: the voices play and their CPU A was read (banks 0.37 to 0.40, below); not
   yet read there: PI-CC and HH at half rate (bank 0.42; PI-RC, which they share their code with, was).
+- **The voice list's encoder (0.4.3)**: 8 raw steps a voice is not checked on a unit;
+  `STP_ENC_STEPS` in `subtype-picker.h` is the number to change.
 - **The PI voices' cost** (CPU A over all tracks TwinShot, 37 %, one track MD; bank 0.38 read on
   the unit, the rest from the cache model fitted to those readings): TRX-XT 7 points, PI-MA 7,
   TRX-BD and EFM-CP 10, PI-ML ~14, PI-BD ~15, PI-MT ~17, and at half rate (bank 0.42) PI-SD and
@@ -380,7 +529,10 @@ beside `md-native.h` in a copy of the folder.
   break-up). The meter is a mean over a second, not the dearest block. PI-RC, CC and HH keep the
   1,024 words of DSP delay memory they use, not the 65,536 mdkit gives them (WORK.md).
   The 30 voices fill the AUDIO reserve to 3.7 KB (bank 0.17).
-- **EFM-BD on a unit**: not heard yet. GND-SN, GND-NS, GND-IM and TRX-S2 are not in mdkit.
+- **EFM-BD on a unit**: played in a kit with the other seven EFM types on the unit
+  (V32-A; the user confirmed that all eight fit together, WORK.md, "EFM synthesis
+  rate after V31-C"). Not recorded: EFM-BD heard on its own, and a hardware CPU figure
+  for that run. GND-SN, GND-NS, GND-IM and TRX-S2 are not in mdkit.
 - **TYPE's order** is fixed at the first release (a saved Sound keeps its number);
   until then it is the recipe's order.
 - **Native blocks for the voices that come after these three**; PI-SD stays the

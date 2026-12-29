@@ -19,6 +19,7 @@ Needs the m68k compiler on PATH (docs/SYNTAKT-BUILD.md). Without cfbench or
 the compiler it prints SKIPPED and exits 2. No device access.
 """
 import argparse
+import json
 import os
 import re
 import shutil
@@ -42,7 +43,7 @@ def skipped(why):
     sys.exit(2)
 
 
-def build(work, audio, source):
+def build(work, audio, source, chain_fast=False):
     prefix = os.environ.get('ELEKLOADER_CROSS', DEVICE.toolchain['prefix'])
     if not shutil.which(prefix + 'gcc'):
         skipped('no %sgcc on PATH (docs/SYNTAKT-BUILD.md)' % prefix)
@@ -53,15 +54,23 @@ def build(work, audio, source):
                     '-I', str(ROOT / 'elekloader/sdk/include'), '-c', str(ROOT / source),
                     '-o', str(obj)], check=True)
     script = work / 'check.ld'
-    script.write_text('SECTIONS { .image 0x%x : { *(.text*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
+    script.write_text('SECTIONS { .image 0x%x : { *(.text* .hot*) *(.rodata*) *(.data*) BYTE(0) . = ALIGN(4); '
                       '*(.bss*) *(COMMON) . = ALIGN(4); } /DISCARD/ : { *(.comment) *(.note*) *(.gnu.attributes) } }\n'
                       % HARNESS)
     exe = work / 'check.elf'
     objects=[str(obj)]
-    if Path(source).name in ('st_stereo_natives_check.c',):
-        src=ROOT/'mods/samplers-st/stereo/multimode.s';target=work/'multimode.s.o'
-        subprocess.run([prefix+'as',*DEVICE.toolchain['asflags'],str(src),'-o',str(target)],check=True)
-        objects.append(str(target))
+    if Path(source).name in ('st_stereo_natives_check.c','st_sampler_pcm_check.c'):
+        for name in ('stereo/multimode.s','audio/voice-tail.s')[Path(source).name=='st_sampler_pcm_check.c':]:
+            src=ROOT/'mods/samplers-st'/name;target=work/(src.name+'.o')
+            subprocess.run([prefix+'as',*DEVICE.toolchain['asflags'],str(src),'-o',str(target)],check=True)
+            objects.append(str(target))
+    if chain_fast:
+        folder=ROOT/'mods/chain-fast-st'
+        for name in json.loads((folder/'mod.json').read_text())['smz_module']['audio']['sources']:
+            target=work/(name+'.o')
+            args=([prefix+'gcc',*DEVICE.toolchain['cflags'],'-fno-jump-tables','-I',str(ROOT/'elekloader/sdk/include'),'-c']
+                  if name.endswith('.c') else [prefix+'as',*DEVICE.toolchain['asflags']])
+            subprocess.run([*args,str(folder/name),'-o',str(target)],check=True);objects.append(str(target))
     if Path(source).name=='st_stereo_main_check.c':
         for name in ('resolve-begin.s','main-resolve.c','resolve-end.s','main-kernels.s'):
             src=ROOT/'mods/samplers-st/stereo'/name; target=work/(name+'.o')
@@ -108,6 +117,12 @@ def main():
             print('%s: %d cases, replacement ran in %d, %d differing words; %s: native %s, replacement %s '
                   'instructions' % (name, CASES, ran, bad, UNIT[name], native[1], replacement[1]))
             failed |= bad != 0 or ran == 0
+        mono = cfbench(a.cfbench, image, '%x:1,1' % syms['check_voice'], '%x' % syms['bench_mono_native'],
+                       '%x' % syms['bench_mono_replacement'])
+        gain = int(cfbench(a.cfbench, image, '%x:%x,%x' % (syms['check_gain'], CASES, 0x5eed))[0][0], 16)
+        print('voice gain alone and the row copy: %d cases (%d still), %d differing words' % (CASES, gain & 0xffff, gain >> 16))
+        failed |= gain >> 16 != 0 or gain & 0xffff == 0
+        print('voice, one mono track: native %s, replacement %s instructions' % (mono[1][1], mono[2][1]))
         # the claim's release: every multimode type's tail falls under the
         # quiet threshold after a burst (exact 0 is not reached by all)
         tails = [int(cfbench(a.cfbench, image, '%x:%x' % (syms['check_tail'], ty))[0][0], 16) for ty in range(9)]
@@ -148,6 +163,24 @@ def main():
             print('  chain differences: L, state, R, R memory 80008580, last state index, R BW memory, R 80008920, MACSR: %s'
                   % [int(d[0], 16) for d in detail[2:]])
           failed |= word >> 16 != 0 or word & 0xffff == 0
+        # the same chain with chain-fast-st in the bank: its drive on R, its copy
+        # of the multimode's first part, and its multimode on the mono tracks
+        (Path(tmp) / 'fast').mkdir()
+        image, syms = build(Path(tmp) / 'fast', audio, 'tests/st_stereo_natives_check.c', chain_fast=True)
+        result = cfbench(a.cfbench, image, '%x' % syms['set_chain_fast'], '%x:%x,%x' % (syms['check_chain'], 40, 0x5eed),
+                         *['%x:%x' % (syms['still_count'], i) for i in (0, 1)])
+        used, word = int(result[0][0], 16), int(result[1][0], 16)
+        still = [int(r[0], 16) for r in result[2:4]]
+        print('chain (fused, with chain-fast-st%s): %d blocks, %d differing words; calls of a still track: mono %d, stereo %d'
+              % ('' if used else ' NOT IN USE', word & 0xffff, word >> 16, *still))
+        # and with a filter module that sends the mono tracks to the stock filter
+        beside = cfbench(a.cfbench, image, '%x' % syms['set_filter_beside'], '%x:%x,%x' % (syms['check_chain'], 60, 0x5eed),
+                         *['%x:%x' % (syms['still_count'], i) for i in (0, 1)])
+        w = int(beside[1][0], 16)
+        print('chain (the same beside a filter module): %d blocks, %d differing words; calls of a still stereo track: %d'
+              % (w & 0xffff, w >> 16, int(beside[3][0], 16)))
+        failed |= not int(beside[0][0], 16) or w >> 16 != 0 or w & 0xffff == 0 or not int(beside[3][0], 16)
+        failed |= not used or not all(still) or word >> 16 != 0 or word & 0xffff == 0
         # MAIN: the STEREO module's EMAC mix against a 64-bit model
         image, syms = build(Path(tmp), audio, 'tests/st_stereo_main_check.c')
         result = cfbench(a.cfbench, image, '%x:%x,%x' % (syms['check_mix'], CASES, 0x5eed))

@@ -97,7 +97,7 @@ def verify(stock_path, folder, previous=None):
         check(address, expected)
     # Playhead installs five sites conditionally and checks four surrounding
     # CRCs before the first write. Validate both against the actual new stock.
-    source = (ROOT / 'mods/playhead-st/seq-direction.c').read_text()
+    source = (ROOT / 'mods/seqstep-st/seq-direction.c').read_text()
     sites = source.split('sites[SITES]={', 1)[1].split('};', 1)[0]
     rows = re.findall(r'\{(0x[0-9a-f]+)u,\{((?:0x[0-9a-f]+u,?)+)\}\}', sites)
     assert len(rows) == 5

@@ -1,4 +1,15 @@
-# Audio Recorder for Syntakt (1.4)
+# Audio Recorder for Syntakt (1.6)
+
+Recorder **1.6.1**: TRIG, SYN, FLTR, AMP and LFO do nothing while the Recorder,
+its naming editor or its track popup is shown. They reached the OS underneath,
+so a double tap on SYN opened the machine selector on top of the Recorder.
+
+Recorder **1.6.0**, core **2.18.0 / host API 30**: saves into an HZFS version 3
+library (4 KiB units, [HZFS.md](../core-st/HZFS.md)). A take gets one run of
+`ceil((bytes + 1024) / 4096)` units, the first that is free in both catalogue
+copies, extra runs included; with ids exhausted (next id `7fff`) it takes the
+lowest id neither copy uses. Version 1 and 2 libraries are saved as before.
+With a core before 2.18.0 it behaves as 1.5.
 
 Desktop OS 1.42 release: **1.4.1**, based on remote main `f48f3ab`.
 Use core 2.2 or later and the matching bank (SMZ4 contract `0x53594606`).
@@ -56,6 +67,14 @@ existing FX tails can resume after leaving. USB per-track transport and AUDIO
 synthesis are retained. Only MAIN's music mix is replaced; no timer, DMA,
 mailbox, or instrument connection is disabled. Physical sound, save speed and
 CPU reduction need comparison on the instrument.
+
+Recorder **1.5.0** adds **DELAY**, **REVERB** and **CHORUS** after FX TRK.
+They record the effect's wet output before the return volume and routing,
+with mono taking (L+R)/2 and STEREO keeping both sides. POST FX shows
+`--` for these sources and keeps its prior setting for other sources.
+MON is available for external inputs. CHORUS appears only when a compatible
+Chorus (1.3.7 or later) is active in the same bank. If the saved source is
+CHORUS and the bank has no compatible Chorus, the Recorder opens on MAIN L+R.
 
 ## Controls
 

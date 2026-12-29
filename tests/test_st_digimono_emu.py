@@ -42,7 +42,7 @@ def host_engine(cc, out):
                    'unsigned dm_m2k_bytes(void){return sizeof(struct dm_m2k_voice);}\n'
                    'unsigned dm_ens_bytes(void){return sizeof(struct dm_ens_voice);}\n')
     dll = (out / 'digimono-host.dll').resolve()
-    subprocess.run([str(cc), '-O3', '-shared', '-I', 'mods/digimono-st', str(src),
+    subprocess.run([str(cc), '-O3', '-shared', '-I', 'mods/digimono-st', '-I', 'elekloader/sdk/include', str(src),
                     'mods/digimono-st/engine.c', 'mods/digimono-st/sine.c', 'mods/digimono-st/mono2k.c', 'mods/digimono-st/fmplus.c', 'mods/digimono-st/dpro.c',
                     '-o', str(dll)], cwd=ROOT, check=True)
     lib = ctypes.CDLL(str(dll))

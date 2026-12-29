@@ -77,6 +77,41 @@ the historical combined bank used GPL-3.0-only with MIT notices retained.
 From Digi Mono 0.6.0, the FM+ replacement adds AGPLv3 terms (below).
 No original Monomachine firmware is included or needed.
 
+Digital Alchemy DSP filters
+---------------------------
+mods/filter-st/ adapts the filters of FILTER-PLUS (ed860c9), DigiFilter
+(3387ca5) and Filter-FX (eefbbb5), https://github.com/DigiAlchemydsp, copyright
+Digital Alchemy DSP, GPL-2.0-or-later, written again for the Syntakt. The OB4
+and OB2 ladders come from DigiFilter's, contributed by Simon Johansson.
+
+COMB, CRSH and the delay lines' Hermite interpolation are integer versions of
+designs in Rings (string.cc), Plaits (sample_rate_reducer.h) and stmlib
+(delay_line.h), https://github.com/pichenettes/eurorack and
+https://github.com/pichenettes/stmlib:
+
+  Copyright Emilie Gillet (Mutable Instruments). MIT licence:
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+FOLD's antialiasing follows Parker, Zavalishin and Le Bivic (DAFx-16) and
+Esqueda, Poentynen, Parker and Bilbao (Applied Sciences 7, 1328, 2017). VOWL's
+formant frequencies, levels and bandwidths are the tenor's in the Csound manual
+(numeric data only). COMB's soft feedback and level law, and PHAS's logarithmic
+sweep, take the idea, not code, from Vital and Surge XT.
+
 De-Pattern FM+
 --------------
 mods/digimono-st/fmplus/upstream/ pins De-Pattern/dn2mk2-firmware at

@@ -14,51 +14,14 @@
  * word with mdkit's.
  */
 #include "trx-workspace.h"
-#ifdef MD_EMAC
-/* The room source is an auxiliary branch. Keep its controlled second
- * order HP and approximate the following section by a normalized
- * first difference. The rattle and main tone filters keep both poles. */
-static void md_trx_ma_room(mdkit_trx_ma *s, uint32_t *buffer, uint32_t *room)
-{
-    uint32_t *h=s->source_filter;
-    uint32_t feedback,square;
-    trx_ma_cp_coefficients(s->parameters[MA_SOURCE_FREQUENCY],127,&feedback,&square);
-    const int32_t c=md_s(feedback), b=md_s(square);
-    const int32_t denominator=0x400000+c-b;
-    if (denominator < 0x80000) {
-        trx_ma_cp_filter6(buffer,MD_TRX_AUX(s),0,70,112,h,s->parameters[MA_SOURCE_FREQUENCY],127);
-        for (unsigned i = 0; i < 32; ++i) room[i] = buffer[70 + i];
-        return;
-    }
-    const int32_t gain=(int32_t)(0x20000000u / ((uint32_t)denominator >> 10));
-    const int32_t cs=MD_EY(b), cf=MD_EY(c), cg=MD_EY(4 * gain);
-    int32_t x=md_s(h[4]), delta=x-md_s(h[5]);
-    int32_t prior=MD_EX(h[1]), recent=MD_EX(h[0]);
-    room[0] = h[3]; room[1] = h[2];
-    for (unsigned i=0; i<32; ++i) {
-        const int32_t input=md_s(buffer[i+2]), next_delta=input-x;
-        const int32_t f=md_trx_sat((md_ar2s(cs,prior,cf,recent)>>5)+next_delta-delta);
-        const int32_t value=md_trx_sat(md_ar1s(cg,MD_EX((f-(recent>>8))>>1)));
-        room[2 + i] = md_w24(value);
-        prior=recent; recent=MD_EX(f);
-        x=input; delta=next_delta;
-    }
-    h[0]=(uint32_t)recent>>8; h[1]=(uint32_t)prior>>8;
-    h[2] = room[33]; h[3] = room[32]; h[4]=md_w24(x); h[5]=md_w24(x-delta);
-}
-#endif
 static void trx_ma_ma_block(mdkit_trx_ma *s)
 {
     uint32_t *w = MD_TRX_WORK(s), *p = s->parameters;
     unsigned i;
     trx_ma_ma_noise(s, w + 2);
     uint32_t *room_source = MD_TRX_AUX(s) + 32;
-#ifdef MD_EMAC
-    md_trx_ma_room(s, w, room_source);
-#else
     trx_ma_cp_filter6(w, MD_TRX_AUX(s), 0, 70, 112, s->source_filter, p[MA_SOURCE_FREQUENCY], 127);
     for (i = 0; i < 32; ++i) room_source[i] = w[70 + i];
-#endif
     {
         int32_t growth = md_s(s->rattle_growth), rate = md_s(s->rattle_rate), floor = md_s(s->rattle_floor);
         const int32_t threshold = md_s(p[MA_RATTLE_THRESHOLD]), decay = md_s(s->rattle_decay), attack = md_s(s->rattle_attack);

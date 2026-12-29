@@ -77,7 +77,15 @@ SRAM para accesos de código. Un prototipo tendría que habilitar al menos
 el fetch supervisor (`SC`), preservando la base, los datos y `BDE`
 (el acceso de DMA), y verificarlo en la unidad. Esto se puede intentar
 en el arranque del core AUDIO tras el bootstrap stock, con recuperación
-por el modo DDR. Reubicar solo datos calientes a SRAM evita ese cambio.
+por el modo DDR. (2026-12-23: el propio bootstrap corre en SRAM, desde
+`0x80000000`, y sigue ejecutándose ahí después de escribir ese valor en
+`0x80000500`. El de MAIN hace lo mismo. Ejecutar desde la SRAM ya funciona con
+el valor stock. Medido en la unidad: una línea
+de 16 bytes que falla cuesta 30,7 ciclos desde DDR y 16 desde SRAM; el código
+en SRAM pasa por la I-cache, y quitar `SC` no cambia nada. No hace falta tocar
+`RAMBAR`. Ver [la sonda](../examples/audio-sram-probe-st/README.md). Desde ese día,
+[`mods/sram-code-st`](../mods/sram-code-st/README.md) pone ahí 16,3 KB de código
+de las máquinas.) Reubicar solo datos calientes a SRAM evita ese cambio.
 Se pueden enlazar unos pocos kernels independientes a una
 dirección SRAM y copiar su carga desde DDR, o hacerlos explícitamente
 reubicables y revisar las relocaciones. Copiar a ciegas un bloque C

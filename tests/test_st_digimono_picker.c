@@ -32,6 +32,10 @@ static void fill(void *ctx,int x1,int y1,int x2,int y2,unsigned color)
 #define STP_RECORD(v) ((void)(v),recording)
 #define STP_SELECTING(v) ((void)(v),selecting)
 #define STP_FILL fill
+/* the native event delta (0x400f6866): ev+16 times the multiplier, which must be 1 and 1 */
+static int enc_delta(void *event,unsigned normal,unsigned pressed)
+{assert(normal==1 && pressed==1);return (int)((unsigned *)event)[4];}
+#define STP_DELTA enc_delta
 #include "../mods/digimono-st/picker.c"
 #define DM_VALUE get
 #include "../mods/digimono-st/main.c"
@@ -60,9 +64,8 @@ static void open(void *v)
 }
 static void choose(unsigned type)
 {
-    assert(turn((int)type-(int)stp_sel.cursor)==1 || stp_sel.cursor==type);
-    /* Global encoder events deliberately move one position per event. */
-    while(stp_sel.cursor!=type)assert(turn(type>stp_sel.cursor?1:-1));
+    /* One event of the exact distance in raw steps: STP_ENC_STEPS of them are a position. */
+    assert(turn(((int)type-(int)stp_sel.cursor)*STP_ENC_STEPS)==1 && stp_sel.cursor==type);
     assert(!key(STP_KEY_YES,1) && !stp_sel.active);
     assert(!key(STP_KEY_YES,0));selecting=0;
 }
@@ -94,7 +97,8 @@ int main(void)
         assert(lit==((dm_icon[r][c>>5]>>(31-(c&31)))&1u));
     }
     for(unsigned y=0;y<54;y++)assert(!((pixels[2*70+y/32]>>(31-(y%32)))&1u) && !((pixels[2*71+y/32]>>(31-(y%32)))&1u));
-    assert(turn(5) && stp_sel.cursor==5);assert(key(STP_KEY_UP,1) && stp_sel.cursor==4);
+    for(unsigned i=1;i<STP_ENC_STEPS;i++)assert(turn(1) && stp_sel.cursor==4);
+    assert(turn(1) && stp_sel.cursor==5);assert(key(STP_KEY_UP,1) && stp_sel.cursor==4);
     assert(key(STP_KEY_DOWN,3) && stp_sel.cursor==11);assert(key(STP_KEY_DOWN,3) && stp_sel.cursor==14);
     assert(key(STP_KEY_DOWN,1) && stp_sel.cursor==14);
     assert(key(STP_KEY_UP,3) && stp_sel.cursor==7);
@@ -141,6 +145,9 @@ int main(void)
     assert(!key(STP_KEY_YES,1) && !turn(1));machine=66;draw(view);assert(!key(STP_KEY_YES,1));
     /* 0.9.0: no one-track rule: every TYPE can be chosen on every track */
     for(unsigned tr=0;tr<8;tr++)for(unsigned j=0;j<DM_TYPES;j++)assert(STP_ENABLED(tr,j));
+    /* A stored TYPE past the last one: the picker's type and the UI/AUDIO clamp agree (SAW) */
+    for(unsigned raw=0;raw<0x10000u;raw+=0x80){values[3]=raw;assert(stp_type_of(view)==dm_clamp_type(raw));}
+    values[3]=DM_TYPES<<8;assert(stp_type_of(view)==DM_DEFAULT_TYPE && dm_clamp_type(values[3])==DM_DEFAULT_TYPE);
     puts("PASS: hidden TYPE, 15 choices, selector YES/NO/encoders, track/model/recording guards, late defaults, cancellation, bounded name box and wrap; no knob edits");
     return 0;
 }
