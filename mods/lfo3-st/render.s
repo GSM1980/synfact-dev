@@ -68,10 +68,13 @@ tempo_ready:
         clr.l %d3
         bra.s wave_ready
 wave_nonnegative:
-        moveq #6,%d7
+        | LFO3 2.1: WAVE 7..14 (DK1..DK4, US1..US4) come from shapes.c,
+        | through 15-entry copies of the stock wave tables (no added code:
+        | the kernel must stay within its 832-byte SRAM window).
+        moveq #14,%d7
         cmp.l %d3,%d7
         bge.s wave_ready
-        moveq #6,%d3
+        moveq #14,%d3
 wave_ready:
         muls.l %d1,%d5
         moveq #11,%d7
@@ -103,7 +106,7 @@ wave_ready:
         moveq #4,%d7
         cmp.l %d4,%d7
         bne.s wrap_phase
-        lea 0x40245b04,%a0
+        lea lfo3_wave_half,%a0
         movea.l (%a0,%d3.l*4),%a0
         move.l %a0,-32(%a2)
         move.b #1,(%a2)
@@ -117,10 +120,10 @@ wrap_phase:
         moveq #3,%d1
         cmp.l %d4,%d1
         bne.s wrap_now
-        lea 0x40245b3c,%a1
+        lea lfo3_wave_start,%a1
         tst.l %d5
         blt.s wrap_latch
-        lea 0x40245b20,%a1
+        lea lfo3_wave_end,%a1
 wrap_latch:
         movea.l (%a1,%d3.l*4),%a0
         move.l %a0,-32(%a2)
@@ -154,6 +157,12 @@ reset_phase:
         moveq #6,%d0
         cmp.l %d3,%d0
         beq.s reset_random_phase
+        | DK1..DK4 (7..10) start on the trig: their word 5 is the fade (SLEW).
+        bgt.s reset_stock_phase
+        moveq #10,%d0
+        cmp.l %d3,%d0
+        bge.s reset_random_phase
+reset_stock_phase:
         move.l 44(%sp),%d2
         move.l #0x5265c000,%d0
         swap %d2
@@ -213,7 +222,7 @@ calculate_wave:
         move.l #0x636ba875,%d0
         .word 0xa400,0x0800,0xa1c2
         lsl.l #2,%d2
-        lea 0x40245b58,%a1
+        lea lfo3_wave_table,%a1
         movea.l (%a1,%d3.l*4),%a1
         move.l %d2,-(%sp)
         move.l %d1,%d4

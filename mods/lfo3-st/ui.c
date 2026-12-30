@@ -41,6 +41,7 @@ static struct {u32 source;rec_t *record;} publication_owned[13];
 static u32 publication_owned_valid;
 void lfo3_publication_forget_owned(void){publication_owned_valid=0;}
 
+const char *lfo3_wave_name(u32);void lfo3_shape_preview(void *,u32);   /* shapes.c */
 u32 lfo3_index(u32 id){return id-LFO3_ID<10u?id-LFO3_ID:0xffffffffu;}
 static const u32 *descriptor(u32 i){return (const u32 *)(0x4022d83cu+(0x60u+i)*52u);}
 
@@ -262,8 +263,10 @@ u32 lfo3_actions_store(void *proxy,u32 id,s32 value,s32 track,u32 publish,u32 no
     return 1;
 }
 s32 lfo3_native_relative(void *,u32,s32,s32);
+/* WAVE keeps its own ID, so the native edit takes the range of query 13 and
+ * the validator above (the LFO2 WAVE ends at RND). */
 s32 lfo3_actions_relative(void *proxy,u32 id,s32 value,s32 delta)
-{return lfo3_native_relative(proxy,0x60+lfo3_index(id),value,delta);}
+{return lfo3_native_relative(proxy,lfo3_index(id)==4?id:0x60+lfo3_index(id),value,delta);}
 /* Native editor guard (view, id, delta, alternate, blocked*): -1 runs the
  * native editor. `alternate` is the pressed/FUNC encoder flag, passed on to
  * the proxy's relative route (FUNC snapping). Lock recording never reaches
@@ -340,7 +343,8 @@ u32 lfo3_page_is_third(void *view)
     return FIELD(view,0x90)==(*(const u32 *)FIELD(view,0x7c)==30?1u:2u);
 }
 /* PAGE_NAV result: -1 keeps the native control routine. MULT uses the FX
- * track's alternate range in layout 30; SPH reads as SLEW when WAVE is RND. */
+ * track's alternate range in layout 30; SPH reads as SLEW when WAVE is RND
+ * or DK1..DK4. */
 static u32 page_control(void *view,u32 knob)
 {
     u8 changed;u32 id;
@@ -348,7 +352,10 @@ static u32 page_control(void *view,u32 knob)
     if(knob>=9)return 0;
     if(knob==8)return 0xffffffffu;
     id=controls[knob];
-    if(knob==5 && ((s32 (*)(void *,u32,u8 *))0x40039160u)(view,LFO3_ID+4,&changed)==0x600)id=LFO3_ID+5;
+    if(knob==5){                       /* SLEW on RND, and the fade on DK1..DK4 (shapes.c) */
+        s32 wave=((s32 (*)(void *,u32,u8 *))0x40039160u)(view,LFO3_ID+4,&changed);
+        if(wave==0x600 || (wave>=0x700 && wave<=0xa00))id=LFO3_ID+5;
+    }
     if(id==LFO3_ID+1 && **(const u32 **)((const u8 *)view+0x7c)==30)id=LFO3_ID+9;
     return id;
 }
@@ -359,7 +366,10 @@ void lfo3_page_wave(void *view,u32 canvas)
     if(!lfo3_page_is_third(view))return;
     wave=get(view,LFO3_ID+4,&changed);phase=get(view,LFO3_ID+6,&changed);
     mode=get(view,LFO3_ID+7,&changed);speed=get(view,LFO3_ID+0,&changed);depth=get(view,LFO3_ID+8,&changed);
+    /* The stock preview knows waves 0..6 (it shows RND above). LFO3 2.1
+     * draws the cycle of its own waves in the same box. */
     ((void (*)(void *,u32,u32,u32,int,int,int,int,int))0x400f33f2u)(view,canvas,0,1,wave>>8,phase>>8,mode>>8,speed>>8,depth>>8);
+    if(wave>=0x700 && lfo3_wave_name((u32)wave))lfo3_shape_preview((void *)canvas,(u32)wave>>8);
 }
 const void *lfo3_actions_layout(u32);
 int lfo3_page_native(u32 op,const u32 *a,u32 *result)
@@ -384,7 +394,10 @@ int lfo3_page_native(u32 op,const u32 *a,u32 *result)
 /* ---- widgets ---- */
 u8 lfo3_native_range_check(void *,u32,int);
 u32 lfo3_widget_valid(void *model,u32 id,int value)
-{return lfo3_native_range_check(model,0x60+lfo3_index(id),value);}
+{
+    if(lfo3_index(id)==4)return lfo3_wave_name((u32)value)!=0;   /* WAVE 0..14, whole steps */
+    return lfo3_native_range_check(model,0x60+lfo3_index(id),value);
+}
 const char *lfo3_widget_header(void *view){return lfo3_page_is_third(view)?group_name:0;}
 int lfo3_widget_view_get(void *view,u32 id,int track)
 {return track<0?lfo3_ui_get(view,id,0):(int)descriptor(lfo3_index(id))[4];}
@@ -424,7 +437,7 @@ int lfo3_parameter_query(u32 q,u32 *args,void *result,u32 *value)
     if(i>=10)return 0;
     d=descriptor(i);
     switch(q){
-    case 13:out[0]=d[2];out[1]=d[3];out[2]=d[4];*value=(u32)out;return 1;   /* range */
+    case 13:out[0]=d[2];out[1]=i==4?0xe00u:d[3];out[2]=d[4];*value=(u32)out;return 1;   /* range; WAVE to US4 */
     case 18:*value=d[12];return 1;                                         /* short label */
     case 20:*value=d[10];return 1;                                         /* long label */
     case 9:*value=LFO3_UI+i;return 1;                                      /* engine -> UI */
@@ -432,7 +445,11 @@ int lfo3_parameter_query(u32 q,u32 *args,void *result,u32 *value)
         *value=i==3 && (args[-1]==0x4003b5dcu || args[-1]==0x4003b702u)?LFO3_UI+3:0xffffffffu;
         return 1;                                                          /* DEST popup identity */
     case 21:*value=0;return 1;                                             /* never a destination */
-    case 16:case 17:case 23:args[0]=0x60+i;return 0;                       /* LFO2 caches/formats */
+    case 17:                        /* WAVE: its names, LFO2's formatter ends at RND */
+        if(i==4 && (*value=(u32)lfo3_wave_name(args[1])))return 1;
+        /* fall through */
+    case 16:case 23:                                                       /* LFO2 caches/formats */
+        args[0]=i==4?0x13u:0x60+i;return 0;                               /* WAVE: a plain dial */
     case 24:                                   /* Sound store: value, plus a lock when recording */
         lfo3_lock_ui_store((void *)args[0],id,(s32)args[2],(s32)args[3],args[4],args[5]);return 1;
     }

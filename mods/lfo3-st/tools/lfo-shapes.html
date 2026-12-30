@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LFO3 shape editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1b1c1f;--panel:#26272c;--line:#3a3c43;--ink:#eeeae3;--dim:#a9a59d;--hot:#ff5a4e;--wave:#f4f1ea;--rest:#6e6a64}
+:root[data-theme=light]{color-scheme:light;--bg:#e9e6e0;--panel:#f7f5f1;--line:#cfcbc3;--ink:#1d1d20;--dim:#5d5a55;--hot:#d9362b;--wave:#1d1d20;--rest:#9a958d}
+@media(prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;--bg:#e9e6e0;--panel:#f7f5f1;--line:#cfcbc3;--ink:#1d1d20;--dim:#5d5a55;--hot:#d9362b;--wave:#1d1d20;--rest:#9a958d}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:20px max(16px,4vw) 48px}
+h1{font:700 clamp(30px,4.5vw,46px)/1.05 "Space Grotesk",system-ui,sans-serif;margin:0 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.lead{color:var(--dim)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 10px}
+button,select{font:600 16px/1 Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:focus-visible,select:focus-visible,textarea:focus-visible,canvas:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.tabs button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#fff}
+.screen{background:#0f1012;border-radius:14px;padding:14px;border:1px solid var(--line)}
+:root[data-theme=light] .screen{background:#fbfaf7}
+@media(prefers-color-scheme:light){:root:not([data-theme=dark]) .screen{background:#fbfaf7}}
+canvas{display:block;width:100%;height:clamp(220px,42vw,380px);touch-action:none;cursor:crosshair;border-radius:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.row label{color:var(--dim);font-size:15px}
+.note{font-size:15px;color:var(--dim);margin-top:8px;min-height:1.5em}
+.note b{color:var(--hot);font-weight:600}
+section{margin-top:28px}
+h2{font:700 24px/1.15 "Space Grotesk",system-ui,sans-serif;margin:0 0 8px}
+textarea{width:100%;min-height:140px;font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+ol{padding-left:22px;margin:0;max-width:68ch}
+li{margin-bottom:6px}
+code{font:14px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>LFO3 shape editor</h1>
+<p class="lead">Draw US1 to US4 for the Third LFO: one cycle in 32 points. LFO3 plays the line between the points, and from the last point back to the first. For a duck, the middle line is the sound's own level and the bottom is silence, with a positive DEP on AMP volume.</p>
+
+<div class="tabs" id="tabs"></div>
+<div class="screen"><canvas id="pad" tabindex="0" aria-label="Shape drawing area: drag to draw, arrow keys move the selected point"></canvas></div>
+<div class="note" id="note"></div>
+
+<div class="row">
+  <label for="preset">Start from</label>
+  <select id="preset">
+    <option value="duck">Duck</option>
+    <option value="double">Two ducks</option>
+    <option value="gate">Eighth gate</option>
+    <option value="sine">Sine</option>
+    <option value="up">Ramp up</option>
+    <option value="flat">Flat (rest)</option>
+  </select>
+  <button id="apply">Use preset</button>
+  <button id="smooth">Smooth</button>
+  <button id="invert">Flip</button>
+  <button id="shift">Shift right</button>
+  <button id="undo">Undo</button>
+</div>
+
+<div class="row">
+  <label for="bpm">Listen at</label>
+  <select id="bpm"><option>120</option><option selected>140</option><option>145</option><option>150</option></select>
+  <label for="rate">BPM, one cycle per</label>
+  <select id="rate"><option value="1">beat</option><option value="2">half bar</option><option value="4">bar</option></select>
+  <button id="play">Play</button>
+</div>
+
+<section>
+  <h2>Put the shapes on your Syntakt</h2>
+  <ol>
+    <li>Copy the file below and save it as <code>user-shapes.json</code> (or paste it into the chat).</li>
+    <li>It replaces <code>mods/lfo3-st/user-shapes.json</code>; then <code>python mods/lfo3-st/tools/user_shapes.py</code> and rebuild the bank.</li>
+    <li>On the LFO3 page, set WAVE to US1 to US4.</li>
+  </ol>
+  <div class="row"><button id="copy">Copy file</button><button id="load">Load pasted file</button></div>
+  <textarea id="json" spellcheck="false" aria-label="The shapes file"></textarea>
+  <div class="note" id="io"></div>
+</section>
+</main>
+<script>
+{
+const N=32,names=['US1','US2','US3','US4'];
+const start=[[-127,-96,-64,-38,-18,-6,0,0,0,0,0,0,0,0,0,-64,-127,-96,-64,-38,-18,-6,0,0,0,0,0,0,0,0,0,-64],[-127,-24,0,-48,-127,-24,0,-48,-127,-24,0,-48,-127,-24,0,-48,-127,-24,0,-48,-127,-24,0,-48,-127,-24,0,-48,-127,-24,0,-48],[0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25,0,-25,-49,-71,-90,-106,-117,-125,-127,-125,-117,-106,-90,-71,-49,-25],[0,0,0,0,90,90,90,90,-40,-40,-40,-40,60,60,60,60,-110,-110,-110,-110,30,30,30,30,-70,-70,-70,-70,110,110,110,110]];
+const clamp=v=>Math.max(-127,Math.min(127,Math.round(v)));
+let state={shapes:start.map(s=>s.slice()),tab:0,sel:0};
+try{const s=JSON.parse(localStorage.getItem('lfo3-shapes')||'null');if(s&&valid(s.shapes))state.shapes=s.shapes}catch(e){}
+const history=[];
+const $=id=>document.getElementById(id);
+const pad=$('pad'),ctx=pad.getContext('2d');
+function valid(sh){return Array.isArray(sh)&&sh.length===4&&sh.every(p=>Array.isArray(p)&&p.length===N&&p.every(v=>Number.isInteger(v)&&v>=-127&&v<=127))}
+function save(){try{localStorage.setItem('lfo3-shapes',JSON.stringify({shapes:state.shapes}))}catch(e){}write()}
+function remember(){history.push(JSON.stringify(state.shapes));if(history.length>50)history.shift()}
+const presets={
+  duck:i=>{const x=i/N;return x<0.5?-127*(1-x/0.5)**2:(i===N-1?-64:0)},
+  double:i=>presets.duck((i*2)%N),
+  gate:i=>[-127,-24,0,-48][i%4],
+  sine:i=>127*Math.sin(2*Math.PI*i/N),
+  up:i=>-127+254*i/(N-1),
+  flat:()=>0};
+function tabs(){$('tabs').innerHTML=names.map((n,i)=>`<button aria-pressed="${i===state.tab}" data-i="${i}">${n}</button>`).join('')}
+function value(p,x){/* LFO3's line: x in 0..1 of the cycle */const f=x*N,i=Math.floor(f)%N,t=f-Math.floor(f);return p[i]+(p[(i+1)%N]-p[i])*t}
+function draw(){
+  const r=pad.getBoundingClientRect(),dpr=devicePixelRatio||1;
+  pad.width=Math.round(r.width*dpr);pad.height=Math.round(r.height*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const w=r.width,h=r.height,cs=getComputedStyle(document.documentElement);
+  const col=k=>cs.getPropertyValue(k).trim();
+  const p=state.shapes[state.tab],X=i=>i/N*w,Y=v=>h/2-v/127*(h/2-14);
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle=col('--line');ctx.lineWidth=1;
+  for(let i=0;i<=N;i+=4){ctx.beginPath();ctx.moveTo(X(i)+.5,0);ctx.lineTo(X(i)+.5,h);ctx.stroke()}
+  ctx.strokeStyle=col('--rest');ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(0,Y(0));ctx.lineTo(w,Y(0));ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle=col('--dim');ctx.font='13px Inter,sans-serif';ctx.fillText('rest',6,Y(0)-6);ctx.fillText('full duck',6,h-6);
+  ctx.strokeStyle=col('--wave');ctx.lineWidth=2.5;ctx.beginPath();
+  for(let i=0;i<=N;i++){const v=p[i%N];i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v))}
+  ctx.stroke();
+  ctx.fillStyle=col('--wave');
+  for(let i=0;i<N;i++){ctx.beginPath();ctx.arc(X(i),Y(p[i]),i===state.sel?6:3.5,0,7);ctx.fill()}
+  ctx.strokeStyle=col('--hot');ctx.lineWidth=2;ctx.beginPath();ctx.arc(X(state.sel),Y(p[state.sel]),9,0,7);ctx.stroke();
+  const jump=Math.abs(p[N-1]-p[0]);
+  $('note').innerHTML=`Point ${state.sel+1}: ${p[state.sel]}. `+(jump>96?`<b>The end goes from ${p[N-1]} back to ${p[0]} in 1/32 of a cycle.</b> Fine for a gate; for a smooth duck, end near where you start.`:`The end joins the start smoothly.`);
+}
+function at(e){const r=pad.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+  return{i:Math.max(0,Math.min(N-1,Math.round(x*N))),v:clamp((0.5-y)*2*127*(r.height/2)/(r.height/2-14))}}
+let down=null;
+pad.addEventListener('pointerdown',e=>{remember();pad.setPointerCapture(e.pointerId);down=at(e);set(down.i,down.v)});
+pad.addEventListener('pointermove',e=>{if(!down)return;const q=at(e),a=down.i,b=q.i;
+  for(let i=Math.min(a,b);i<=Math.max(a,b);i++){const t=a===b?1:(i-a)/(b-a);set(i,clamp(down.v+(q.v-down.v)*t),true)}down=q;draw()});
+addEventListener('pointerup',()=>{if(down){down=null;save()}});
+function set(i,v,quiet){state.shapes[state.tab][i]=v;state.sel=i;if(!quiet){draw();save()}}
+pad.addEventListener('keydown',e=>{const p=state.shapes[state.tab],k=e.key,step=e.shiftKey?16:4;
+  if(k==='ArrowLeft'){state.sel=(state.sel+N-1)%N}else if(k==='ArrowRight'){state.sel=(state.sel+1)%N}
+  else if(k==='ArrowUp'||k==='ArrowDown'){remember();p[state.sel]=clamp(p[state.sel]+(k==='ArrowUp'?step:-step));save()}else return;
+  e.preventDefault();draw()});
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;state.tab=+b.dataset.i;tabs();draw()});
+$('apply').onclick=()=>{remember();const f=presets[$('preset').value];state.shapes[state.tab]=Array.from({length:N},(_,i)=>clamp(f(i)));save();draw()};
+$('smooth').onclick=()=>{remember();const p=state.shapes[state.tab];state.shapes[state.tab]=p.map((v,i)=>clamp((p[(i+N-1)%N]+2*v+p[(i+1)%N])/4));save();draw()};
+$('invert').onclick=()=>{remember();state.shapes[state.tab]=state.shapes[state.tab].map(v=>clamp(-v));save();draw()};
+$('shift').onclick=()=>{remember();const p=state.shapes[state.tab];state.shapes[state.tab]=p.map((v,i)=>p[(i+N-1)%N]);save();draw()};
+$('undo').onclick=()=>{const s=history.pop();if(s){state.shapes=JSON.parse(s);save();draw()}};
+function file(){return{format:'lfo3-user-shapes-1',shapes:state.shapes.map((p,i)=>({name:names[i],points:p}))}}
+function write(){$('json').value=JSON.stringify(file(),null,1).replace(/\[\n\s+(-?\d+)/g,'[$1').replace(/,\n\s+(-?\d+)/g,',$1').replace(/(\d)\n\s+\]/g,'$1]')}
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('json').value);$('io').textContent='Copied. Save it as user-shapes.json.'}catch(e){$('json').select();$('io').textContent='Select all and copy the text above.'}};
+$('load').onclick=()=>{try{const d=JSON.parse($('json').value),sh=d.shapes&&d.shapes.map(s=>s.points);
+  if(d.format!=='lfo3-user-shapes-1'||!valid(sh))throw 0;remember();state.shapes=sh;save();draw();$('io').textContent='Loaded.'}
+  catch(e){$('io').textContent='That is not an LFO3 shapes file: 4 shapes of 32 whole numbers from -127 to 127.'}};
+/* Listen: a chord whose level follows the shape (rest = full, -127 = silent), a click each cycle. */
+let audio=null;
+$('play').onclick=()=>{
+  if(audio){audio.stop();audio=null;$('play').textContent='Play';return}
+  try{
+    const ac=new AudioContext(),out=ac.createGain(),amp=ac.createGain();out.gain.value=0.18;amp.connect(out);out.connect(ac.destination);
+    const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1800;lp.connect(amp);
+    const oscs=[110,164.8,220,277.2].map(f=>{const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=f;o.connect(lp);o.start();return o});
+    const beat=60/+$('bpm').value,cycle=beat*+$('rate').value;let t0=ac.currentTime+0.05,next=t0,done=false;
+    const tick=()=>{if(done)return;const p=state.shapes[state.tab];
+      while(next<ac.currentTime+0.25){const curve=new Float32Array(129);
+        for(let k=0;k<129;k++){const v=value(p,k/128);curve[k]=Math.min(1,Math.max(0,1+Math.min(0,v)/127+Math.max(0,v)/254))}
+        amp.gain.setValueCurveAtTime(curve,next,cycle-0.0005);
+        for(let b=0;b<+$('rate').value;b++){const k=ac.createOscillator(),g=ac.createGain(),at=next+b*beat;k.frequency.setValueAtTime(140,at);k.frequency.exponentialRampToValueAtTime(45,at+0.12);
+          g.gain.setValueAtTime(0.9,at);g.gain.exponentialRampToValueAtTime(0.001,at+0.2);k.connect(g);g.connect(ac.destination);k.start(at);k.stop(at+0.22)}
+        next+=cycle}
+      setTimeout(tick,60)};
+    tick();audio={stop(){done=true;oscs.forEach(o=>o.stop());ac.close()}};$('play').textContent='Stop';
+  }catch(e){$('io').textContent='This browser would not start audio.'}
+};
+const ro=new ResizeObserver(draw);ro.observe(pad);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+const boot=d=>{if(d&&valid(d.shapes)){state.shapes=d.shapes;state.tab=d.tab|0;state.sel=d.sel|0}tabs();write();draw()};
+boot(null);
+}
+</script>
+</body>
+</html>

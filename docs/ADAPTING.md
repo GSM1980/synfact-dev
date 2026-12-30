@@ -122,7 +122,8 @@ and calls `st_steps_use_halves(1)`.
 Global preferences accept keys 1..8 and up to eight words per key, task
 context only. Reads return 1 found, 0 absent, -1 IO; writes commit and verify
 a redundant CRC/sequence record. Keys 1/2/3 belong to Recorder/KIT BANK/
-LIVE MUTE (`ST_PREF_*` in `syntakt/persist.h`).
+LIVE MUTE, 4/5 to Microtune, 6/7/8 to LFO3's user shapes; ACID GEN shares
+key 5 with a record of another length (`ST_PREF_*` in `syntakt/persist.h`).
 No project save is required. The two bank-slot spare sectors are outside
 payload capacity and bank metadata. A committed legacy file overlapping
 them disables preferences without modifying that file. See FORMAT.md.
@@ -556,8 +557,9 @@ one: Sounds saved with the old machine would open as the new one.
 | 71 | SY MnM | `mods/digimono-st` |
 | 72 | SP WAVETBL | `mods/wavetable-st` |
 | 73 | SP GRAIN | `mods/grain-st` |
+| 74 | SY ACID | `mods/acid-st` |
 
-**Free: 74 to 79.** Take the lowest free type, add your machine to this
+**Free: 75 to 79.** Take the lowest free type, add your machine to this
 table in the same change, and keep it if the machine is ever renamed.
 `tests/test_units.py` checks that this table names every type the mods
 and examples use.

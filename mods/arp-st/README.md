@@ -1,6 +1,6 @@
 # Digitone ARP → Syntakt: experimental source port
 
-Desktop OS 1.42 version **1.11.4**.
+Desktop OS 1.42 version **1.11.5**.
 
 **RANGE starts at 1** (1.11.4): -3, -2, -1, 1, 2, 3, 4. 1 plays the notes
 as entered, in their own octave; 2, 3 and 4 count the octaves played going
@@ -28,6 +28,14 @@ save is needed for the normal power-cycle mirror path.
 
 Current desktop target: **OS 1.42 / core 2.0**, including the latest remote main.
 See [the port notes](../../docs/OS142-PORT.md).
+
+## The generator's page (1.11.4, 1.11.5)
+
+In a bank with ACID GEN (`mods/acid-gen-st`), its page comes after ARP's two
+(`ST_TRIG_GEN` in `syntakt/trig-pages.h`). TRIG on ARP's second page steps to
+it instead of wrapping to the native TRIG page; without it, nothing changes.
+1.11.5: on the generator's page ARP no longer opens a blank page of its own
+or draws over it (it checks the page owner).
 
 ## Steady blocks (1.11.2)
 

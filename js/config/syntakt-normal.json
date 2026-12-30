@@ -31,6 +31,11 @@
       "kind": "machine"
     },
     {
+      "id": "acid-st",
+      "path": "mods/acid-st",
+      "kind": "machine"
+    },
+    {
       "id": "state-st",
       "path": "mods/state-st",
       "kind": "module",
@@ -79,6 +84,11 @@
     {
       "id": "poly-st",
       "path": "mods/poly-st",
+      "kind": "module"
+    },
+    {
+      "id": "acid-gen-st",
+      "path": "mods/acid-gen-st",
       "kind": "module"
     },
     {

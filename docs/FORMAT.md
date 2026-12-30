@@ -27,6 +27,17 @@ for one word `{a4_hz}`. Host API 25 adds the pitch service without changing
 the SMZ4 format or the preferences record layout. Core 2.13's boot preflight
 refuses experimental Microtune versions older than 0.4.1 before module init.
 
+ACID GEN 0.2 writes key 5 with three words `{41470001h, DENS<<24 | ACCP<<16 |
+SLDP<<8 | RNGE, OCTP<<8 | MUT}`, each 0..127; anything else is ignored. Its
+length differs from Microtune's A4 record, so each reads the other's as
+absent: with both installed, a save of one resets the other to its default.
+
+LFO3 2.2 uses keys 6, 7 and 8, eight words each: its user shapes US1..US4,
+4 x 32 points of 6 bits (level + 31, 0..62; 63 is never written and makes
+LFO3 refuse the record), packed shape after shape, first point in the most
+significant bits of key 6's first word. LFO3 takes them only when all three
+keys hold eight words. The record layout is unchanged.
+
 Core 2.7 / host API 18 adds SMZ module events **16, PATTERN_MENU** and **17,
 RELOAD_MENU**, with the same subscription record geometry; older core parsers
 reject them. Bank contract, envelope and feature bits are unchanged. See

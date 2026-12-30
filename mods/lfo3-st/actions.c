@@ -42,7 +42,7 @@ u32 lfo3_actions_page(void *view,u32 caller)
     if((caller==0x4003b210u || caller==0x4003b2beu) &&
        st_trig_word(view,0)==ST_TRIG_VIEW){
         u32 index=st_trig_word(view,0x90),page,owner=st_trig_owner(view,index);
-        if(owner){
+        if(owner==ST_TRIG_POLY || owner==ST_TRIG_ARP){   /* the generator's page has no clipboard */
             page=owner==ST_TRIG_POLY?ST_CLIPBOARD_POLY:
                 ST_CLIPBOARD_ARP1+index-st_trig_first(st_trig_mask(view),ST_TRIG_ARP);
             if(clipboard_codec(page))return page;

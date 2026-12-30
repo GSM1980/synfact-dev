@@ -137,7 +137,58 @@ int main(void)
     assert(!strcmp((const char *)descriptors[1][1],"TRIG"));free(pages());
     native(26,8);st_trig_name_first(view);assert(descriptors[26][1]==(unsigned int)stock_titles[0].text);free(pages());
     assert(!strcmp((const char *)descriptors[3][1],"Arpeggiator") && !strcmp(stock_titles[0].text,"Trig Parameters"));
-    printf("PASS: TRIG pages shared by POLY and ARP: %u transitions, both orders, growth, current page kept or 0, no memory; "
-           "the UI controller's TRIG view, the page popup, \"TRIG\" on the first page\n",cases);
+    /* GEN (the acid line generator): once its module has started, every
+     * audio track's vector ends with its page, after POLY's and ARP's;
+     * MIDI's does not. Every state, module, change and current page. */
+    st_trig_gen_bank=1;
+    {
+        unsigned int gen_cases=0,g,n,before;
+        for(from=0;from<4;from++)for(module=1;module<=4;module<<=1)for(to=0;to<2;to++)for(i=0;i<3;i++){
+            unsigned int first_id=i==0?2u:i==1?1u:26u,want=module==ST_TRIG_GEN?from:to?from|module:from&~module,k,old;
+            g=first_id!=26;
+            for(page=0;page<st_trig_pages(from)+g;page++){
+                native(first_id,2);
+                assert(st_trig_set(view,ST_TRIG_POLY,from&1) && st_trig_set(view,ST_TRIG_ARP,(from>>1)&1));
+                n=st_trig_pages(from)+g;
+                assert(st_trig_mask(view)==from && st_trig_count(view)==n && st_trig_has_gen(view)==g);
+                if(g)assert(st_trig_owner(view,n-1)==ST_TRIG_GEN && st_trig_first(from,ST_TRIG_GEN)==n-1);
+                for(k=0;k+g<n;k++)assert(st_trig_owner(view,k)!=ST_TRIG_GEN);
+                *(unsigned int *)(view+0x90)=page;resets=0;
+                assert(st_trig_set(view,module,to));
+                n=st_trig_pages(want)+g;
+                assert(st_trig_mask(view)==want && st_trig_count(view)==n && st_trig_has_gen(view)==g);
+                assert(pages()[0]==first_id && pages()[1]==3);
+                for(k=2;k<n;k++)assert(pages()[k]==ST_TRIG_ADDED_ID);
+                old=page;k=*(unsigned int *)(view+0x90);
+                if(old<2)assert(k==old);
+                else if(g && old==st_trig_pages(from))assert(k==n-1);             /* GEN's page stays GEN's */
+                else if((from&1) && old==2)assert(k==(want&1?2u:0u));
+                else assert(k==(want&2?st_trig_first(want,ST_TRIG_ARP)+old-st_trig_first(from,ST_TRIG_ARP):0u));
+                assert(resets==(k!=old) && k<n);
+                resets=0;before=allocations;assert(st_trig_set(view,module,to) && allocations==before && !resets);
+                free(pages());gen_cases++;
+            }
+        }
+        /* A fresh native vector: GEN's own sync adds its page alone. */
+        native(2,2);assert(st_trig_set(view,ST_TRIG_GEN,1) && st_trig_count(view)==3 && !st_trig_mask(view));
+        assert(st_trig_owner(view,2)==ST_TRIG_GEN && pages()[2]==ST_TRIG_ADDED_ID);
+        assert(st_trig_set(view,ST_TRIG_ARP,1) && st_trig_count(view)==5 && st_trig_mask(view)==ST_TRIG_ARP);
+        assert(st_trig_owner(view,2)==ST_TRIG_ARP && st_trig_owner(view,3)==ST_TRIG_ARP && st_trig_owner(view,4)==ST_TRIG_GEN);
+        assert(st_trig_set(view,ST_TRIG_POLY,1) && st_trig_count(view)==6 && st_trig_owner(view,5)==ST_TRIG_GEN);
+        *(unsigned int *)(view+0x90)=5;st_trig_popup(view);assert(!strcmp(popup+strlen(popup)-5,"(6/6)"));
+        free(pages());
+        /* Either order, GEN's sync first or last, reaches the same vector. */
+        for(mask=0;mask<4;mask++){
+            unsigned int a[6],b[6];
+            native(2,2);st_trig_set(view,ST_TRIG_GEN,1);st_trig_set(view,ST_TRIG_POLY,mask&1);st_trig_set(view,ST_TRIG_ARP,mask&2);
+            n=st_trig_count(view);assert(n==st_trig_pages(mask)+1);memcpy(a,pages(),4*n);free(pages());
+            native(2,2);st_trig_set(view,ST_TRIG_ARP,mask&2);st_trig_set(view,ST_TRIG_POLY,mask&1);st_trig_set(view,ST_TRIG_GEN,1);
+            assert(st_trig_count(view)==n);memcpy(b,pages(),4*n);assert(!memcmp(a,b,4*n));free(pages());
+        }
+        st_trig_gen_bank=0;
+        printf("PASS: TRIG pages shared by POLY and ARP: %u transitions, both orders, growth, current page kept or 0, no memory; "
+               "the UI controller's TRIG view, the page popup, \"TRIG\" on the first page; with GEN: %u transitions, "
+               "its page last on audio tracks, none on MIDI\n",cases,gen_cases);
+    }
     return 0;
 }
